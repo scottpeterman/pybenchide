@@ -37,7 +37,7 @@ Changed:
 - An exclusion list, editable in `project.json`: `.git`, `__pycache__`, `.venv`, `venv`, `node_modules`, `.pybenchide`, `*.pyc`, `.DS_Store`, `.idea`, `.vscode`, `.mypy_cache`, `.pytest_cache`. A folder holding only excluded entries has no arrow.
 - Hidden files are shown (a project's `.env` and `.gitignore` are worth seeing); the exclusion list does the hiding, so anyfileqt's hidden-file toggle is dropped.
 - Double-click opens the file. The context menu offers: Debug 'x.py', Open, New File, New Folder, Rename, Delete (to the trash, `QFile::moveToTrash`), Copy Path, Reveal in Finder / Explorer. Renaming or deleting a file or folder with open tabs moves or closes those tabs.
-- Drag and drop file operations are dropped.
+- Cut, copy, paste and drag and drop were added after 0.5.5 as `src/fileops.*`: anyfileqt's `FileJob` and `OperationQueue` cut down to copy and move, its clipboard formats and naming helpers, and its conflict dialog. Copied rather than linked, because anyfile::core carries the archive engine and libarchive. Paste opens a PyCharm-style Copy / Move dialog (`src/pastedialog.*`).
 - Takes along two anyfileqt helpers, in `src/fsutil.*`: natural sort and Reveal in Finder / Explorer.
 
 Tests: anyfileqt's `navtree_*` cases (reveal, natural sort, following changes without collapsing, a stalled look-ahead, an unreadable folder) are ported. New cases cover exclusions, file rows, file operations, restoring expanded folders, `.pybenchide/` round trips, broken settings files, venv detection, the recent lists, and the window restoring a project, following renames and deletes, and debugging from the tree with the root as working directory.

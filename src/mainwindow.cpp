@@ -342,6 +342,8 @@ void MainWindow::buildDocks() {
     connect(tree_, &ProjectTree::runRequested, this, &MainWindow::runFile);
     connect(tree_, &ProjectTree::pathRenamed, this, &MainWindow::onPathRenamed);
     connect(tree_, &ProjectTree::pathRemoved, this, &MainWindow::onPathRemoved);
+    connect(tree_, &ProjectTree::statusMessage, this,
+            [this](const QString &m) { statusBar()->showMessage(m, 4000); });
     connect(tree_, &ProjectTree::errorOccurred, this, [this](const QString &m) {
         appendConsole(tr("[pybenchide] %1\n").arg(m), true);
         statusBar()->showMessage(m, 8000);

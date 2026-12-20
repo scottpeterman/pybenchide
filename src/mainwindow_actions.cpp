@@ -414,7 +414,16 @@ void MainWindow::buildEditMenu() {
         a->setObjectName(QString::fromLatin1(name));
         a->setShortcuts(keys);
         a->setShortcutContext(Qt::WidgetShortcut);
-        connect(a, &QAction::triggered, this, [this, focusedLine, onLine, onEditor] {
+        const QString id = QString::fromLatin1(name);
+        connect(a, &QAction::triggered, this, [this, id, focusedLine, onLine, onEditor] {
+            // With the focus in the project tree, Cut, Copy and Paste are
+            // file operations, as in PyCharm.
+            if (QApplication::focusWidget() == tree_) {
+                if (id == QLatin1String("cut")) tree_->copySelection(true);
+                else if (id == QLatin1String("copy")) tree_->copySelection(false);
+                else if (id == QLatin1String("paste")) tree_->paste();
+                return;
+            }
             if (QLineEdit *le = focusedLine()) {
                 onLine(le);
                 return;
@@ -556,6 +565,18 @@ void MainWindow::syncEditActions() {
         // The search field is a line edit too: F3 from it still steps.
         const bool have = currentEditor() != nullptr;
         for (QAction *a : {findAct_, replaceAct_, findNextAct_, findPrevAct_}) a->setEnabled(have);
+        return;
+    }
+    if (QApplication::focusWidget() == tree_) {
+        const QStringList sel = tree_->selectedPaths();
+        const bool cuttable = !sel.isEmpty() && !(sel.size() == 1 && sel.first() == tree_->root());
+        for (QAction *a : {undoAct_, redoAct_, selectAllAct_, indentAct_, unindentAct_, commentAct_,
+                           duplicateAct_, goToLineAct_, findAct_, replaceAct_, findNextAct_,
+                           findPrevAct_})
+            a->setEnabled(false);
+        cutAct_->setEnabled(cuttable);
+        copyAct_->setEnabled(!sel.isEmpty());
+        pasteAct_->setEnabled(tree_->canPaste());
         return;
     }
     EditorWidget *ed = currentEditor();

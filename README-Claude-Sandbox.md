@@ -28,7 +28,7 @@ Run the binary directly to see the case count that ctest hides on success:
 ./build/pybenchide_tests
 ```
 
-Expected output: `258 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
+Expected output: `278 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
 
 ## 3. Looking at the window
 
@@ -52,6 +52,7 @@ PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x100
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1400x900x24" ./build/pybenchide_tests editor_menu_screenshot
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests findfiles_window_menu
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests settings_dialog_screenshot
+PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1400x900x24" ./build/pybenchide_tests fileops_screenshot
 ```
 
 The README's images come from two cases, run under Xvfb with the real xcb platform so fonts render as on a desktop and the shots can include tooltips, the completion list and separate dialogs (they grab the screen, not the window):
@@ -67,6 +68,7 @@ These write `/tmp/shot.png` (paused inside `add()`, with variables and watches f
 ## 4. Traps
 
 - **Never `pkill -f debugpy`.** Its pattern matches the shell command that is running it, and the sandbox shell gets killed. Kill leftover debuggees by PID.
+- **The tree's file tests use the real clipboard.** Under offscreen it is in-process, so nothing leaks to a desktop. `tests/test_fileops.cpp` answers conflicts through `ProjectTree::setConflictHandler()`, because a modal dialog would block a headless run.
 - **Settings are redirected in tests.** `tests/main.cpp` points `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `QSettings` at a temporary directory, so test runs never touch `~/.config/pybenchide` or the real trash. The trash cases are Linux-only for that reason: on a Mac they would fill the real Trash.
 - **`MainWindow` does not reopen the last project by itself.** `main.cpp` calls `reopenLastProject()`, so a test window always starts empty. A new test that constructs `MainWindow` gets this automatically, but only from that main.
 - **Mouse events go to `editor->viewport()`, not to the editor.** That is the same rule as in anyeditqt. An event sent to the scroll area itself is dropped without any error.
