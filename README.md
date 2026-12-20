@@ -8,6 +8,8 @@ A Python debugger and small IDE in a native C++/Qt window: Run and Debug side by
 
 **Renamed from anydebugqt** in 0.5.0. Settings now live in `~/.pybenchide/` and project settings in `.pybenchide/`; nothing is carried over from `~/.anydebug/` or `.anydebugqt/`, so set `tools.python` again (see Requirements). The old repository URL redirects here.
 
+**New in 0.5.6:** file management in the Project tree. Cut, Copy and Paste work with the focus in the tree, and through the system clipboard with Nautilus, Dolphin, Explorer and Finder both ways. Paste opens a Copy / Move dialog as PyCharm's does, with the new name and destination editable. Drag and drop moves inside the tree and copies in from the file manager. Shift and Ctrl/Cmd clicks select several items, and the menu offers only what applies to all of them. Renaming or moving an open file keeps its unsaved edits, breakpoints and run configuration, and Delete warns before closing a tab with unsaved changes. Your settings and projects carry over from 0.5.5 unchanged.
+
 **New in 0.5.5:** File → Settings (Global and Project tabs, with Browse and a check of each interpreter), Find in Files, Run and Debug of modules (`python -m`, so a package's `__main__.py` works), a splash that waits for OK with "Don't show this at startup", and a fix for PySide6 and PyQt6 scripts run from the Linux package. Your settings and projects carry over from 0.5.0 unchanged.
 
 ![pybenchide in dark mode, paused at a breakpoint inside summarise(), with a project open](screenshots/pybenchide-dark.png)
