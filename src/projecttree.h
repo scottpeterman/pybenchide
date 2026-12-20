@@ -106,6 +106,16 @@ public:
     // of a file, or the root below the last row.
     QString dropDirAt(const QPoint &pos) const;
     bool isTransferring() const { return m_queue->isBusy(); }
+    // Which of paths (or files under them) are open with unsaved changes.
+    // The window answers; Delete names them in its confirmation.
+    void setUnsavedQuery(std::function<QStringList(const QStringList &)> query) {
+        m_unsavedQuery = std::move(query);
+    }
+    // Delete's confirmation without the dialog, and the text it would show.
+    // For the tests.
+    void setConfirmForTests(std::function<bool()> answer) { m_confirmForTests = std::move(answer); }
+    QString lastConfirmText() const { return m_lastConfirmText; }
+    void trashSelectionForTests(const QStringList &paths) { askTrash(paths); }
     // Answers conflicts instead of the dialog. For the tests.
     void setConflictHandler(
         std::function<fileops::ConflictChoice(const fileops::ConflictInfo &)> handler) {
@@ -186,4 +196,7 @@ private:
     QString m_dropHighlight;          // the folder shaded under a drag
     QSet<fileops::FileJob *> m_cutJobs;  // pastes of a cut: clear the clipboard after
     std::function<fileops::ConflictChoice(const fileops::ConflictInfo &)> m_conflictHandler;
+    std::function<QStringList(const QStringList &)> m_unsavedQuery;
+    std::function<bool()> m_confirmForTests;
+    QString m_lastConfirmText;
 };

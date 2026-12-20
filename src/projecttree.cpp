@@ -18,6 +18,7 @@
 #include <QFileSystemWatcher>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -25,6 +26,7 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QUrl>
+#include <QTimer>
 #include <QTreeWidgetItemIterator>
 
 #include <algorithm>
@@ -168,7 +170,13 @@ ProjectTree::ProjectTree(QWidget *parent) : QTreeWidget(parent) {
     };
     key("treeKeyCut", QKeySequence::keyBindings(QKeySequence::Cut), [this] { copySelection(true); });
     key("treeKeyCopy", QKeySequence::keyBindings(QKeySequence::Copy), [this] { copySelection(false); });
-    key("treeKeyPaste", QKeySequence::keyBindings(QKeySequence::Paste), [this] { paste(); });
+    key("treeKeyPaste", QKeySequence::keyBindings(QKeySequence::Paste), [this] {
+        if (selectedPaths().size() > 1) {
+            emit statusMessage(tr("Select one folder (or a file in it) to paste into"));
+            return;
+        }
+        paste();
+    });
     QList<QKeySequence> del = QKeySequence::keyBindings(QKeySequence::Delete);
 #ifdef Q_OS_MACOS
     del << QKeySequence(Qt::CTRL | Qt::Key_Backspace);  // Finder's Cmd+Delete
@@ -181,7 +189,10 @@ ProjectTree::ProjectTree(QWidget *parent) : QTreeWidget(parent) {
     // F2 everywhere, Shift+F6 as in PyCharm.
     key("treeKeyRename", {QKeySequence(Qt::Key_F2), QKeySequence(Qt::SHIFT | Qt::Key_F6)}, [this] {
         const QStringList sel = selectedPaths();
-        if (sel.size() == 1 && !samePath(sel.first(), m_root)) askRename(sel.first());
+        if (sel.size() > 1)
+            emit statusMessage(tr("Select one item to rename"));
+        else if (sel.size() == 1 && !samePath(sel.first(), m_root))
+            askRename(sel.first());
     });
 
     connect(this, &QTreeWidget::itemExpanded, this, &ProjectTree::onExpanded);
@@ -602,40 +613,60 @@ QMenu *ProjectTree::buildContextMenu(QTreeWidgetItem *item) {
     const bool file = item && !isFolder(item);
     const QString name = QFileInfo(path).fileName();
 
-    if (file) {
-        if (isPython(path)) {
-            // A package's __main__.py starts as its module: "Run 'sc2'".
-            const QString module = Project::moduleFor(m_root, path);
-            const QString label = module.isEmpty() ? name : module;
-            QAction *run = menu->addAction(tr("Run '%1'").arg(label), this,
-                                           [this, path] { emit runRequested(path); });
-            run->setObjectName("treeRun");
-            QAction *dbg = menu->addAction(tr("Debug '%1'").arg(label), this,
-                                           [this, path] { emit debugRequested(path); });
-            dbg->setObjectName("treeDebug");
-            if (!module.isEmpty()) {
-                run->setToolTip(QStringLiteral("python -m %1").arg(module));
-                dbg->setToolTip(QStringLiteral("python -m %1").arg(module));
-            }
-        }
-        menu->addAction(tr("Open"), this, [this, path] { emit fileOpenRequested(path); })
-            ->setObjectName("treeOpen");
-        menu->addSeparator();
-    }
-    const QString dir = targetDir(item);
-    menu->addAction(tr("New File..."), this, [this, dir] { askNewFile(dir); })
-        ->setObjectName("treeNewFile");
-    menu->addAction(tr("New Folder..."), this, [this, dir] { askNewFolder(dir); })
-        ->setObjectName("treeNewFolder");
-    // What Cut, Copy and Delete act on: the whole selection when the row
-    // clicked is part of it, otherwise that row alone.
+    // What the menu acts on: the whole selection when the row clicked is
+    // part of it, otherwise that row alone (or the root, on empty space).
     QStringList targets;
     if (item && item->isSelected()) targets = selectedPaths();
-    if (targets.isEmpty() && item) targets = {path};
+    if (targets.isEmpty()) targets = {path};
+    const bool many = targets.size() > 1;
     QStringList movable = targets;
     movable.removeIf([this](const QString &p) { return samePath(p, m_root); });
 
-    menu->addSeparator();
+    if (!many) {
+        if (file) {
+            if (isPython(path)) {
+                // A package's __main__.py starts as its module: "Run 'sc2'".
+                const QString module = Project::moduleFor(m_root, path);
+                const QString label = module.isEmpty() ? name : module;
+                QAction *run = menu->addAction(tr("Run '%1'").arg(label), this,
+                                               [this, path] { emit runRequested(path); });
+                run->setObjectName("treeRun");
+                QAction *dbg = menu->addAction(tr("Debug '%1'").arg(label), this,
+                                               [this, path] { emit debugRequested(path); });
+                dbg->setObjectName("treeDebug");
+                if (!module.isEmpty()) {
+                    run->setToolTip(QStringLiteral("python -m %1").arg(module));
+                    dbg->setToolTip(QStringLiteral("python -m %1").arg(module));
+                }
+            }
+            menu->addAction(tr("Open"), this, [this, path] { emit fileOpenRequested(path); })
+                ->setObjectName("treeOpen");
+            menu->addSeparator();
+        }
+        // New goes into the folder clicked, or the folder of the file
+        // clicked. Not offered for several items: there is no one folder.
+        const QString dir = targetDir(item);
+        menu->addAction(tr("New File..."), this, [this, dir] { askNewFile(dir); })
+            ->setObjectName("treeNewFile");
+        menu->addAction(tr("New Folder..."), this, [this, dir] { askNewFolder(dir); })
+            ->setObjectName("treeNewFolder");
+        menu->addSeparator();
+    } else {
+        // Several: Open opens every file among them; Run, Debug and New are
+        // for one item and are left out.
+        QStringList files;
+        for (const QString &p : targets)
+            if (!QFileInfo(p).isDir()) files << p;
+        if (!files.isEmpty()) {
+            menu->addAction(files.size() == 1 ? tr("Open") : tr("Open %1 Files").arg(files.size()),
+                            this, [this, files] {
+                                for (const QString &f : files) emit fileOpenRequested(f);
+                            })
+                ->setObjectName("treeOpen");
+            menu->addSeparator();
+        }
+    }
+
     QAction *cut = menu->addAction(tr("Cut"), this, [this, movable] {
         QApplication::clipboard()->setMimeData(fileops::makeClipboardData(movable, true));
     });
@@ -647,34 +678,41 @@ QMenu *ProjectTree::buildContextMenu(QTreeWidgetItem *item) {
     });
     copy->setObjectName("treeCopy");
     copy->setShortcut(QKeySequence::Copy);
-    copy->setEnabled(!targets.isEmpty());
-    QAction *pasteAct = menu->addAction(tr("Paste"), this, [this, dir] { paste(dir); });
-    pasteAct->setObjectName("treePaste");
-    pasteAct->setShortcut(QKeySequence::Paste);
-    pasteAct->setEnabled(canPaste());
+    if (!many) {
+        // Into the folder clicked, or the clicked file's folder. The dialog
+        // shows where, and the folder can still be changed there.
+        const QString dir = targetDir(item);
+        QAction *pasteAct = menu->addAction(tr("Paste"), this, [this, dir] { paste(dir); });
+        pasteAct->setObjectName("treePaste");
+        pasteAct->setShortcut(QKeySequence::Paste);
+        pasteAct->setEnabled(canPaste());
+    }
 
     if (!movable.isEmpty()) {
         menu->addSeparator();
-        if (movable.size() == 1) {
+        if (!many) {
             const QString one = movable.first();
             QAction *ren = menu->addAction(tr("Rename..."), this, [this, one] { askRename(one); });
             ren->setObjectName("treeRename");
             ren->setShortcut(QKeySequence(Qt::Key_F2));
         }
         QAction *del = menu->addAction(
-            movable.size() == 1 ? tr("Delete") : tr("Delete %1 Items").arg(movable.size()), this,
+            many ? tr("Delete %1 Items").arg(movable.size()) : tr("Delete"), this,
             [this, movable] { askTrash(movable); });
         del->setObjectName("treeDelete");
         del->setShortcut(QKeySequence::Delete);
     }
     menu->addSeparator();
-    menu->addAction(tr("Copy Path"), this, [path] {
-        QApplication::clipboard()->setText(QDir::toNativeSeparators(path));
+    menu->addAction(many ? tr("Copy Paths") : tr("Copy Path"), this, [targets] {
+        QStringList native;
+        for (const QString &p : targets) native << QDir::toNativeSeparators(p);
+        QApplication::clipboard()->setText(native.join(QLatin1Char('\n')));
     })->setObjectName("treeCopyPath");
-    menu->addAction(tr("Reveal in %1").arg(fsutil::fileManagerName()), this, [this, path] {
-        if (!fsutil::revealInFileManager(path))
-            emit errorOccurred(tr("could not open %1").arg(fsutil::fileManagerName()));
-    })->setObjectName("treeReveal");
+    if (!many)
+        menu->addAction(tr("Reveal in %1").arg(fsutil::fileManagerName()), this, [this, path] {
+            if (!fsutil::revealInFileManager(path))
+                emit errorOccurred(tr("could not open %1").arg(fsutil::fileManagerName()));
+        })->setObjectName("treeReveal");
     return menu;
 }
 
@@ -723,11 +761,22 @@ void ProjectTree::askNewFolder(const QString &dir) {
 }
 
 void ProjectTree::askRename(const QString &path) {
-    bool ok = false;
-    const QString old = QFileInfo(path).fileName();
-    const QString name = QInputDialog::getText(this, tr("Rename"), tr("New name:"),
-                                               QLineEdit::Normal, old, &ok);
-    if (!ok || name.trimmed().isEmpty() || name == old) return;
+    const QFileInfo fi(path);
+    const QString old = fi.fileName();
+    QInputDialog dlg(this);
+    dlg.setObjectName("renameDialog");
+    dlg.setWindowTitle(fi.isDir() ? tr("Rename Folder") : tr("Rename File"));
+    dlg.setLabelText(tr("New name:"));
+    dlg.setTextValue(old);
+    // The stem selected, as PyCharm does: typing keeps the extension. Set
+    // after show(), when the dialog's line edit has selected everything.
+    QTimer::singleShot(0, &dlg, [&dlg, old, dir = fi.isDir()] {
+        if (auto *le = dlg.findChild<QLineEdit *>())
+            le->setSelection(0, int(fileops::splitName(old, dir).base.size()));
+    });
+    if (dlg.exec() != QDialog::Accepted) return;
+    const QString name = dlg.textValue();
+    if (name.trimmed().isEmpty() || name == old) return;
     QString err;
     const QString p = renamePath(path, name, &err);
     if (p.isEmpty())
@@ -738,14 +787,31 @@ void ProjectTree::askRename(const QString &path) {
 
 void ProjectTree::askTrash(const QStringList &paths) {
     if (paths.isEmpty()) return;
-    const QString q =
-        paths.size() == 1
-            ? tr("Move %1 to the trash?").arg(QFileInfo(paths.first()).fileName())
-            : tr("Move these %1 items to the trash?").arg(paths.size());
-    const auto b = QMessageBox::question(this, tr("Delete"), q,
-                                         QMessageBox::Yes | QMessageBox::Cancel,
-                                         QMessageBox::Cancel);
-    if (b != QMessageBox::Yes) return;
+    QString q = paths.size() == 1
+                    ? tr("Move %1 to the trash?").arg(QFileInfo(paths.first()).fileName())
+                    : tr("Move these %1 items to the trash?").arg(paths.size());
+    // Open tabs with unsaved edits close with them, and the edits are lost:
+    // the trash holds the file as last saved. Said before, not after.
+    const QStringList unsaved = m_unsavedQuery ? m_unsavedQuery(paths) : QStringList();
+    QMessageBox::Icon icon = QMessageBox::Question;
+    if (!unsaved.isEmpty()) {
+        QStringList names;
+        for (const QString &u : unsaved) names << QFileInfo(u).fileName();
+        q += QStringLiteral("\n\n") +
+             tr("%n open file(s) with unsaved changes will be closed and the changes lost: %1",
+                nullptr, int(unsaved.size()))
+                 .arg(names.join(QStringLiteral(", ")));
+        icon = QMessageBox::Warning;
+    }
+    QMessageBox box(icon, tr("Delete"), q, QMessageBox::Yes | QMessageBox::Cancel, this);
+    box.setObjectName("deleteConfirm");
+    box.setDefaultButton(QMessageBox::Cancel);
+    if (m_confirmForTests) {
+        m_lastConfirmText = q;
+        if (!m_confirmForTests()) return;
+    } else if (box.exec() != QMessageBox::Yes) {
+        return;
+    }
     for (const QString &p : paths) {
         QString err;
         if (!trashPath(p, &err)) emit errorOccurred(err);

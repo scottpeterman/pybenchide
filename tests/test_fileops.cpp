@@ -23,6 +23,7 @@
 #include <QUrl>
 #include <QtEndian>
 
+#include "aced/document.h"
 #include "fileops.h"
 #include "mainwindow.h"
 #include "pastedialog.h"
@@ -446,7 +447,10 @@ TEST(tree_context_menu_offers_cut_copy_paste) {
     CHECK_EQ(readClipboardData(QApplication::clipboard()->mimeData()).paths,
              (QStringList{r + "/a.py", r + "/b.py"}));
     m.reset(tree->buildContextMenu(tree->itemForPath(r + "/b.py")));
-    CHECK(act("treePaste")->isEnabled());
+    CHECK(act("treePaste") == nullptr);  // two items: no one folder to paste into
+    tree->setCurrentItem(tree->itemForPath(r + "/b.py"));
+    m.reset(tree->buildContextMenu(tree->itemForPath(r + "/b.py")));
+    CHECK(act("treePaste") && act("treePaste")->isEnabled());
 
     // The root: no Cut.
     m.reset(tree->buildContextMenu(tree->topLevelItem(0)));
@@ -589,6 +593,164 @@ TEST(window_a_move_in_the_tree_carries_the_open_tab) {
     CHECK_EQ(w.pathOf(ed), r + "/lib/pkg/mod.py");
     CHECK_EQ(w.findChild<QTabWidget *>()->count(), 1);
 }
+
+// --- edge cases: several selected, open files ----------------------------------
+
+TEST(tree_menu_for_several_items_offers_only_what_applies_to_all) {
+    QTemporaryDir t;
+    const QString r = rootOf(t);
+    put(r + "/a/x.py");
+    put(r + "/b/y.py");
+    put(r + "/run.py");
+    std::unique_ptr<ProjectTree> tree(treeOn(r));
+    CHECK(waitFor([&] { return tree->itemForPath(r + "/run.py") != nullptr; }));
+    const auto sel = [&](const QStringList &ps) {
+        tree->clearSelection();
+        for (const QString &p : ps) tree->itemForPath(p)->setSelected(true);
+    };
+    std::unique_ptr<QMenu> m;
+    const auto act = [&](const char *n) { return m->findChild<QAction *>(n); };
+
+    // One file: everything, Rename included.
+    sel({r + "/run.py"});
+    m.reset(tree->buildContextMenu(tree->itemForPath(r + "/run.py")));
+    for (const char *n : {"treeRun", "treeDebug", "treeOpen", "treeNewFile", "treeNewFolder",
+                          "treeCut", "treeCopy", "treePaste", "treeRename", "treeDelete",
+                          "treeCopyPath", "treeReveal"})
+        CHECK(act(n) != nullptr);
+    // One folder: Rename too, no Run.
+    sel({r + "/a"});
+    m.reset(tree->buildContextMenu(tree->itemForPath(r + "/a")));
+    CHECK(act("treeRename") != nullptr);
+    CHECK(act("treeRun") == nullptr);
+
+    // Two folders: no one folder for New or Paste, nothing to run, nothing
+    // to rename.
+    sel({r + "/a", r + "/b"});
+    m.reset(tree->buildContextMenu(tree->itemForPath(r + "/b")));
+    for (const char *n : {"treeRun", "treeDebug", "treeOpen", "treeNewFile", "treeNewFolder",
+                          "treePaste", "treeRename", "treeReveal"})
+        CHECK(act(n) == nullptr);
+    CHECK(act("treeCut") && act("treeCopy") && act("treeDelete") && act("treeCopyPath"));
+    CHECK_EQ(act("treeDelete")->text(), QString("Delete 2 Items"));
+    CHECK_EQ(act("treeCopyPath")->text(), QString("Copy Paths"));
+    act("treeCopyPath")->trigger();
+    CHECK_EQ(QApplication::clipboard()->text(),
+             QDir::toNativeSeparators(r + "/a") + "\n" + QDir::toNativeSeparators(r + "/b"));
+
+    // A folder and a file: Open opens the file.
+    sel({r + "/a", r + "/run.py"});
+    m.reset(tree->buildContextMenu(tree->itemForPath(r + "/a")));
+    CHECK(act("treeOpen") && act("treeOpen")->text() == QString("Open"));
+    QStringList opened;
+    QObject::connect(tree.get(), &ProjectTree::fileOpenRequested, [&](const QString &p) { opened << p; });
+    act("treeOpen")->trigger();
+    CHECK_EQ(opened, QStringList{r + "/run.py"});
+
+    // A right-click outside the selection is about that row alone.
+    sel({r + "/a", r + "/b"});
+    m.reset(tree->buildContextMenu(tree->itemForPath(r + "/run.py")));
+    CHECK(act("treeRename") != nullptr);
+}
+
+TEST(tree_keys_refuse_rename_and_paste_with_several_selected) {
+    QTemporaryDir t;
+    const QString r = rootOf(t);
+    put(r + "/a.py");
+    put(r + "/b.py");
+    std::unique_ptr<ProjectTree> tree(treeOn(r));
+    CHECK(waitFor([&] { return tree->itemForPath(r + "/b.py") != nullptr; }));
+    tree->itemForPath(r + "/a.py")->setSelected(true);
+    tree->itemForPath(r + "/b.py")->setSelected(true);
+    QStringList said;
+    QObject::connect(tree.get(), &ProjectTree::statusMessage, [&](const QString &m) { said << m; });
+    tree->findChild<QAction *>("treeKeyRename")->trigger();  // would block on a dialog if not refused
+    tree->findChild<QAction *>("treeKeyPaste")->trigger();
+    CHECK_EQ(said.size(), 2);
+}
+
+TEST(window_rename_of_an_open_unsaved_file_keeps_the_edits) {
+    QTemporaryDir t;
+    const QString r = rootOf(t);
+    put(r + "/notes.txt", "saved\n");
+    MainWindow w;
+    CHECK(w.openProject(r));
+    EditorWidget *ed = w.openPath(r + "/notes.txt");
+    CHECK(ed != nullptr);
+    CHECK(ed->mode() != QString("python"));
+    ed->document()->insert({0, 0}, "x = 1\n");
+    CHECK(ed->isModified());
+
+    QString err;
+    CHECK(!w.projectTree()->renamePath(r + "/notes.txt", "notes.py", &err).isEmpty());
+    CHECK(w.editorForPath(r + "/notes.py") == ed);
+    CHECK(ed->isModified());                          // the edits are still there
+    CHECK_EQ(slurp(r + "/notes.py"), QByteArray("saved\n"));  // and not yet on disk
+    CHECK_EQ(ed->mode(), QString("python"));         // highlighting follows the extension
+    pump(300);
+    CHECK(ed->isModified());                          // the watcher took the rename as no change
+
+    // Save writes the new name, and nothing comes back under the old one.
+    QAction *save = nullptr;
+    for (QAction *a : w.findChildren<QAction *>())
+        if (a->text() == QLatin1String("&Save")) save = a;
+    CHECK(save != nullptr);
+    save->trigger();
+    CHECK_EQ(slurp(r + "/notes.py"), QByteArray("x = 1\nsaved\n"));
+    CHECK(!QFileInfo::exists(r + "/notes.txt"));
+}
+
+TEST(window_a_move_of_an_open_unsaved_file_keeps_the_edits) {
+    QTemporaryDir t;
+    const QString r = rootOf(t);
+    put(r + "/pkg/mod.py", "a = 1\n");
+    QDir().mkpath(r + "/lib");
+    MainWindow w;
+    CHECK(w.openProject(r));
+    EditorWidget *ed = w.openPath(r + "/pkg/mod.py");
+    ed->document()->insert({0, 0}, "# mine\n");
+    ProjectTree *tree = w.projectTree();
+    CHECK(tree->dropPaths({r + "/pkg/mod.py"}, r + "/lib", true, Qt::NoModifier) != nullptr);
+    CHECK(waitIdle(tree));
+    CHECK(w.editorForPath(r + "/lib/mod.py") == ed);
+    CHECK(ed->isModified());
+    CHECK(QString::fromStdString(ed->document()->text()).startsWith("# mine\n"));
+}
+
+#ifdef Q_OS_LINUX
+TEST(window_delete_names_open_files_with_unsaved_changes) {
+    QTemporaryDir t;
+    const QString r = rootOf(t);
+    put(r + "/pkg/dirty.py");
+    put(r + "/pkg/clean.py");
+    MainWindow w;
+    CHECK(w.openProject(r));
+    EditorWidget *dirty = w.openPath(r + "/pkg/dirty.py");
+    w.openPath(r + "/pkg/clean.py");
+    dirty->document()->insert({0, 0}, "# unsaved\n");
+    ProjectTree *tree = w.projectTree();
+
+    // Cancelled: nothing happens.
+    tree->setConfirmForTests([] { return false; });
+    tree->trashSelectionForTests({r + "/pkg"});
+    CHECK(tree->lastConfirmText().contains("unsaved"));
+    CHECK(tree->lastConfirmText().contains("dirty.py"));
+    CHECK(!tree->lastConfirmText().contains("clean.py"));
+    CHECK(QFileInfo::exists(r + "/pkg/dirty.py"));
+    CHECK(w.editorForPath(r + "/pkg/dirty.py") == dirty);
+
+    // A clean file alone: no warning.
+    tree->trashSelectionForTests({r + "/pkg/clean.py"});
+    CHECK(!tree->lastConfirmText().contains("unsaved"));
+
+    // Confirmed: gone, tabs closed.
+    tree->setConfirmForTests([] { return true; });
+    tree->trashSelectionForTests({r + "/pkg"});
+    CHECK(!QFileInfo::exists(r + "/pkg"));
+    CHECK(w.editorForPath(r + "/pkg/dirty.py") == nullptr);
+    CHECK_EQ(w.findChild<QTabWidget *>()->count(), 0);
+}
+#endif
 
 // PYBENCHIDE_SHOT=/tmp/shot, under Xvfb with QT_QPA_PLATFORM=xcb, writes
 // /tmp/shot-tree-menu.png (two files selected, the context menu open) and

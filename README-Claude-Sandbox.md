@@ -28,7 +28,7 @@ Run the binary directly to see the case count that ctest hides on success:
 ./build/pybenchide_tests
 ```
 
-Expected output: `278 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
+Expected output: `283 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
 
 ## 3. Looking at the window
 
