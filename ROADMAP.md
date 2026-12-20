@@ -227,8 +227,9 @@ From a day in PyCharm: the tree and the editor treat every file as a text file i
 
 ## Known issues
 
-- Windows has never been built. Path comparison between the editor and debugpy's frames, with drive-letter case, is the first suspect.
+Checked by hand on 0.5.5, on all three platforms (Linux, macOS arm64, Windows 11): a real app (seccart2 on the Mac, terminaltelemetry2 on Windows) run and debugged as a module, a breakpoint stopping with the call stack, Variables and Evaluate Expression filled, the tools interpreter running debugpy for a project venv without it, and a terminal tab with the project's venv activated. On Windows that includes the drive-letter path match between the editor and debugpy's frames, which had been the first suspect.
+
 - `dap_smoke.py` still uses `debugpy --listen` over TCP. That's fine for its purpose, checking the environment, but it isn't the path the app uses any more. It could gain a `--stdio` mode that matches the app.
 - anyeditqt's `THIRD_PARTY_NOTICES.md` has no section for the Network Tech grammars (see this repo's notices).
-- Terminal tabs and Run in Terminal are tested on Linux with `/bin/sh` only. The macOS login shell, its `path_helper`, and zsh's handling of the activate line need a check on the Mac; Windows (ConPTY, `activate.bat`) has never been run.
+- Run in Terminal (a script's `input()` in a terminal tab) is tested on Linux only. Terminal tabs themselves are checked by hand everywhere: bash on the Mac with `.venv` activated, and `cmd` on Windows (ConPTY) with `venv\Scripts\activate.bat`. zsh and fish on the Mac are not checked yet.
 - `runInTerminal`'s `env` entries with a null value (unset this variable) are ignored: a pty session can add to the inherited environment, not remove from it.
