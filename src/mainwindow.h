@@ -365,6 +365,11 @@ private:
         QString args;
         QString cwd;
         QString python;
+        // The configuration's environment (src/envvars.h), resolved: values,
+        // and for the Output line each name and where it came from.
+        QList<QPair<QString, QString>> env;
+        QStringList envSources;
+        QStringList envWarnings;
     };
     bool resolveTarget(Target *t);
     // The key Run and Debug would use now, without saving anything.

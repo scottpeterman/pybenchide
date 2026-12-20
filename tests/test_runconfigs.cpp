@@ -341,11 +341,14 @@ TEST(runconfigs_screenshot) {
     if (!run.ok) return;
     Project *p = run.w->project();
     p->runConfigs.append({"main", run.tree.main, "--host 10.0.0.1 -v", QString(), QString()});
+    p->runConfigs.last().env = {"NETLAPSE_HOST=0.0.0.0", "NETLAPSE_PORT=8888"};
+    p->runConfigs.last().envFile = run.tree.root + "/.env";
     p->runConfigs.append({"helpers", run.tree.helpers, "", run.tree.root, QString()});
     run.w->selectRunConfig("main");
     pump(300);
     run.w->grab().save(shot + "-runconfigs.png");
     RunConfigDialog dlg(*p, run.tree.helpers, run.w);
+    dlg.select("main");
     dlg.show();
     pump(300);
     dlg.grab().save(shot + "-runconfigs-dialog.png");

@@ -120,6 +120,13 @@ bool Project::open(const QString &rootPath, QString *error) {
         const QString cwd = o.value("cwd").toString();
         c.cwd = cwd.isEmpty() ? QString() : absolute(cwd);
         c.interpreter = o.value("interpreter").toString();
+        // An object, so a hand edit reads as it does in a .env file. Values
+        // are strings; anything else is dropped rather than guessed at.
+        const QJsonObject env = o.value("env").toObject();
+        for (auto it = env.begin(); it != env.end(); ++it)
+            if (it.value().isString()) c.env << it.key() + QLatin1Char('=') + it.value().toString();
+        const QString envFile = o.value("envFile").toString();
+        c.envFile = envFile.isEmpty() ? QString() : absolute(envFile);
         runConfigs.append(c);
     }
     currentRun = run.value("current").toString();
@@ -160,6 +167,13 @@ bool Project::save(QString *error) const {
             else o.insert("script", relative(c.script));
             if (!c.cwd.isEmpty()) o.insert("cwd", relative(c.cwd));
             if (!c.interpreter.trimmed().isEmpty()) o.insert("interpreter", c.interpreter);
+            QJsonObject env;
+            for (const QString &line : c.env) {
+                const int eq = int(line.indexOf(QLatin1Char('=')));
+                if (eq > 0) env.insert(line.left(eq).trimmed(), line.mid(eq + 1));
+            }
+            if (!env.isEmpty()) o.insert("env", env);
+            if (!c.envFile.isEmpty()) o.insert("envFile", relative(c.envFile));
             configs.append(o);
         }
         QJsonObject p{{"version", kFormat},

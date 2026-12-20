@@ -43,9 +43,15 @@ public:
         // or "sc2.tools.probe". Last, so brace-initialized configurations
         // written before it keep their meaning.
         QString module;
+        // Environment variables for the script (src/envvars.h): typed ones,
+        // "KEY=VALUE" each, and an env file read at every start (absolute
+        // here, relative to the root in project.json). Typed ones win.
+        QStringList env;
+        QString envFile;
         bool operator==(const RunConfig &o) const {
             return name == o.name && script == o.script && module == o.module &&
-                   args == o.args && cwd == o.cwd && interpreter == o.interpreter;
+                   args == o.args && cwd == o.cwd && interpreter == o.interpreter &&
+                   env == o.env && envFile == o.envFile;
         }
     };
 

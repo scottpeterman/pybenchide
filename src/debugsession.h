@@ -29,7 +29,9 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QList>
 #include <QObject>
+#include <QPair>
 #include <QProcess>
 #include <QString>
 #include <QStringDecoder>
@@ -130,6 +132,12 @@ public:
 
     // Starts the run. Returns false (and emits errorOccurred) when it cannot
     // even launch; later failures arrive as errorOccurred + terminated.
+    // Variables for the script, over pybenchide's own environment (the run
+    // configuration's: src/envvars.h). Sent in the launch request's "env",
+    // so debugpy's launcher sets them whether the script runs in the Console
+    // or in a terminal tab. Read at start().
+    void setExtraEnv(const QList<QPair<QString, QString>> &vars) { extraEnv_ = vars; }
+
     bool start(const QString &script, const QStringList &args = {},
                const QString &workingDir = QString());
     // python -m `module` under the debugger, in `workingDir` (required: it is
@@ -231,6 +239,7 @@ private:
     bool justMyCode_ = true;
     TerminalLauncher launcher_;
     bool runInTerminal_ = false;
+    QList<QPair<QString, QString>> extraEnv_;
     bool runningInTerminal_ = false;  // this run's choice, fixed at start()
     bool killed_ = false;
 };
