@@ -266,6 +266,12 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
         // ends, which in a debugger means "until you stop stepping".
         {"env", QJsonObject{{"PYTHONUNBUFFERED", "1"}, {"PYTHONIOENCODING", "utf-8"}}},
     };
+    if (!extraEnv_.isEmpty()) {
+        // After pybenchide's two, so a configuration may set either itself.
+        QJsonObject env = launchArgs_.value("env").toObject();
+        for (const auto &p : std::as_const(extraEnv_)) env.insert(p.first, p.second);
+        launchArgs_.insert("env", env);
+    }
 
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("PYTHONUNBUFFERED", "1");

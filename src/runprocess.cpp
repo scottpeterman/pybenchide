@@ -118,9 +118,9 @@ bool RunProcess::startArgv(const QStringList &argv, const QString &cwd, const QS
     setState(State::Starting);
     if (inTerminal_) {
         QString err;
-        TerminalTab *t = launcher_(QStringList{interpreter} + argv, cwd,
-                                   {QStringLiteral("PYTHONIOENCODING=utf-8")},
-                                   tabName, &err);
+        QStringList env{QStringLiteral("PYTHONIOENCODING=utf-8")};
+        for (const auto &p : std::as_const(extraEnv_)) env << p.first + QLatin1Char('=') + p.second;
+        TerminalTab *t = launcher_(QStringList{interpreter} + argv, cwd, env, tabName, &err);
         if (!t) {
             Q_EMIT errorOccurred(tr("cannot start in a terminal: %1").arg(err));
             finish(-1);
@@ -145,6 +145,8 @@ bool RunProcess::startArgv(const QStringList &argv, const QString &cwd, const QS
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("PYTHONUNBUFFERED", "1");
     env.insert("PYTHONIOENCODING", "utf-8");
+    // After pybenchide's two, so a configuration may set either itself.
+    for (const auto &p : std::as_const(extraEnv_)) env.insert(p.first, p.second);
     process_.setProcessEnvironment(env);
     process_.setWorkingDirectory(cwd);
     process_.setProgram(interpreter);

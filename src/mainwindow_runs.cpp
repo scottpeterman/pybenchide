@@ -4,6 +4,7 @@
 // One of the mainwindow*.cpp files; see mainwindow.h for the class and
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
+#include "envvars.h"
 
 QString MainWindow::selectedKey() const {
     if (project_) {
@@ -69,6 +70,24 @@ bool MainWindow::resolveTarget(Target *t) {
         t->args = config->args;
         t->key = config->name;
         t->title = config->name;
+        // Read now, at every start, so an edit to the .env file needs no
+        // trip through the dialog. A file that is missing stops the run:
+        // starting without the variables it holds is the worse surprise.
+        envvars::Resolved env;
+        QString err;
+        const QString shown = config->envFile.isEmpty()
+                                  ? QString()
+                                  : QDir::toNativeSeparators(
+                                        QDir(project_->root()).relativeFilePath(config->envFile));
+        if (!envvars::resolve(config->env, config->envFile, shown, &env, &err)) {
+            const QString m = tr("%1: %2").arg(config->name, err);
+            appendConsole(tr("[pybenchide] %1\n").arg(m), true);
+            statusBar()->showMessage(m, 8000);
+            return false;
+        }
+        t->env = env.vars;
+        t->envSources = env.sources;
+        t->envWarnings = env.warnings;
     } else {
         t->script = pathOf(ed);
         t->module.clear();
@@ -230,6 +249,7 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
             d->setBreakpoints(it.key(), lines);
         }
         d->setPython(t.python);
+        d->setExtraEnv(t.env);
         d->setToolsPython(settings_.toolsPython());
         d->setRunInTerminal(runInTermAct_->isChecked());
         d->setJustMyCode(!stepIntoLibAct_->isChecked());
@@ -244,6 +264,7 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
                                 : QString());
     } else if (RunProcess *r = inst->runProcess()) {
         r->setPython(t.python);
+        r->setExtraEnv(t.env);
         r->setRunInTerminal(runInTermAct_->isChecked());
     }
 
@@ -264,6 +285,12 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
               tr("\n--- %1 %2 %3\n")
                   .arg(mode == RunInstance::Mode::Debug ? tr("debug") : tr("run"), t.title, t.args),
               false);
+    // Names only: values can be passwords, and this panel is on screen.
+    if (!t.envSources.isEmpty())
+        appendRun(inst, tr("[pybenchide] env: %1\n").arg(t.envSources.join(QStringLiteral(", "))),
+                  false);
+    for (const QString &w : t.envWarnings)
+        appendRun(inst, tr("[pybenchide] env: skipped %1\n").arg(w), true);
     if (t.module.isEmpty())
         inst->start(t.script, QProcess::splitCommand(t.args), t.cwd);
     else

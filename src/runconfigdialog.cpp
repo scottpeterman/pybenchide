@@ -1,8 +1,11 @@
 // src/runconfigdialog.cpp
 #include "runconfigdialog.h"
+#include "envvars.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFontDatabase>
+#include <QPlainTextEdit>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -89,6 +92,22 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
     form->addRow(tr("Parameters:"), args_);
     form->addRow(tr("Working directory:"), withBrowse(cwd_, [this] { browseCwd(); }));
     form->addRow(tr("Interpreter:"), interp_);
+    env_ = new QPlainTextEdit(form_);
+    env_->setObjectName("runEnv");
+    env_->setPlaceholderText(tr("KEY=VALUE, one per line"));
+    env_->setTabChangesFocus(true);
+    env_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    env_->setFixedHeight(env_->fontMetrics().lineSpacing() * 5 + 12);
+    env_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    form->addRow(tr("Environment:"), env_);
+    envFile_ = new QLineEdit(form_);
+    envFile_->setObjectName("runEnvFile");
+    envFile_->setPlaceholderText(tr("none; a .env file, read at every start"));
+    envFile_->setToolTip(tr("KEY=VALUE lines, # comments, optional export and quotes.\n"
+                            "Read each time the configuration starts. Variables typed\n"
+                            "above win over the same names here. Keep secrets here,\n"
+                            "out of git, rather than above."));
+    form->addRow(tr("Env file:"), withBrowse(envFile_, [this] { browseEnvFile(); }));
 
     auto *split = new QSplitter(this);
     split->addWidget(left);
@@ -112,8 +131,9 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
         store();
         load(row);
     });
-    for (QLineEdit *e : {name_, script_, module_, args_, cwd_, interp_})
+    for (QLineEdit *e : {name_, script_, module_, args_, cwd_, interp_, envFile_})
         connect(e, &QLineEdit::textEdited, this, [this] { store(); });
+    connect(env_, &QPlainTextEdit::textChanged, this, [this] { store(); });
     connect(kind_, &QComboBox::currentIndexChanged, this, [this](int i) {
         if (loading_) return;
         // A package's __main__.py switched to Module: its name, filled in.
@@ -168,6 +188,8 @@ void RunConfigDialog::load(int row) {
     args_->setText(c.args);
     cwd_->setText(shown(c.cwd));
     interp_->setText(c.interpreter);
+    env_->setPlainText(c.env.join(QLatin1Char('\n')));
+    envFile_->setText(shown(c.envFile));
     loading_ = false;
     updateEnabled();
 }
@@ -186,6 +208,12 @@ void RunConfigDialog::store() {
     c.args = args_->text();
     c.cwd = stored(cwd_->text());
     c.interpreter = interp_->text().trimmed();
+    c.env.clear();
+    for (const QString &line : env_->toPlainText().split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (!t.isEmpty()) c.env << t;
+    }
+    c.envFile = stored(envFile_->text());
     if (QListWidgetItem *it = list_->item(row_)) it->setText(c.name.isEmpty() ? tr("(unnamed)") : c.name);
     error_->hide();
 }
@@ -276,6 +304,13 @@ bool RunConfigDialog::validate() {
                       .hasMatch())
             why = tr("\"%1\": \"%2\" is not a module name (dotted, like sc2.tools.probe).")
                       .arg(c.name, c.module);
+        if (why.isEmpty()) {
+            // Every typed line a variable: a typo here would otherwise only
+            // show as a skipped line in the Output at the next start.
+            const envvars::Parsed own = envvars::parseLines(c.env);
+            if (!own.warnings.isEmpty())
+                why = tr("\"%1\": Environment %2.").arg(c.name, own.warnings.first());
+        }
         seen.insert(c.name);
         if (!why.isEmpty()) {
             list_->setCurrentRow(i);
@@ -294,6 +329,18 @@ void RunConfigDialog::browseScript() {
                                                    tr("Python (*.py);;All files (*)"));
     if (f.isEmpty()) return;
     script_->setText(shown(f));
+    store();
+}
+
+void RunConfigDialog::browseEnvFile() {
+    const QString start = envFile_->text().isEmpty() ? project_.root() : stored(envFile_->text());
+    // All files: .env has no extension, and the file dialog hides dotfiles
+    // unless a filter lets them through.
+    QFileDialog dlg(this, tr("Env file"), start);
+    dlg.setFileMode(QFileDialog::ExistingFile);
+    dlg.setFilter(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+    if (dlg.exec() != QDialog::Accepted || dlg.selectedFiles().isEmpty()) return;
+    envFile_->setText(shown(dlg.selectedFiles().first()));
     store();
 }
 

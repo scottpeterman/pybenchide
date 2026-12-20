@@ -12,6 +12,10 @@
 // a dotted name, "sc2" or "sc2.tools.probe", with the working directory first
 // on sys.path, so a package in the project root imports as it does from a
 // shell there. Switching a package's __main__.py to Module fills in its name.
+//
+// Environment: one KEY=VALUE per line, and an env file (a .env, read at every
+// start). Typed ones win over the file's. A secret belongs in the file, kept
+// out of git; typed values are saved in .pybenchide/project.json.
 #pragma once
 
 #include <QDialog>
@@ -24,6 +28,7 @@ class QDialogButtonBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPlainTextEdit;
 class QPushButton;
 class QWidget;
 
@@ -49,6 +54,8 @@ public:
     QLineEdit *argsField() const { return args_; }
     QLineEdit *cwdField() const { return cwd_; }
     QLineEdit *interpreterField() const { return interp_; }
+    QPlainTextEdit *envField() const { return env_; }
+    QLineEdit *envFileField() const { return envFile_; }
     QLabel *errorLabel() const { return error_; }
     void addConfig();
     void copyConfig();
@@ -64,6 +71,7 @@ private:
     QString stored(const QString &typed) const;
     void browseScript();
     void browseCwd();
+    void browseEnvFile();
     void updateEnabled();
     void showKind(bool module);
 
@@ -78,6 +86,8 @@ private:
     QPushButton *removeBtn_ = nullptr;
     QWidget *form_ = nullptr;
     QLineEdit *name_ = nullptr;
+    QPlainTextEdit *env_ = nullptr;
+    QLineEdit *envFile_ = nullptr;
     QComboBox *kind_ = nullptr;
     QLineEdit *script_ = nullptr;
     QWidget *scriptRow_ = nullptr;

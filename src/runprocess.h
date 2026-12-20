@@ -19,7 +19,9 @@
 //     from the tab.
 #pragma once
 
+#include <QList>
 #include <QObject>
+#include <QPair>
 #include <QPointer>
 #include <QProcess>
 #include <QStringDecoder>
@@ -55,6 +57,10 @@ public:
     // False (and errorOccurred) when it cannot launch. Later failures arrive
     // as errorOccurred + terminated. The working directory defaults to the
     // script's folder, as a debug run's does.
+    // Variables for the script, over pybenchide's own environment (the run
+    // configuration's: src/envvars.h). Read at start().
+    void setExtraEnv(const QList<QPair<QString, QString>> &vars) { extraEnv_ = vars; }
+
     bool start(const QString &script, const QStringList &args = {},
                const QString &workingDir = QString());
     // python -m `module`, in `workingDir` (required: it is what puts the
@@ -92,6 +98,7 @@ private:
     QString python_;
     TerminalLauncher launcher_;
     bool runInTerminal_ = false;
+    QList<QPair<QString, QString>> extraEnv_;
     bool inTerminal_ = false;  // this run's choice, fixed at start()
     bool stopping_ = false;    // stop() asked for the end
     bool killed_ = false;
