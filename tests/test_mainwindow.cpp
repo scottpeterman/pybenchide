@@ -280,13 +280,15 @@ TEST(no_action_takes_an_editing_key_from_the_editor) {
     const QList<QKeySequence> editing{QKeySequence(Qt::Key_Backspace), QKeySequence(Qt::Key_Delete),
                                       QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Tab)};
     for (QAction *a : w.findChildren<QAction *>()) {
-        // The Edit menu's Indent and Unindent show Tab and Shift+Tab but can
-        // never take them: a WidgetShortcut on an action that is on no widget
-        // but a menu. Anything else with an editing key is the bug.
-        bool displayOnly = a->shortcutContext() == Qt::WidgetShortcut;
+        // A WidgetShortcut fires only with the focus on the widget it is on,
+        // so it can never take a key from an editor unless it is on one. The
+        // Edit menu's Indent and Unindent (Tab, Shift+Tab, on no widget but a
+        // menu) and the project tree's Delete are both of that kind. Anything
+        // else with an editing key is the bug.
+        bool scoped = a->shortcutContext() == Qt::WidgetShortcut;
         for (QObject *o : a->associatedObjects())
-            if (!qobject_cast<QMenu *>(o)) displayOnly = false;
-        if (displayOnly) continue;
+            if (qobject_cast<EditorWidget *>(o)) scoped = false;
+        if (scoped) continue;
         for (const QKeySequence &k : a->shortcuts()) {
             if (editing.contains(k)) {
                 std::fprintf(stderr, "    %s has %s\n", qUtf8Printable(a->objectName()),

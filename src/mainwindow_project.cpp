@@ -5,6 +5,8 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include <aced/grammar.h>
+
 void MainWindow::openFolderDialog() {
     const QString start = project_ ? project_->root() : QDir::homePath();
     const QString dir = QFileDialog::getExistingDirectory(this, tr("Open Folder"), start);
@@ -161,6 +163,13 @@ void MainWindow::onPathRenamed(const QString &from, const QString &to) {
         fileWatch_.unwatch(m.first);
         fileWatch_.watch(newKey);
         lang_.renameEditor(m.second, newKey);
+        // A new extension brings its highlighting (notes.txt -> notes.py),
+        // unless the tab's mode had been set by hand to something else.
+        const QString oldMode =
+            QString::fromStdString(aced::Grammar::modeForFilename(m.first.toStdString()));
+        const QString newMode =
+            QString::fromStdString(aced::Grammar::modeForFilename(newKey.toStdString()));
+        if (oldMode != newMode && m.second->mode() == oldMode) m.second->setMode(newMode);
         for (DebugSession *d : liveDebugSessions()) d->setBreakpoints(m.first, {});
         const int i = tabs_->indexOf(m.second);
         if (i >= 0) tabs_->setTabToolTip(i, newKey);

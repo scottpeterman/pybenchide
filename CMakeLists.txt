@@ -139,6 +139,12 @@ add_library(pybenchide_lib STATIC
     src/recents.h
     src/fsutil.cpp
     src/fsutil.h
+    src/fileops.cpp
+    src/fileops.h
+    src/conflictdialog.cpp
+    src/conflictdialog.h
+    src/pastedialog.cpp
+    src/pastedialog.h
     src/editcommands.cpp
     src/editcommands.h
     src/findbar.cpp
@@ -232,6 +238,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_session.cpp
         tests/test_mainwindow.cpp
         tests/test_project.cpp
+        tests/test_fileops.cpp
         tests/test_panel.cpp
         tests/test_settings.cpp
         tests/test_evaluate.cpp

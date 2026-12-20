@@ -3,21 +3,30 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QAction>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QGuiApplication>
 #include <QFile>
 #include <QFileIconProvider>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPainter>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QUrl>
+#include <QTimer>
 #include <QTreeWidgetItemIterator>
 
 #include <algorithm>
@@ -25,7 +34,9 @@
 #include <chrono>
 #include <thread>
 
+#include "conflictdialog.h"
 #include "fsutil.h"
+#include "pastedialog.h"
 #include "project.h"
 
 namespace {
@@ -118,7 +129,17 @@ ProjectTree::ProjectTree(QWidget *parent) : QTreeWidget(parent) {
     setIndentation(14);
     setUniformRowHeights(true);
     setExpandsOnDoubleClick(true);
-    setSelectionMode(QAbstractItemView::SingleSelection);
+    // Shift and Ctrl (Cmd) clicks select several, for cut, copy, delete and
+    // dragging. revealPath() goes through setCurrentItem(), which still
+    // leaves exactly one row selected.
+    setSelectionMode(QAbstractItemView::ExtendedSelection);
+    setDragEnabled(true);
+    setAcceptDrops(true);
+    viewport()->setAcceptDrops(true);
+    setDragDropMode(QAbstractItemView::DragDrop);
+    setDefaultDropAction(Qt::CopyAction);
+    setDropIndicatorShown(false);  // a drop goes into a folder, never between rows
+    setAutoExpandDelay(700);       // a collapsed folder opens under a hovering drag
     setMinimumWidth(150);
     // A long path scrolls sideways rather than eliding every name in it.
     header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -131,6 +152,47 @@ ProjectTree::ProjectTree(QWidget *parent) : QTreeWidget(parent) {
             return;
         }
         if (QTreeWidgetItem *it = itemForPath(p)) load(it);
+    });
+
+    m_queue = new fileops::OperationQueue(this);
+    connect(m_queue, &fileops::OperationQueue::jobFinished, this, &ProjectTree::onJobFinished);
+
+    // The tree's own keys, live only with the focus in it: the Edit menu's
+    // Cut / Copy / Paste are WidgetShortcut on the menu, so nothing else
+    // claims these while the tree has the focus.
+    const auto key = [this](const char *name, const QList<QKeySequence> &keys, auto fn) {
+        auto *a = new QAction(this);
+        a->setObjectName(QString::fromLatin1(name));
+        a->setShortcuts(keys);
+        a->setShortcutContext(Qt::WidgetShortcut);
+        connect(a, &QAction::triggered, this, fn);
+        addAction(a);
+    };
+    key("treeKeyCut", QKeySequence::keyBindings(QKeySequence::Cut), [this] { copySelection(true); });
+    key("treeKeyCopy", QKeySequence::keyBindings(QKeySequence::Copy), [this] { copySelection(false); });
+    key("treeKeyPaste", QKeySequence::keyBindings(QKeySequence::Paste), [this] {
+        if (selectedPaths().size() > 1) {
+            emit statusMessage(tr("Select one folder (or a file in it) to paste into"));
+            return;
+        }
+        paste();
+    });
+    QList<QKeySequence> del = QKeySequence::keyBindings(QKeySequence::Delete);
+#ifdef Q_OS_MACOS
+    del << QKeySequence(Qt::CTRL | Qt::Key_Backspace);  // Finder's Cmd+Delete
+#endif
+    key("treeKeyDelete", del, [this] {
+        QStringList sel = selectedPaths();
+        sel.removeIf([this](const QString &p) { return samePath(p, m_root); });
+        if (!sel.isEmpty()) askTrash(sel);
+    });
+    // F2 everywhere, Shift+F6 as in PyCharm.
+    key("treeKeyRename", {QKeySequence(Qt::Key_F2), QKeySequence(Qt::SHIFT | Qt::Key_F6)}, [this] {
+        const QStringList sel = selectedPaths();
+        if (sel.size() > 1)
+            emit statusMessage(tr("Select one item to rename"));
+        else if (sel.size() == 1 && !samePath(sel.first(), m_root))
+            askRename(sel.first());
     });
 
     connect(this, &QTreeWidget::itemExpanded, this, &ProjectTree::onExpanded);
@@ -549,49 +611,108 @@ QMenu *ProjectTree::buildContextMenu(QTreeWidgetItem *item) {
     if (item && isPlaceholder(item)) item = nullptr;
     const QString path = item ? pathOf(item) : m_root;
     const bool file = item && !isFolder(item);
-    const bool isRoot = !item || samePath(path, m_root);
     const QString name = QFileInfo(path).fileName();
 
-    if (file) {
-        if (isPython(path)) {
-            // A package's __main__.py starts as its module: "Run 'sc2'".
-            const QString module = Project::moduleFor(m_root, path);
-            const QString label = module.isEmpty() ? name : module;
-            QAction *run = menu->addAction(tr("Run '%1'").arg(label), this,
-                                           [this, path] { emit runRequested(path); });
-            run->setObjectName("treeRun");
-            QAction *dbg = menu->addAction(tr("Debug '%1'").arg(label), this,
-                                           [this, path] { emit debugRequested(path); });
-            dbg->setObjectName("treeDebug");
-            if (!module.isEmpty()) {
-                run->setToolTip(QStringLiteral("python -m %1").arg(module));
-                dbg->setToolTip(QStringLiteral("python -m %1").arg(module));
+    // What the menu acts on: the whole selection when the row clicked is
+    // part of it, otherwise that row alone (or the root, on empty space).
+    QStringList targets;
+    if (item && item->isSelected()) targets = selectedPaths();
+    if (targets.isEmpty()) targets = {path};
+    const bool many = targets.size() > 1;
+    QStringList movable = targets;
+    movable.removeIf([this](const QString &p) { return samePath(p, m_root); });
+
+    if (!many) {
+        if (file) {
+            if (isPython(path)) {
+                // A package's __main__.py starts as its module: "Run 'sc2'".
+                const QString module = Project::moduleFor(m_root, path);
+                const QString label = module.isEmpty() ? name : module;
+                QAction *run = menu->addAction(tr("Run '%1'").arg(label), this,
+                                               [this, path] { emit runRequested(path); });
+                run->setObjectName("treeRun");
+                QAction *dbg = menu->addAction(tr("Debug '%1'").arg(label), this,
+                                               [this, path] { emit debugRequested(path); });
+                dbg->setObjectName("treeDebug");
+                if (!module.isEmpty()) {
+                    run->setToolTip(QStringLiteral("python -m %1").arg(module));
+                    dbg->setToolTip(QStringLiteral("python -m %1").arg(module));
+                }
             }
+            menu->addAction(tr("Open"), this, [this, path] { emit fileOpenRequested(path); })
+                ->setObjectName("treeOpen");
+            menu->addSeparator();
         }
-        menu->addAction(tr("Open"), this, [this, path] { emit fileOpenRequested(path); })
-            ->setObjectName("treeOpen");
+        // New goes into the folder clicked, or the folder of the file
+        // clicked. Not offered for several items: there is no one folder.
+        const QString dir = targetDir(item);
+        menu->addAction(tr("New File..."), this, [this, dir] { askNewFile(dir); })
+            ->setObjectName("treeNewFile");
+        menu->addAction(tr("New Folder..."), this, [this, dir] { askNewFolder(dir); })
+            ->setObjectName("treeNewFolder");
         menu->addSeparator();
+    } else {
+        // Several: Open opens every file among them; Run, Debug and New are
+        // for one item and are left out.
+        QStringList files;
+        for (const QString &p : targets)
+            if (!QFileInfo(p).isDir()) files << p;
+        if (!files.isEmpty()) {
+            menu->addAction(files.size() == 1 ? tr("Open") : tr("Open %1 Files").arg(files.size()),
+                            this, [this, files] {
+                                for (const QString &f : files) emit fileOpenRequested(f);
+                            })
+                ->setObjectName("treeOpen");
+            menu->addSeparator();
+        }
     }
-    const QString dir = targetDir(item);
-    menu->addAction(tr("New File..."), this, [this, dir] { askNewFile(dir); })
-        ->setObjectName("treeNewFile");
-    menu->addAction(tr("New Folder..."), this, [this, dir] { askNewFolder(dir); })
-        ->setObjectName("treeNewFolder");
-    if (!isRoot) {
+
+    QAction *cut = menu->addAction(tr("Cut"), this, [this, movable] {
+        QApplication::clipboard()->setMimeData(fileops::makeClipboardData(movable, true));
+    });
+    cut->setObjectName("treeCut");
+    cut->setShortcut(QKeySequence::Cut);  // shown, not bound: the tree's own key does it
+    cut->setEnabled(!movable.isEmpty());
+    QAction *copy = menu->addAction(tr("Copy"), this, [this, targets] {
+        QApplication::clipboard()->setMimeData(fileops::makeClipboardData(targets, false));
+    });
+    copy->setObjectName("treeCopy");
+    copy->setShortcut(QKeySequence::Copy);
+    if (!many) {
+        // Into the folder clicked, or the clicked file's folder. The dialog
+        // shows where, and the folder can still be changed there.
+        const QString dir = targetDir(item);
+        QAction *pasteAct = menu->addAction(tr("Paste"), this, [this, dir] { paste(dir); });
+        pasteAct->setObjectName("treePaste");
+        pasteAct->setShortcut(QKeySequence::Paste);
+        pasteAct->setEnabled(canPaste());
+    }
+
+    if (!movable.isEmpty()) {
         menu->addSeparator();
-        menu->addAction(tr("Rename..."), this, [this, path] { askRename(path); })
-            ->setObjectName("treeRename");
-        menu->addAction(tr("Delete"), this, [this, path] { askTrash(path); })
-            ->setObjectName("treeDelete");
+        if (!many) {
+            const QString one = movable.first();
+            QAction *ren = menu->addAction(tr("Rename..."), this, [this, one] { askRename(one); });
+            ren->setObjectName("treeRename");
+            ren->setShortcut(QKeySequence(Qt::Key_F2));
+        }
+        QAction *del = menu->addAction(
+            many ? tr("Delete %1 Items").arg(movable.size()) : tr("Delete"), this,
+            [this, movable] { askTrash(movable); });
+        del->setObjectName("treeDelete");
+        del->setShortcut(QKeySequence::Delete);
     }
     menu->addSeparator();
-    menu->addAction(tr("Copy Path"), this, [path] {
-        QApplication::clipboard()->setText(QDir::toNativeSeparators(path));
+    menu->addAction(many ? tr("Copy Paths") : tr("Copy Path"), this, [targets] {
+        QStringList native;
+        for (const QString &p : targets) native << QDir::toNativeSeparators(p);
+        QApplication::clipboard()->setText(native.join(QLatin1Char('\n')));
     })->setObjectName("treeCopyPath");
-    menu->addAction(tr("Reveal in %1").arg(fsutil::fileManagerName()), this, [this, path] {
-        if (!fsutil::revealInFileManager(path))
-            emit errorOccurred(tr("could not open %1").arg(fsutil::fileManagerName()));
-    })->setObjectName("treeReveal");
+    if (!many)
+        menu->addAction(tr("Reveal in %1").arg(fsutil::fileManagerName()), this, [this, path] {
+            if (!fsutil::revealInFileManager(path))
+                emit errorOccurred(tr("could not open %1").arg(fsutil::fileManagerName()));
+        })->setObjectName("treeReveal");
     return menu;
 }
 
@@ -600,7 +721,10 @@ void ProjectTree::contextMenuEvent(QContextMenuEvent *event) {
     // QAbstractScrollArea hands the viewport's event on with viewport
     // coordinates, which is what itemAt() wants.
     QTreeWidgetItem *item = itemAt(event->pos());
-    if (item) setCurrentItem(item);
+    // A right-click inside the selection keeps it, so the menu acts on all
+    // of it; anywhere else it selects the row clicked, as in every file
+    // manager.
+    if (item && !item->isSelected()) setCurrentItem(item);
     QMenu *menu = buildContextMenu(item);
     menu->exec(event->globalPos());
     menu->deleteLater();
@@ -637,11 +761,22 @@ void ProjectTree::askNewFolder(const QString &dir) {
 }
 
 void ProjectTree::askRename(const QString &path) {
-    bool ok = false;
-    const QString old = QFileInfo(path).fileName();
-    const QString name = QInputDialog::getText(this, tr("Rename"), tr("New name:"),
-                                               QLineEdit::Normal, old, &ok);
-    if (!ok || name.trimmed().isEmpty() || name == old) return;
+    const QFileInfo fi(path);
+    const QString old = fi.fileName();
+    QInputDialog dlg(this);
+    dlg.setObjectName("renameDialog");
+    dlg.setWindowTitle(fi.isDir() ? tr("Rename Folder") : tr("Rename File"));
+    dlg.setLabelText(tr("New name:"));
+    dlg.setTextValue(old);
+    // The stem selected, as PyCharm does: typing keeps the extension. Set
+    // after show(), when the dialog's line edit has selected everything.
+    QTimer::singleShot(0, &dlg, [&dlg, old, dir = fi.isDir()] {
+        if (auto *le = dlg.findChild<QLineEdit *>())
+            le->setSelection(0, int(fileops::splitName(old, dir).base.size()));
+    });
+    if (dlg.exec() != QDialog::Accepted) return;
+    const QString name = dlg.textValue();
+    if (name.trimmed().isEmpty() || name == old) return;
     QString err;
     const QString p = renamePath(path, name, &err);
     if (p.isEmpty())
@@ -650,12 +785,274 @@ void ProjectTree::askRename(const QString &path) {
         revealPath(p);
 }
 
-void ProjectTree::askTrash(const QString &path) {
-    const auto b = QMessageBox::question(
-        this, tr("Delete"),
-        tr("Move %1 to the trash?").arg(QDir::toNativeSeparators(QFileInfo(path).fileName())),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (b != QMessageBox::Yes) return;
-    QString err;
-    if (!trashPath(path, &err)) emit errorOccurred(err);
+void ProjectTree::askTrash(const QStringList &paths) {
+    if (paths.isEmpty()) return;
+    QString q = paths.size() == 1
+                    ? tr("Move %1 to the trash?").arg(QFileInfo(paths.first()).fileName())
+                    : tr("Move these %1 items to the trash?").arg(paths.size());
+    // Open tabs with unsaved edits close with them, and the edits are lost:
+    // the trash holds the file as last saved. Said before, not after.
+    const QStringList unsaved = m_unsavedQuery ? m_unsavedQuery(paths) : QStringList();
+    QMessageBox::Icon icon = QMessageBox::Question;
+    if (!unsaved.isEmpty()) {
+        QStringList names;
+        for (const QString &u : unsaved) names << QFileInfo(u).fileName();
+        q += QStringLiteral("\n\n") +
+             tr("%n open file(s) with unsaved changes will be closed and the changes lost: %1",
+                nullptr, int(unsaved.size()))
+                 .arg(names.join(QStringLiteral(", ")));
+        icon = QMessageBox::Warning;
+    }
+    QMessageBox box(icon, tr("Delete"), q, QMessageBox::Yes | QMessageBox::Cancel, this);
+    box.setObjectName("deleteConfirm");
+    box.setDefaultButton(QMessageBox::Cancel);
+    if (m_confirmForTests) {
+        m_lastConfirmText = q;
+        if (!m_confirmForTests()) return;
+    } else if (box.exec() != QMessageBox::Yes) {
+        return;
+    }
+    for (const QString &p : paths) {
+        QString err;
+        if (!trashPath(p, &err)) emit errorOccurred(err);
+    }
+}
+
+// --- copy, move, clipboard ----------------------------------------------------
+
+QStringList ProjectTree::selectedPaths() const {
+    QStringList all;
+    // Tree order, not the order of selection.
+    for (QTreeWidgetItemIterator it(const_cast<ProjectTree *>(this), QTreeWidgetItemIterator::Selected);
+         *it; ++it)
+        if (!isPlaceholder(*it)) all.append(pathOf(*it));
+    QStringList out;
+    for (const QString &p : all) {
+        bool inside = false;
+        for (const QString &q : all)
+            if (!samePath(p, q) && under(p, q)) {
+                inside = true;
+                break;
+            }
+        if (!inside) out.append(p);
+    }
+    return out;
+}
+
+void ProjectTree::copySelection(bool cut) {
+    QStringList sel = selectedPaths();
+    // The project folder can be copied out but not cut: a move would take
+    // the project out from under the window.
+    if (cut) sel.removeIf([this](const QString &p) { return samePath(p, m_root); });
+    if (sel.isEmpty()) return;
+    QApplication::clipboard()->setMimeData(fileops::makeClipboardData(sel, cut));
+}
+
+bool ProjectTree::canPaste() const {
+    return !m_root.isEmpty() &&
+           !fileops::readClipboardData(QApplication::clipboard()->mimeData()).paths.isEmpty();
+}
+
+void ProjectTree::paste(const QString &dir) {
+    if (m_root.isEmpty()) return;
+    const QString d = dir.isEmpty() ? targetDir(currentItem()) : clean(dir);
+    const fileops::ClipboardFiles f =
+        fileops::readClipboardData(QApplication::clipboard()->mimeData());
+    if (f.paths.isEmpty()) return;
+    PasteDialog dlg(f.paths, d, f.cut, this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    pasteTo(dlg.destDir(), dlg.newName());
+}
+
+fileops::FileJob *ProjectTree::pasteTo(const QString &dir, const QString &newName) {
+    const QMimeData *md = QApplication::clipboard()->mimeData();
+    const fileops::ClipboardFiles f = fileops::readClipboardData(md);
+    if (f.paths.isEmpty() || dir.isEmpty()) return nullptr;
+    fileops::FileJob *job = transfer(f.cut ? fileops::OpKind::Move : fileops::OpKind::Copy,
+                                     f.paths, dir, f.paths.size() == 1 ? newName : QString());
+    if (job && f.cut) m_cutJobs.insert(job);
+    return job;
+}
+
+fileops::FileJob *ProjectTree::transfer(fileops::OpKind kind, const QStringList &sources,
+                                        const QString &destDir, const QString &newName) {
+    const QString dest = clean(destDir);
+    if (m_root.isEmpty() || sources.isEmpty() || dest.isEmpty()) return nullptr;
+    QStringList src;
+    for (const QString &p : sources) src.append(clean(p));
+    if (kind == fileops::OpKind::Move) {
+        if (std::any_of(src.cbegin(), src.cend(), [this](const QString &p) { return samePath(p, m_root); })) {
+            emit errorOccurred(tr("the project folder itself cannot be moved here"));
+            return nullptr;
+        }
+    }
+    // Into the folder it is already in, under its own name: nothing to do
+    // for a move. A copy there is allowed (" - Copy"), and so is anything
+    // with a new name.
+    const bool renamed = src.size() == 1 && !newName.isEmpty() &&
+                         newName != QFileInfo(src.first()).fileName();
+    if (!renamed) {
+        bool intoSelf = false;
+        for (const QString &p : src)
+            if (samePath(dest, p) || under(dest, p)) intoSelf = true;
+        if (intoSelf) {
+            emit errorOccurred(tr("a folder cannot go inside itself"));
+            return nullptr;
+        }
+        if (kind == fileops::OpKind::Move && fileops::isPointlessDrop(src, dest)) return nullptr;
+    }
+    fileops::FileJob *job = m_queue->enqueue(kind, src, dest, renamed ? newName : QString());
+    // Queued: the job emits from its worker, and the dialog runs here.
+    connect(job, &fileops::FileJob::conflict, this,
+            [this, job](const fileops::ConflictInfo &ci) { onConflict(job, ci); },
+            Qt::QueuedConnection);
+    const QString what = job->description();
+    connect(job, &fileops::FileJob::progress, this, [this, what](const fileops::JobProgress &p) {
+        if (p.phase == fileops::JobProgress::Working && p.itemsTotal > 1)
+            emit statusMessage(tr("%1: %2 of %3").arg(what).arg(p.itemsDone).arg(p.itemsTotal));
+    });
+    return job;
+}
+
+void ProjectTree::onConflict(fileops::FileJob *job, const fileops::ConflictInfo &info) {
+    if (m_conflictHandler) {
+        job->answerConflict(m_conflictHandler(info), false);
+        return;
+    }
+    fileops::ConflictDialog dlg(info, this);
+    if (dlg.exec() == QDialog::Accepted)
+        job->answerConflict(dlg.choice(), dlg.applyToAll());
+    else
+        job->answerConflict(fileops::ConflictChoice::Cancel, false);
+}
+
+void ProjectTree::onJobFinished(fileops::FileJob *job, const fileops::JobResult &result) {
+    if (m_cutJobs.remove(job)) {
+        // A cut is spent once pasted: the originals are gone, and a second
+        // paste would fail on every file. Only if the clipboard still holds
+        // that same cut, not something copied since.
+        QClipboard *cb = QApplication::clipboard();
+        const fileops::ClipboardFiles now = fileops::readClipboardData(cb->mimeData());
+        if (now.cut && now.paths == job->sources()) cb->clear();
+    }
+    // The watcher sees expanded folders change on its own; these refreshes
+    // cover collapsed ones whose arrow should appear or go.
+    refresh(job->destination());
+    for (const QString &s : job->sources()) refresh(QFileInfo(s).absolutePath());
+    for (const auto &m : result.moved) emit pathRenamed(m.first, m.second);
+
+    if (!result.errors.isEmpty()) {
+        const fileops::JobError &e = result.errors.first();
+        QString msg = tr("%1: %2 (%3)").arg(job->description(), e.message,
+                                            QDir::toNativeSeparators(e.path));
+        if (result.errors.size() > 1) msg += tr(", and %1 more").arg(result.errors.size() - 1);
+        emit errorOccurred(msg);
+    }
+    if (result.errors.isEmpty() && !result.cancelled)
+        emit statusMessage(job->kind() == fileops::OpKind::Copy
+                               ? tr("Copied %n item(s)", nullptr, int(job->sources().size()))
+                               : tr("Moved %n item(s)", nullptr, int(job->sources().size())));
+    if (!result.created.isEmpty() && under(clean(result.created.first()), m_root))
+        revealPath(result.created.first());
+    emit transferFinished(result);
+}
+
+// --- drag and drop --------------------------------------------------------------
+
+QString ProjectTree::dropDirAt(const QPoint &pos) const {
+    if (m_root.isEmpty()) return {};
+    QTreeWidgetItem *it = itemAt(pos);
+    if (it && isPlaceholder(it)) it = it->parent();
+    return targetDir(it);
+}
+
+fileops::FileJob *ProjectTree::dropPaths(const QStringList &paths, const QString &dir,
+                                         bool internal, Qt::KeyboardModifiers mods) {
+    // Qt reports Command as Control and Option as Alt on a Mac.
+#ifdef Q_OS_MACOS
+    const bool copyKey = mods & Qt::AltModifier;
+    const bool moveKey = mods & Qt::ControlModifier;
+#else
+    const bool copyKey = mods & Qt::ControlModifier;
+    const bool moveKey = mods & Qt::ShiftModifier;
+#endif
+    const bool move = internal ? !copyKey : moveKey;
+    if (fileops::isPointlessDrop(paths, dir)) return nullptr;
+    return transfer(move ? fileops::OpKind::Move : fileops::OpKind::Copy, paths, dir);
+}
+
+void ProjectTree::startDrag(Qt::DropActions) {
+    const QStringList sel = selectedPaths();
+    if (sel.isEmpty()) return;
+    auto *drag = new QDrag(this);
+    drag->setMimeData(fileops::makeClipboardData(sel, false));
+    if (QTreeWidgetItem *cur = currentItem()) drag->setPixmap(cur->icon(0).pixmap(16, 16));
+    // Copy only. A drop here decides copy or move itself (dropEvent) and
+    // always reports Copy back; offering Move to a file manager would have it
+    // delete the original with no tab, breakpoint or run configuration told.
+    drag->exec(Qt::CopyAction, Qt::CopyAction);
+}
+
+void ProjectTree::dragEnterEvent(QDragEnterEvent *event) {
+    if (!m_root.isEmpty() && event->mimeData()->hasUrls()) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+void ProjectTree::dragMoveEvent(QDragMoveEvent *event) {
+    // The base class for its auto-scroll and hover-expand, then the answer
+    // replaced with ours: a folder under the cursor (or the file's folder,
+    // or the root) takes any local files.
+    QTreeWidget::dragMoveEvent(event);
+    const QString dir = dropDirAt(event->position().toPoint());
+    bool local = false;
+    for (const QUrl &u : event->mimeData()->urls()) local = local || u.isLocalFile();
+    if (dir.isEmpty() || !local) {
+        setDropHighlight(QString());
+        event->ignore();
+        return;
+    }
+    setDropHighlight(dir);
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+}
+
+void ProjectTree::dragLeaveEvent(QDragLeaveEvent *event) {
+    setDropHighlight(QString());
+    QTreeWidget::dragLeaveEvent(event);
+}
+
+// The folder a drop would land in, shaded, since there is no line between
+// rows to show it. Kept by path: a refresh during the drag can replace rows.
+void ProjectTree::setDropHighlight(const QString &dir) {
+    if (dir == m_dropHighlight) return;
+    if (QTreeWidgetItem *old = itemForPath(m_dropHighlight)) old->setData(0, Qt::BackgroundRole, QVariant());
+    m_dropHighlight = dir;
+    if (QTreeWidgetItem *it = itemForPath(dir)) {
+        QColor c = palette().color(QPalette::Highlight);
+        c.setAlpha(70);
+        it->setData(0, Qt::BackgroundRole, c);
+    }
+}
+
+void ProjectTree::dropEvent(QDropEvent *event) {
+    setDropHighlight(QString());
+    const QString dir = dropDirAt(event->position().toPoint());
+    QStringList paths;
+    for (const QUrl &u : event->mimeData()->urls())
+        if (u.isLocalFile()) paths.append(QDir::cleanPath(u.toLocalFile()));
+    if (dir.isEmpty() || paths.isEmpty()) {
+        event->ignore();
+        return;
+    }
+    // Copy, whatever happens here: telling another application "moved" would
+    // have it delete its originals on top of our own move.
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    // queryKeyboardModifiers: during a drag from another application the
+    // event's own modifiers can be from before the drag began.
+    dropPaths(paths, dir, event->source() == this, QGuiApplication::queryKeyboardModifiers());
 }
