@@ -156,35 +156,34 @@ With `tools.python` empty, both run under the project's interpreter as before, a
 
 ## Raspberry Pi
 
-pybenchide is a candidate for a Pi: it is native Qt and Python, with no JVM and no browser engine. With a debug session paused and the language server running, the whole process tree measured about 480 MB on a Mac, where PyCharm's was 3.4 GB idle. Raspberry Pi OS (Bookworm) ships Qt 6.4.2, the version the tests are developed against.
+pybenchide is a candidate for a Pi: it is native Qt and Python, with no JVM and no browser engine.
 
-**Tested:** built and run in a `debian:bookworm` arm64 container (Raspberry Pi OS's base) on an Apple Silicon Mac, with Qt 6.4.2 from Debian's archive and debugpy and jedi-language-server in a venv: **95 cases, 0 failures**. That covers the debugger, Evaluate Expression and View Value, the language server (definition, references, diagnostics, completion, hover), the terminal tabs and Run in Terminal.
+**Tested on a Raspberry Pi 3 Model B (1 GB)**, under 32-bit Raspberry Pi OS (Debian 13 Trixie, an ARMv6 userland) with Qt 6.8.2 and GCC 14, on its Wayland desktop. Built from source in about 37 minutes, then New Project made a venv in the Setup tab, a breakpoint stopped, and Evaluate Expression answered.
 
-**Not yet tested:** real Pi hardware (speed, build time), the Wayland desktop, and anything using GPIO.
+- **Memory:** with a script paused at a breakpoint and the language server running, pybenchide and its helpers used about 225 MB: the app 101 MB, jedi-language-server 71 MB, debugpy and the script 54 MB. About 470 MB of the 1 GB was still available with the desktop running. (On a Mac the same session measured about 480 MB; PyCharm's was 3.4 GB idle.)
+- **Earlier:** built and run in a `debian:bookworm` arm64 container (Raspberry Pi OS's base) on an Apple Silicon Mac, with Qt 6.4.2 and the test suite passing. `./scripts/test-bookworm-arm64.sh` repeats that with Docker.
 
-To repeat the container run on an Apple Silicon Mac with Docker:
+**Not yet tested:** a Pi 4 or 5 and 64-bit Raspberry Pi OS on real hardware, X11 sessions, and anything using GPIO.
 
-```bash
-./scripts/test-bookworm-arm64.sh
-```
-
-To build on a Pi, on 64-bit Raspberry Pi OS (Bookworm):
+To build on a Pi:
 
 ```bash
-sudo apt install build-essential cmake git qt6-base-dev qt6-wayland libgl-dev python3-venv
+sudo apt install build-essential cmake git qt6-base-dev qt6-wayland libxcb-cursor0 libgl-dev python3-venv
 python3 -m venv ~/.venvs/pybenchide
 ~/.venvs/pybenchide/bin/pip install debugpy jedi-language-server
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j2
+cmake --build build -j1 --target pybenchide
 ./build/pybenchide
 ```
 
-Then set `"tools": { "python": "~/.venvs/pybenchide/bin/python" }` in `~/.pybenchide/settings.json`. Projects need nothing installed: a project's own `.venv` is found by itself, and otherwise the Python box names the interpreter to run.
+Then set the tools interpreter to `~/.venvs/pybenchide/bin/python` in File → Settings (or `"tools": { "python": "~/.venvs/pybenchide/bin/python" }` in `~/.pybenchide/settings.json`). Projects need nothing installed: a project's own venv is found by itself, and New Project makes one.
 
-- **`-j2`, not `-j4`:** compiling anyeditqt and PCRE2 four at a time can run a 2 GB board out of memory. Expect the build to take a while on a Pi 4.
-- **A venv is required for the tools:** Bookworm's pip refuses system-wide installs (PEP 668).
-- **`qt6-wayland`:** Bookworm's desktop is Wayland; without the plugin the app runs through XWayland.
-- **32-bit Raspberry Pi OS** has not been tried.
+- **Memory for the build:** a 1 GB board builds with `-j1` and needs more swap than Raspberry Pi OS's zram gives it. A temporary swap file on disk is enough: `sudo fallocate -l 768M /swapfile`, `sudo chmod 600 /swapfile`, `sudo mkswap /swapfile`, `sudo swapon /swapfile`; afterwards `sudo swapoff /swapfile` and `sudo rm /swapfile`. Boards with more memory can use `-j2`.
+- **Disk:** the build needs about 2 GB free with that swap file, a few hundred MB for packages and about 350 MB for the source and build. On a small card, configure with `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON` and then `rm -rf build/_deps/nlohmann_json-src/.git`: 175 MB of nlohmann/json's history the build never reads. Keep the rest of `build/_deps`: the editor reads its grammars from anyeditqt's folder there.
+- **`--target pybenchide`** builds the app without the test binary. Drop it to build the tests as well.
+- **No PCRE2 JIT on 32-bit Raspberry Pi OS:** its userland is ARMv6, where PCRE2's JIT crashed compiling the highlighter's patterns, so anyeditqt builds PCRE2 without it there and highlighting runs in PCRE2's interpreter. ARMv7 and 64-bit keep the JIT.
+- **`libxcb-cursor0`:** without it Qt cannot start under X11 (or over SSH X forwarding) and aborts. On the Wayland desktop `qt6-wayland` is what is used. To start the app from an SSH session onto the Pi's own screen: `WAYLAND_DISPLAY=wayland-0 ./build/pybenchide`.
+- **A venv is required for the tools:** Raspberry Pi OS's pip refuses system-wide installs (PEP 668).
 
 ## Project settings
 
@@ -361,7 +360,7 @@ The plan, phase by phase with PyCharm's debugger as the reference, is in `ROADMA
 - **Run configurations:** no `~` expansion in arguments yet (Phase 7).
 - **Squiggles:** a problem tints its whole row; underlining the exact range needs an API in anyeditqt.
 - **More linting:** jedi reports syntax errors only. Undefined names and unused imports need a second server such as `ruff server`.
-- **Platforms:** CI builds, tests and packages Linux, macOS and Windows, and it has been run by hand on all three and on Debian Bookworm arm64 in a container (see Raspberry Pi above). Windows sees the least daily use; path comparison between the editor and debugpy's frames (drive-letter case) is the likeliest thing to need work there.
+- **Platforms:** CI builds, tests and packages Linux, macOS and Windows, and it has been run by hand on all three, on a Raspberry Pi 3 under 32-bit Raspberry Pi OS, and on Debian Bookworm arm64 in a container (see Raspberry Pi above). Windows sees the least daily use; path comparison between the editor and debugpy's frames (drive-letter case) is the likeliest thing to need work there.
 
 ## License
 
