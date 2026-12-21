@@ -194,7 +194,7 @@ Most of this exists in anyeditqt's own app (`app/findbar.*`, its Edit menu and t
 | Tab menu | Close Others, Close All, Close to the Right, Reopen Closed Tab | Right-click on a tab, and Cmd+Shift+T for reopen. |
 | Structure | Structure tool window; Outline | `textDocument/documentSymbol` from jedi-language-server: classes, functions and methods of the current file in a dock or a popup, click to jump. |
 
-## Phase 11: New project and interpreters (mostly done)
+## Phase 11: New project and interpreters (mostly done; first-run setup to come)
 
 Takes over Phase 7's interpreter picker. debugpy and jedi-language-server stay in the tools interpreter; nothing here installs them into a project venv.
 
@@ -205,6 +205,27 @@ Takes over Phase 7's interpreter picker. debugpy and jedi-language-server stay i
 | Create venv for an open folder (done) | PyCharm offers it when a folder has `requirements.txt` and no interpreter | A bar above the editor when a project opens with `requirements.txt` or `pyproject.toml`, no venv and no interpreter set; Dismiss hides it for the session. Also File → Create Virtual Environment. The same dialog in its venv-only mode. |
 | Package output (done) | Shown in a run window | The steps run in a **Setup** tab in the bottom panel: `python -m venv` and `pip install`, or with uv on `PATH` and its box checked, `uv venv` and `uv pip install`. A small Python runner started with the base interpreter runs them in turn (each an argv, passed as JSON in the environment), prints each command, and stops at the first failure with its exit code; no shell quoting on any platform. The language server restarts on success. |
 | Packages view | Python Packages tool window | Later: `pip list --format json` for the project interpreter, with install / uninstall. |
+
+### First-run setup: the tools interpreter
+
+A new user's first run has no `~/.pybenchide/`, so no tools interpreter: Debug then fails with a hint to `pip install debugpy`, which assumes the user knows what debugpy and jedi-language-server are and where they go. Settings covers it for someone who already knows Python. A first-run wizard should cover everyone else, shown when `~/.pybenchide/settings.json` does not exist (and again from Help or Settings).
+
+Its paths, in order of preference:
+
+1. **A Python already on the machine (the default).** List what `InterpreterFinder` finds, as the ▾ picker does, and let the user pick one. Make `~/.pybenchide/venv` from it and install debugpy and jedi-language-server in a Setup tab with `projectsetup`'s runner, then set `tools.python`. No new download code. This covers macOS and Linux almost always, and Windows for anyone who writes Python.
+2. **No usable Python found** (mostly a fresh Windows machine, where `python.exe` is the Store alias the finder skips). Offer to download uv's single binary, pinned by version and checksum, and have it install a managed Python (python-build-standalone, which covers macOS arm64, Linux x86_64 and armv7, Windows x64), make the venv and install the two packages. Not a Python build hosted in this repository, and not one bundled in pybenchide's own packages: 30-50 MB more per download, mostly for people who have Python already, and a project still needs its own interpreter anyway.
+3. **Fallback:** python.org, or `winget install Python.Python.3.13`, then the wizard scans again.
+4. **Skip:** set it later in Settings, as now.
+
+**Python versions.** The tools' own packages set the floor: debugpy 1.8.23, jedi and jedi-language-server 0.47 require Python 3.10 or newer, and pygls 3.0 (under jedi-language-server) requires 3.11. Run with so far: 3.11, 3.12 and 3.13 (the sandbox's three; CI uses 3.12; the Mac 3.12.6; the Raspberry Pi 3.13). So the picker in the wizard sorts candidates into three tiers rather than offering a free choice:
+
+- **Tested** (3.11 to 3.13): offered first, and preselected.
+- **Newer than tested** (3.14 and up, which Homebrew already ships): offered, with a line saying it has not been tested.
+- **Too old** (below 3.10, such as macOS's `/usr/bin/python3`, 3.9): listed but not selectable, with the reason.
+
+Whatever is picked, the wizard is not done until `InterpreterProbe` has confirmed that debugpy and jedi-language-server import under the new venv's interpreter; a failed install stays on the wizard with the Setup tab's output, rather than writing a `tools.python` that does not work.
+
+Still to decide: the same question for the PROJECT interpreter. debugpy is loaded into the debugged script by path from the tools venv, so a project on a Python that version of debugpy no longer supports (a 3.9 project, say) may fail to start under Debug even when Run works. The run should say so in words rather than end in a traceback; that needs a test with a 3.9 project first.
 
 ## Phase 12: Settings and polish
 
