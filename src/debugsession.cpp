@@ -168,6 +168,10 @@ DebugSession::DebugSession(QObject *parent) : QObject(parent) {
             // inherited environment, so those are left as they are.
             for (auto it = e.begin(); it != e.end(); ++it)
                 if (!it.value().isNull()) env << it.key() + "=" + it.value().toString();
+            // The run configuration's variables, which never went over the
+            // wire (see startLaunch). Here the app starts the launcher, so
+            // they are added the same way, last so that they win.
+            for (const auto &p : std::as_const(extraEnv_)) env << p.first + "=" + p.second;
             QString err;
             if (!launcher_(args, a.value("cwd").toString(), env, a.value("title").toString(),
                            &err)) {
@@ -319,20 +323,39 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
         // debugpy's default is true; said either way so that off really is
         // off (children then get no debugpy at all).
         {"subProcess", subProcessThisRun_},
-        // Otherwise print() output sits in a pipe buffer until the script
-        // ends, which in a debugger means "until you stop stepping".
-        {"env", QJsonObject{{"PYTHONUNBUFFERED", "1"}, {"PYTHONIOENCODING", "utf-8"}}},
     };
-    if (!extraEnv_.isEmpty()) {
-        // After pybenchide's two, so a configuration may set either itself.
-        QJsonObject env = launchArgs_.value("env").toObject();
-        for (const auto &p : std::as_const(extraEnv_)) env.insert(p.first, p.second);
-        launchArgs_.insert("env", env);
+    // pybenchide's own two, in the launch's "env": otherwise print() output
+    // sits in a pipe buffer until the script ends, which in a debugger means
+    // "until you stop stepping". Not if the configuration sets one itself:
+    // its value is on the adapter (below), and "env" would override it.
+    QJsonObject launchEnv;
+    for (const char *k : {"PYTHONUNBUFFERED", "PYTHONIOENCODING"}) {
+        bool configSets = false;
+        for (const auto &p : std::as_const(extraEnv_))
+            if (p.first == QLatin1String(k)) configSets = true;
+        if (!configSets)
+            launchEnv.insert(k, QLatin1String(k) == QLatin1String("PYTHONUNBUFFERED")
+                                    ? QStringLiteral("1")
+                                    : QStringLiteral("utf-8"));
     }
+    launchArgs_.insert("env", launchEnv);
 
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("PYTHONUNBUFFERED", "1");
     env.insert("PYTHONIOENCODING", "utf-8");
+    // The run configuration's variables go on the ADAPTER's environment, not
+    // in the launch request. debugpy's launcher starts from its own
+    // environment (the adapter's, which it inherits) and adds the request's
+    // "env" on top, so the script gets them either way -- but a request is
+    // DAP traffic: it was shown in full by Log Debugger Traffic and copied
+    // into every child's startDebugging configuration (a vault password from
+    // an env file, in practice). Inherited variables are in no DAP message.
+    // debugpy's own log files are another matter: its launcher writes the
+    // script's whole environment there, inherited or not, which is why they
+    // are a separate, off-by-default switch (Write debugpy Log Files). Run in
+    // Terminal starts the launcher itself; the runInTerminal handler adds the
+    // variables there.
+    for (const auto &p : std::as_const(extraEnv_)) env.insert(p.first, p.second);
     process_.setProcessEnvironment(env);
     process_.setWorkingDirectory(cwd);
     process_.setProgram(adapterPython);
@@ -480,8 +503,8 @@ void DebugSession::onAdapterStarted() {
                 client_.isConnected()
                     ? tr("initialize failed: %1").arg(failureText(r))
                     : tr("the debug adapter went away before it answered initialize "
-                         "(%1). Its stderr is above; Debug > Log Debugger Traffic also "
-                         "has debugpy write its logs.")
+                         "(%1). Its stderr is above; Debug > Write debugpy Log Files "
+                         "has debugpy write its own logs.")
                           .arg(client_.lastError().isEmpty() ? failureText(r)
                                                              : client_.lastError()));
             stop();

@@ -264,7 +264,9 @@ TEST(log_debugger_traffic_shows_the_dap_messages_in_their_own_tab) {
     // The run's tab keeps the program's output and the app's notes about it.
     const QString console = w->runConsole()->toPlainText();
     CHECK(!console.contains(">>> {"));
-    CHECK(console.contains("debugpy logs: "));
+    // debugpy's own log files are a separate switch now (Write debugpy Log
+    // Files): its launcher writes the program's whole environment there.
+    CHECK(!console.contains("debugpy logs: "));
     action(w, "logTraffic")->setChecked(false);  // not left on for later cases
     CHECK(w->bottomPanel()->indexOf(w->debugLogView()) < 0);
     finish(w);

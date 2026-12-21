@@ -162,9 +162,22 @@ void MainWindow::buildActions() {
     trafficAct_ = debug->addAction(tr("&Log Debugger Traffic"));
     trafficAct_->setCheckable(true);
     trafficAct_->setObjectName("logTraffic");
-    trafficAct_->setToolTip(tr("Show every DAP message in the Debugger log tab, and have "
-                               "debugpy write its own logs"));
+    trafficAct_->setToolTip(tr("Show every DAP message in the Debugger log tab"));
     connect(trafficAct_, &QAction::toggled, this, &MainWindow::setTrafficLogging);
+    // Its own switch, off by default and not remembered: debugpy's launcher
+    // writes the script's ENTIRE environment into its log (every variable
+    // inherited from the shell pybenchide started from, and the run
+    // configuration's), so these files can hold secrets. Only for when the
+    // Debugger tab is not enough.
+    debugpyLogAct_ = debug->addAction(tr("Write debugpy Log &Files"));
+    debugpyLogAct_->setCheckable(true);
+    debugpyLogAct_->setObjectName("debugpyLogs");
+    debugpyLogAct_->setToolTip(
+        tr("Have debugpy write its own logs, from the next debug start, to %1. "
+           "They include the program's whole environment, so any secret in it.")
+            .arg(QDir::toNativeSeparators(
+                QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
+                "/debugpy-logs")));
 
     QMenu *nav = menuBar()->addMenu(tr("&Navigate"));
     nav->setObjectName("navigateMenu");

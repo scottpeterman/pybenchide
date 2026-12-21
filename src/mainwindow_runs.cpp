@@ -275,7 +275,7 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
                                                        : QStringList{"uncaught"});
         // AppLocalDataLocation: ~/Library/Application Support/pybenchide on a
         // Mac, ~/.local/share/pybenchide on Linux.
-        d->setDebugpyLogDir(trafficAct_->isChecked()
+        d->setDebugpyLogDir(debugpyLogAct_->isChecked()
                                 ? QStandardPaths::writableLocation(
                                       QStandardPaths::AppLocalDataLocation) +
                                       "/debugpy-logs"
