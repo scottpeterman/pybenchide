@@ -45,13 +45,15 @@ set(CMAKE_AUTORCC ON)
 # CMakeLists, which would build the editor app as well.
 #
 # PINNED TO A COMMIT, not a branch: a build has to be reproducible, and a
-# moving pin turns anyeditqt's next push into a surprise here. 57e7714 is the
-# merge of anyeditqt PR #4, EditorWidget's read-only mode (library files
-# the debugger steps into), on top of PR #3's line-marker API.
+# moving pin turns anyeditqt's next push into a surprise here. 53f84d1 is the
+# merge of anyeditqt PR #5: PCRE2 is built without its JIT for ARM before
+# ARMv7, whose JIT segfaulted opening any file on 32-bit Raspberry Pi OS. Before
+# it, PR #4 (EditorWidget's read-only mode, for library files the debugger
+# steps into) and PR #3 (the line-marker API). No API change from 57e7714.
 include(FetchContent)
 FetchContent_Declare(anyeditqt
     GIT_REPOSITORY https://github.com/scottpeterman/anyeditqt.git
-    GIT_TAG 57e7714c8a5fe48d3e7b65241d3ee009734171bf
+    GIT_TAG 53f84d1cbf20d9c6ae56aa10cc5a80c0c45f9d0f
 )
 FetchContent_GetProperties(anyeditqt)
 if(NOT anyeditqt_POPULATED)
