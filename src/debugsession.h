@@ -164,7 +164,8 @@ public:
     // When set, debugpy is started with --log-to DIR and writes its own logs
     // there (one file per debugpy process: the debuggee, the adapter). For a
     // run that fails in the handshake, these say whether debugpy saw the
-    // connection at all.
+    // connection at all. debugpy's launcher writes the script's whole
+    // environment into its log, so this is never on unless asked for.
     void setDebugpyLogDir(const QString &dir) { debugpyLogDir_ = dir; }
 
     // Run the script in a terminal the app provides, rather than with its
@@ -183,9 +184,10 @@ public:
     // Starts the run. Returns false (and emits errorOccurred) when it cannot
     // even launch; later failures arrive as errorOccurred + terminated.
     // Variables for the script, over pybenchide's own environment (the run
-    // configuration's: src/envvars.h). Sent in the launch request's "env",
-    // so debugpy's launcher sets them whether the script runs in the Console
-    // or in a terminal tab. Read at start().
+    // configuration's: src/envvars.h). Set on the adapter's environment,
+    // which debugpy's launcher inherits, and added by the app when it starts
+    // the launcher in a terminal tab. Never in a DAP message, so never in the
+    // traffic log (see startLaunch). Read at start().
     void setExtraEnv(const QList<QPair<QString, QString>> &vars) { extraEnv_ = vars; }
 
     bool start(const QString &script, const QStringList &args = {},

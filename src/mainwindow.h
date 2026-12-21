@@ -596,4 +596,5 @@ private:
 
     QMetaObject::Connection lspTrafficConn_;
     QAction *trafficAct_ = nullptr;
+    QAction *debugpyLogAct_ = nullptr;  // Write debugpy Log Files
 };

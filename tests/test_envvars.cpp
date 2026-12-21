@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include <ostream>
@@ -252,12 +253,89 @@ TEST(envvars_reach_a_debug_run) {
     CHECK(win.ok);
     if (!win.ok) return;
     win.action("start")->trigger();
-    CHECK(waitFor([&] { return win.out().contains("ENV PYTHONIOENCODING"); }, 40000));
+    // To the end of the run, not to the line's first word: under debugpy a
+    // print() with several arguments arrives as several output events.
+    CHECK(waitFor([&] { return win.out().contains("exited with code"); }, 40000));
     checkValues(win.out());
     CHECK(win.envLine().contains("FROM_FILE (from .env)"));
 }
 
+// With Log Debugger Traffic on: the values reach the script and are not in
+// the Debugger tab. They used to travel in the launch request's "env", so
+// the tab had them in full (a vault password from an env file, in practice),
+// and every child's startDebugging configuration repeated them. And debugpy
+// writes no log files of its own: its launcher's log holds the script's
+// whole environment, so that is a separate switch, off by default.
+TEST(envvars_debug_values_stay_out_of_the_traffic_log) {
+    Window win;
+    CHECK(win.ok);
+    if (!win.ok) return;
+    const QString logDir =
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/debugpy-logs";
+    QDir(logDir).removeRecursively();
+    // Checks the values itself and prints only the verdict: a script's
+    // stdout is DAP traffic too (output events), so printing them would put
+    // them in the log by another way.
+    const QString check = win.root + "/envcheck.py";
+    put(check,
+        "import os\n"
+        "want = {'FROM_FILE': 'file-value', 'BOTH': 'typed-wins', 'TYPED': 'typed-value',\n"
+        "        'QUOTED': 'a b # not a comment', 'PYTHONIOENCODING': 'utf-8'}\n"
+        "bad = [k for k, v in want.items() if os.environ.get(k) != v]\n"
+        "print('ENVCHECK', 'ok' if not bad else 'wrong: ' + ' '.join(bad), flush=True)\n");
+    win.w->project()->runConfigs.last().script = check;
+    CHECK(!win.action("debugpyLogs")->isChecked());  // off by default
+    win.action("logTraffic")->setChecked(true);
+    win.action("start")->trigger();
+    CHECK(waitFor([&] { return win.out().contains("ENVCHECK"); }, 40000));
+    CHECK(win.out().contains("ENVCHECK ok"));
+    CHECK(waitFor([&] { return !win.w->isRunning(); }, 20000));
+    const QString traffic = win.w->debugLogView()->toPlainText();
+    CHECK(traffic.contains("\"command\":\"launch\""));  // the log did record the launch
+    for (const char *v : {"file-value", "typed-wins", "typed-value", "not a comment"})
+        CHECK(!traffic.contains(QLatin1String(v)));
+    CHECK(QDir(logDir).entryList(QDir::Files).isEmpty());  // no debugpy files
+    win.action("logTraffic")->setChecked(false);  // not left on for later cases
+}
+
+TEST(envvars_write_debugpy_log_files_is_its_own_switch) {
+    Window win;
+    CHECK(win.ok);
+    if (!win.ok) return;
+    const QString logDir =
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/debugpy-logs";
+    QDir(logDir).removeRecursively();
+    win.action("debugpyLogs")->setChecked(true);
+    win.action("start")->trigger();
+    CHECK(waitFor([&] { return win.out().contains("exited with code"); }, 40000));
+    checkValues(win.out());
+    CHECK(win.out().contains("[pybenchide] debugpy logs:"));
+    const QStringList files = QDir(logDir).entryList({"debugpy.adapter-*.log"}, QDir::Files);
+    CHECK(!files.isEmpty());
+    CHECK(!win.w->debugLogView()->isVisibleTo(win.w));  // traffic logging stays off
+    win.action("debugpyLogs")->setChecked(false);
+}
+
 #ifndef Q_OS_WIN
+// Debug with Run in Terminal: the app starts debugpy's launcher itself, so
+// it is the app that adds the variables there.
+TEST(envvars_reach_a_debug_run_in_a_terminal_tab) {
+    Window win;
+    CHECK(win.ok);
+    if (!win.ok) return;
+    qputenv("SHELL", "/bin/sh");
+    win.action("runInTerminal")->setChecked(true);
+    win.action("start")->trigger();
+    RunInstance *r = win.w->runFor("envprobe");
+    CHECK(r != nullptr);
+    if (r) {
+        CHECK(waitFor([&] { return r->terminal && r->terminal->text().contains("ENV PYTHONIOENCODING"); },
+                      40000));
+        if (r->terminal) checkValues(r->terminal->text());
+    }
+    win.action("runInTerminal")->setChecked(false);
+}
+
 TEST(envvars_reach_a_run_in_a_terminal_tab) {
     Window win;
     CHECK(win.ok);
