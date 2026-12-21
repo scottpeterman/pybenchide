@@ -8,7 +8,9 @@ A Python debugger and small IDE in a native C++/Qt window: Run and Debug side by
 
 **Renamed from anydebugqt** in 0.5.0. Settings now live in `~/.pybenchide/` and project settings in `.pybenchide/`; nothing is carried over from `~/.anydebug/` or `.anydebugqt/`, so set `tools.python` again (see Requirements). The old repository URL redirects here.
 
-**New in 0.5.9:** environment variables in run configurations. Each one has an Environment box (`KEY=VALUE` per line) and an Env file, a `.env` read every time it starts. Typed values win over the file's. They reach the script under Run, Debug and Run in Terminal, the Output names each variable and where it came from but never its value, and a missing env file stops the start instead of running without it. Keep secrets in the env file, out of git. Your settings and projects carry over from 0.5.6 unchanged.
+**New in 0.5.9:** debugging of child processes. A script's `subprocess` and `multiprocessing` children are debugged with it: breakpoints and exception filters reach every child, a process box over the Call Stack appears when a run has more than one process, and Stop ends the whole tree. Debug → Attach to Subprocesses turns it off. A run configuration's environment variables no longer travel in DAP messages, so Log Debugger Traffic never shows them; debugpy's own log files, which record the whole environment, are now a separate switch, Debug → Write debugpy Log Files, off by default and not remembered. Your settings and projects carry over from 0.5.7 unchanged.
+
+**New in 0.5.7:** environment variables in run configurations. Each one has an Environment box (`KEY=VALUE` per line) and an Env file, a `.env` read every time it starts. Typed values win over the file's. They reach the script under Run, Debug and Run in Terminal, the Output names each variable and where it came from but never its value, and a missing env file stops the start instead of running without it. Keep secrets in the env file, out of git. Your settings and projects carry over from 0.5.6 unchanged.
 
 **New in 0.5.6:** file management in the Project tree. Cut, Copy and Paste work with the focus in the tree, and through the system clipboard with Nautilus, Dolphin, Explorer and Finder both ways. Paste opens a Copy / Move dialog as PyCharm's does, with the new name and destination editable. Drag and drop moves inside the tree and copies in from the file manager. Shift and Ctrl/Cmd clicks select several items, and the menu offers only what applies to all of them. Renaming or moving an open file keeps its unsaved edits, breakpoints and run configuration, and Delete warns before closing a tab with unsaved changes. Your settings and projects carry over from 0.5.5 unchanged.
 
@@ -340,8 +342,8 @@ The plan, phase by phase with PyCharm's debugger as the reference, is in `ROADMA
 
 - **Breakpoint options:** there is no UI yet for conditional breakpoints, hit counts or logpoints. debugpy supports all three.
 - **Remote attach:** you can't yet attach to a debugpy already listening on another host or in a container. `DapClient` keeps its TCP transport for this.
-- **Subprocesses:** a debugged script's child processes are not debugged.
-- **Run configurations:** no environment variables or `~` expansion in arguments yet (Phase 7).
+- **Subprocesses:** children are shown in a process box, not yet a process / thread / frame tree, and Pause pauses the main process only.
+- **Run configurations:** no `~` expansion in arguments yet (Phase 7).
 - **Squiggles:** a problem tints its whole row; underlining the exact range needs an API in anyeditqt.
 - **More linting:** jedi reports syntax errors only. Undefined names and unused imports need a second server such as `ruff server`.
 - **Platforms:** CI builds, tests and packages Linux, macOS and Windows, and it has been run by hand on all three and on Debian Bookworm arm64 in a container (see Raspberry Pi above). Windows sees the least daily use; path comparison between the editor and debugpy's frames (drive-letter case) is the likeliest thing to need work there.
