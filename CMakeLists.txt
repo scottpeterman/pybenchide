@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.5.9 LANGUAGES C CXX)
+project(pybenchide VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
