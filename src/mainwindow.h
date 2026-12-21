@@ -35,6 +35,7 @@
 #include "acedqt/palette.h"
 #include "appearance.h"
 #include "appsettings.h"
+#include "breakpointdialog.h"
 #include "codeassist.h"
 #include "evaluatedialog.h"
 #include "filewatch.h"
@@ -52,6 +53,7 @@ class QActionGroup;
 class QDockWidget;
 class QMenu;
 class ProjectTree;
+class BreakpointsWindow;
 class QLabel;
 class QPushButton;
 class FindBar;
@@ -136,6 +138,7 @@ public:
     // acts on what was clicked. In the marker lane: that row's breakpoint.
     // The caller owns the menu.
     QMenu *buildEditorMenu(acedqt::EditorWidget *ed, const QPoint &viewportPos);
+    void addBreakpointEntries(QMenu *menu, acedqt::EditorWidget *ed, int row);
     // What Evaluate and Add to Watches act on: a one-line selection, or the
     // dotted name at the caret. Empty when there is neither.
     QString expressionAtCaret(acedqt::EditorWidget *ed) const;
@@ -144,6 +147,43 @@ public:
     // enabled and unverified, not disabled.
     static QVector<int> breakpointLines(const acedqt::EditorWidget *ed);
     void toggleBreakpoint(acedqt::EditorWidget *ed, int row);
+
+    // --- breakpoint properties (src/mainwindow_breakpoints.cpp) -------------
+    // Every breakpoint row, enabled or disabled, sorted.
+    static QVector<int> allBreakpointRows(const acedqt::EditorWidget *ed);
+    // Condition, hit count and log message of the breakpoint on `row`; empty
+    // for a plain one or none.
+    BreakpointProps breakpointProps(acedqt::EditorWidget *ed, int row) const;
+    void setBreakpointProps(acedqt::EditorWidget *ed, int row, const BreakpointProps &props);
+    static bool isBreakpointEnabled(const acedqt::EditorWidget *ed, int row);
+    void setBreakpointEnabled(acedqt::EditorWidget *ed, int row, bool on);
+    void removeBreakpoint(acedqt::EditorWidget *ed, int row);
+    void removeAllBreakpoints();
+    // What a debug run is sent for this editor: its enabled breakpoints with
+    // their properties, or nothing while breakpoints are muted.
+    QVector<DebugSession::SourceBreakpoint> sourceBreakpoints(acedqt::EditorWidget *ed) const;
+    // Edit Breakpoint: the dialog for the breakpoint on `row`, or for a new
+    // one if the row has none (added only on OK).
+    void editBreakpoint(acedqt::EditorWidget *ed, int row);
+    // Tests answer the dialog through this instead of exec(): set the
+    // fields, return true for OK. Null: the dialog is modal as normal.
+    void setBreakpointDialogHandler(std::function<bool(BreakpointDialog *)> fn) {
+        bpDialogHandler_ = std::move(fn);
+    }
+    void showBreakpointsWindow();
+    BreakpointsWindow *breakpointsWindow() const;
+    // Paths of the open files that have breakpoints, sorted.
+    QStringList breakpointFiles() const;
+    bool breakpointsMuted() const;
+    // The filters every debug run gets: from raised, uncaught and
+    // user-uncaught.
+    QStringList exceptionFilters() const;
+    QAction *muteBreakpointsAction() const { return muteAct_; }
+    QAction *raisedExceptionsAction() const { return raisedAct_; }
+    QAction *uncaughtExceptionsAction() const { return uncaughtAct_; }
+    QAction *userUncaughtExceptionsAction() const { return userUncaughtAct_; }
+    // The marker lane's tooltip for `row`: the breakpoint and its properties.
+    QString breakpointTip(acedqt::EditorWidget *ed, int row) const;
 
     void addWatch(const QString &expression);
     QStringList watchExpressions() const;
@@ -319,6 +359,11 @@ public:
     // "special variables".
     QString expressionOf(QTreeWidgetItem *item) const;
     int currentFrameId() const { return currentFrameId_; }
+
+Q_SIGNALS:
+    // A breakpoint was added, removed, enabled, disabled or edited, or a tab
+    // with breakpoints closed. The Breakpoints window listens.
+    void breakpointsChanged();
 
 protected:
     void closeEvent(QCloseEvent *e) override;
@@ -529,6 +574,22 @@ private:
     QAction *stopAllAct_ = nullptr;
     QMenu *stopMenu_ = nullptr;
     QAction *raisedAct_ = nullptr;
+    QAction *uncaughtAct_ = nullptr;
+    QAction *userUncaughtAct_ = nullptr;
+    QAction *muteAct_ = nullptr;
+    QAction *editBpAct_ = nullptr;
+    QAction *viewBpAct_ = nullptr;
+    QLabel *muteLabel_ = nullptr;
+    QPointer<BreakpointsWindow> bpWindow_;
+    std::function<bool(BreakpointDialog *)> bpDialogHandler_;
+    // Properties by marker id: the editor's markers carry no data, and an id
+    // follows its marker through edits. Carried to the new id where a
+    // marker is re-added (adapter moves, reload from disk).
+    QHash<acedqt::EditorWidget *, QHash<int, BreakpointProps>> bpProps_;
+    // Breakpoint marker ids on a row, without the execution arrow.
+    QVector<int> breakpointIdsOnRow(acedqt::EditorWidget *ed, int row) const;
+    // A new run's exception filters and every live run's, after a change.
+    void applyExceptionFilters();
     QAction *pauseAct_ = nullptr;
     QAction *overAct_ = nullptr;
     QAction *intoAct_ = nullptr;

@@ -2,9 +2,9 @@
 
 PyCharm's debugger is the reference for how pybenchide should feel. With anytermqt's terminal (Phase 2) and a language server (Phase 4) beside it, the debugger grows into a small Python IDE built from the same pieces: anyeditqt's editor, anyfileqt's tree, anytermqt's terminal. For every feature below, debugpy already does the work: the `initialize` response captured on the work Mac (debugpy 1.8.22) advertises each capability named here. What's left in each case is UI.
 
-Status as of 0.5.9 (0.4.0 was the last release as anydebugqt): Phases 1 (projects and recents), 2 (the bottom panel and terminals), the parts of 3 in use (Evaluate Expression, View Value, hover values), 4's first stages (the language server: definition, references, diagnostics, completion, hover) and 6a (Run and Debug, several at once) are done, as is 7's run as module, with most of 10 (the file watcher, the Edit menu, Find / Replace, Find in Files, the editor context menu), 12's Settings dialog, and 13's copy and paste in the tree, pulled forward. Run configurations carry environment variables and an env file. A debugged script's child processes are debugged with it (0.5.9). Builds and packages for Linux, macOS and Windows come from CI. In daily use on the work Mac against live devices through netmiko, and tried on Linux and Windows.
+Status as of 0.5.9 (0.4.0 was the last release as anydebugqt): Phases 1 (projects and recents), 2 (the bottom panel and terminals), the parts of 3 in use (Evaluate Expression, View Value, hover values), 4's first stages (the language server: definition, references, diagnostics, completion, hover) and 6a (Run and Debug, several at once) are done, as is 7's run as module, with most of 10 (the file watcher, the Edit menu, Find / Replace, Find in Files, the editor context menu), 12's Settings dialog, and 13's copy and paste in the tree, pulled forward. Run configurations carry environment variables and an env file. Phase 5's breakpoint properties, the Breakpoints window, Mute and the exception breakpoints are in. A debugged script's child processes are debugged with it (0.5.9). Builds and packages for Linux, macOS and Windows come from CI. In daily use on the work Mac against live devices through netmiko, and tried on Linux and Windows.
 
-Next, in this order: the rest of Phase 10 (Go to File, the tab menu, Structure), then Phase 11 (new project and interpreters), then the rest of Phase 7. The debugger works; these are what make it usable all day without another editor open beside it.
+Next, in this order: Phase 11 (new project and interpreters), then the rest of Phase 10 (Go to File, the tab menu, Structure), then the rest of Phase 7. The debugger works; these are what make it usable all day without another editor open beside it.
 
 ## Phase 1: Projects and recents (done)
 
@@ -109,14 +109,15 @@ Stage 2, also without anyeditqt changes, in `src/codeassist.*`: completion as a 
 
 Originally listed as needed in anyeditqt's `EditorWidget`: a completion popup anchored at the caret (or the caret's screen rectangle, for the host to place its own), underline decorations for diagnostic ranges, the hover signal (shared with Phase 3), and Cmd/Ctrl+click on a word. As anyeditqt PRs, like PR #3.
 
-## Phase 5: Breakpoints
+## Phase 5: Breakpoints (mostly done)
 
 | Feature | PyCharm | DAP | Notes |
 |---|---|---|---|
-| Breakpoint properties | Right-click the dot: condition, Suspend on/off, log message, Remove once hit | `setBreakpoints` with `condition`, `hitCondition`, `logMessage` | debugpy supports conditional breakpoints, hit-count conditions and logpoints. Each kind needs its own marker look: a dot with a `?`, a diamond for a logpoint. |
-| Breakpoints window | Cmd+Shift+F8: every breakpoint, with enable/disable and its properties | n/a, client side | List the breakpoints across files and jump to each one. |
-| Mute breakpoints | One toggle disables them all | `setBreakpoints` with empty lists | Keep the markers in the editor and send nothing. |
-| Exception breakpoints | Configured in the breakpoints window | `setExceptionBreakpoints`, `exceptionOptions` | Build the list from `exceptionBreakpointFilters` in the initialize response: raised, uncaught, userUnhandled. Later, add per-exception-type filters. |
+| Breakpoint properties (done) | Right-click the dot: condition, Suspend on/off, log message, Remove once hit | `setBreakpoints` with `condition`, `hitCondition`, `logMessage` | Built: `src/breakpointdialog.*`, from the dot's menu, the editor menu and Debug → Edit Breakpoint (Add Conditional Breakpoint on a line without one). Enabled, a condition, a hit count (debugpy's `5`, `==5`, `>=5`, `%3`, checked as typed) and a log message, which is a logpoint: printed, never stopping. Kept in `MainWindow` by marker id (`src/mainwindow_breakpoints.cpp`), carried through an adapter move and a reload from disk, and sent only when set. The dot's tooltip names them. Still to do: their own marker looks (a dot with a `?`, a diamond for a logpoint), which need new `LineMarker` kinds in anyeditqt, and Remove once hit. |
+| Enable / disable (done) | The Enabled checkbox in the popup | not sent | anyeditqt's `DisabledBreakpoint` marker: kept, drawn in the gutter's text colour, left out of `setBreakpoints`. From the menus, the dialog and the Breakpoints window. |
+| Breakpoints window (done) | Cmd+Shift+F8: every breakpoint, with enable/disable and its properties | n/a, client side | Built: `src/breakpointswindow.*`, Debug → View Breakpoints on Ctrl+Shift+F8 (Cmd+Shift+F8 on a Mac). Grouped by file, a checkbox each, double-click to go there, Edit, Remove, Remove All, rebuilt on `breakpointsChanged`. Open files only, since breakpoints are not saved (Phase 12 could save them in `workspace.json`). |
+| Mute breakpoints (done) | One toggle disables them all | `setBreakpoints` with empty lists | Debug → Mute Breakpoints: the markers stay and every run gets empty lists; a red "Breakpoints muted" in the status bar while on. |
+| Exception breakpoints (done, fixed list) | Configured in the breakpoints window | `setExceptionBreakpoints`, `exceptionOptions` | Raised (also Debug → Break on Raised Exceptions), uncaught (on by default) and userUnhandled, in the Breakpoints window, to every run. The list is debugpy's three, not read from `exceptionBreakpointFilters`. Later: per-exception-type filters. |
 | Function breakpoints | Break on a function by name | `setFunctionBreakpoints` | Low priority. |
 
 ## Phase 6: Run control

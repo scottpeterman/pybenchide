@@ -16,24 +16,25 @@ QVector<int> MainWindow::breakpointLines(const EditorWidget *ed) {
 
 void MainWindow::toggleBreakpoint(EditorWidget *ed, int row) {
     if (!ed || row < 0) return;
-    const bool has = rowHas(ed, LM::Breakpoint, row) || rowHas(ed, LM::UnverifiedBreakpoint, row)
-                     || rowHas(ed, LM::DisabledBreakpoint, row);
-    if (!has) {
+    if (!hasBreakpointAt(ed, row)) {
         ed->addLineMarker(row, LM::Breakpoint);
         return;
     }
-    // Every marker on the row except the execution arrow, which is ours.
-    QSet<int> exec;
-    for (const Decoration &d : decorations_)
-        if (d.editor == ed && d.markerId) exec.insert(d.markerId);
-    for (int id : ed->lineMarkersOnRow(row))
-        if (!exec.contains(id)) ed->removeLineMarker(id);
+    // Every marker on the row except the execution arrow, which is ours, and
+    // the properties that went with them.
+    auto props = bpProps_.find(ed);
+    for (int id : breakpointIdsOnRow(ed, row)) {
+        if (props != bpProps_.end()) props->remove(id);
+        ed->removeLineMarker(id);
+    }
+    if (props != bpProps_.end() && props->isEmpty()) bpProps_.remove(ed);
 }
 
 void MainWindow::onMarkersChanged(EditorWidget *ed) {
     if (syncingMarkers_) return;
     bpDirty_.insert(ed);
     bpTimer_.start();
+    Q_EMIT breakpointsChanged();
 }
 
 void MainWindow::flushBreakpoints() {
@@ -42,14 +43,13 @@ void MainWindow::flushBreakpoints() {
     for (EditorWidget *ed : dirty) {
         const QString path = pathOf(ed);
         if (path.isEmpty()) continue;
-        QVector<int> lines;
-        for (int r : breakpointLines(ed)) lines << r + 1;
-        // To every debug run. Only the set of lines matters to an adapter.
-        // Sending an unchanged set again (an edit moved no breakpoint, or an
-        // execution arrow came and went) is harmless but noisy in a protocol
-        // log, so skip it. Runs that are not going get theirs at their start.
+        const QVector<DebugSession::SourceBreakpoint> bps = sourceBreakpoints(ed);
+        // To every debug run: the lines and what each carries. Sending an
+        // unchanged set again (an edit moved no breakpoint, or an execution
+        // arrow came and went) is harmless but noisy in a protocol log, so
+        // skip it. Runs that are not going get theirs at their start.
         for (DebugSession *d : liveDebugSessions())
-            if (d->breakpoints().value(path) != lines) d->setBreakpoints(path, lines);
+            if (d->sourceBreakpoints(path) != bps) d->setBreakpoints(path, bps);
     }
 }
 
@@ -60,7 +60,7 @@ void MainWindow::onBreakpointsUpdated(const QString &path, const QVector<int> &r
     // Results answer the request that was sent; if the user has edited the
     // breakpoints since, a newer request is on its way and this one is stale.
     QVector<int> now;
-    for (int r : breakpointLines(ed)) now << r + 1;
+    for (const auto &b : sourceBreakpoints(ed)) now << b.line;
     if (now != requested) return;
 
     bool moved = false;
@@ -69,20 +69,22 @@ void MainWindow::onBreakpointsUpdated(const QString &path, const QVector<int> &r
         const int row = requested[i] - 1;
         const auto &res = results[i];
         const LM kind = res.verified ? LM::Breakpoint : LM::UnverifiedBreakpoint;
-        QVector<int> ids;
-        for (int id : ed->lineMarkersOnRow(row)) {
-            bool isExec = false;
-            for (const Decoration &d : decorations_)
-                if (d.editor == ed && d.markerId == id) isExec = true;
-            if (!isExec) ids << id;
-        }
+        const QVector<int> ids = breakpointIdsOnRow(ed, row);
         if (res.line > 0 && res.line != requested[i]) {
             // The adapter moved it (a blank line goes to the next statement).
-            // Follow it, so the dot is where the debugger will stop.
-            for (int id : ids) ed->removeLineMarker(id);
-            const auto there = breakpointLines(ed);
-            if (!std::binary_search(there.begin(), there.end(), res.line - 1))
-                ed->addLineMarker(res.line - 1, kind);
+            // Follow it, so the dot is where the debugger will stop, and take
+            // its condition, hit count and log message along.
+            const BreakpointProps props = breakpointProps(ed, row);
+            auto byId = bpProps_.find(ed);
+            for (int id : ids) {
+                if (byId != bpProps_.end()) byId->remove(id);
+                ed->removeLineMarker(id);
+            }
+            const auto there = allBreakpointRows(ed);
+            if (!std::binary_search(there.begin(), there.end(), res.line - 1)) {
+                const int id = ed->addLineMarker(res.line - 1, kind);
+                if (id > 0 && !props.isEmpty()) bpProps_[ed].insert(id, props);
+            }
             moved = true;
         } else {
             for (int id : ids) ed->setLineMarkerKind(id, kind);

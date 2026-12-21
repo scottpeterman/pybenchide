@@ -132,12 +132,15 @@ void MainWindow::forceCloseEditor(EditorWidget *ed) {
     lang_.removeEditor(ed);
     assist_->detach(ed);
     diagBands_.remove(ed);
+    const bool hadBreakpoints = !allBreakpointRows(ed).isEmpty();
+    bpProps_.remove(ed);
     // Its breakpoints go with it, on every adapter too.
     for (DebugSession *d : liveDebugSessions()) d->setBreakpoints(path, {});
     if (index >= 0) tabs_->removeTab(index);
     ed->deleteLater();
     updateActions();
     updateTitle();
+    if (hadBreakpoints) Q_EMIT breakpointsChanged();
 }
 
 bool MainWindow::closeAllTabs() {
@@ -259,6 +262,22 @@ QString MainWindow::expressionAtCaret(EditorWidget *ed) const {
     return expressionAt(ed->document()->line(c.row), c.column);
 }
 
+// After Add / Remove Breakpoint, in both of the editor's menus: Enable or
+// Disable, and Edit Breakpoint (Add Conditional Breakpoint on a row without
+// one).
+void MainWindow::addBreakpointEntries(QMenu *menu, EditorWidget *ed, int row) {
+    const bool has = hasBreakpointAt(ed, row);
+    if (has) {
+        const bool on = isBreakpointEnabled(ed, row);
+        QAction *en = menu->addAction(on ? tr("Disable Breakpoint") : tr("Enable Breakpoint"),
+                                      this, [this, ed, row, on] { setBreakpointEnabled(ed, row, !on); });
+        en->setObjectName("menuEnableBreakpoint");
+    }
+    QAction *edit = menu->addAction(has ? tr("Edit Breakpoint...") : tr("Add Conditional Breakpoint..."),
+                                    this, [this, ed, row] { editBreakpoint(ed, row); });
+    edit->setObjectName("menuEditBreakpoint");
+}
+
 QMenu *MainWindow::buildEditorMenu(EditorWidget *ed, const QPoint &viewportPos) {
     if (!ed) return nullptr;
     auto *menu = new QMenu(this);
@@ -275,6 +294,7 @@ QMenu *MainWindow::buildEditorMenu(EditorWidget *ed, const QPoint &viewportPos) 
                                       [this, ed, laneRow] { toggleBreakpoint(ed, laneRow); });
         bp->setObjectName("menuLaneBreakpoint");
         bp->setIcon(toolicons::icon(toolicons::Kind::Breakpoint, dark_));
+        addBreakpointEntries(menu, ed, laneRow);
         return menu;
     }
 
@@ -338,6 +358,7 @@ QMenu *MainWindow::buildEditorMenu(EditorWidget *ed, const QPoint &viewportPos) 
     bp->setObjectName("menuToggleBreakpoint");
     bp->setShortcut(bpAct_->shortcut());
     bp->setIcon(toolicons::icon(toolicons::Kind::Breakpoint, dark_));
+    addBreakpointEntries(menu, ed, row);
 
     // The expression these two act on, in their text, so it is clear what
     // was picked up; cut short when long.
@@ -441,11 +462,15 @@ bool MainWindow::reloadFromDisk(EditorWidget *ed) {
     struct Mark {
         int row;
         LM kind;
+        BreakpointProps props;
     };
     QVector<Mark> marks;
     for (LM k : {LM::Breakpoint, LM::UnverifiedBreakpoint, LM::DisabledBreakpoint,
                  LM::ExecutionPoint})
-        for (int r : ed->lineMarkerRows(k)) marks.append({r, k});
+        for (int r : ed->lineMarkerRows(k))
+            marks.append({r, k, k == LM::ExecutionPoint ? BreakpointProps{}
+                                                        : breakpointProps(ed, r)});
+    bpProps_.remove(ed);  // the ids are about to go; re-keyed below
     const aced::Position caret = ed->cursor();
     const int top = ed->firstVisibleRow();
     const bool readOnly = ed->isReadOnly();
@@ -461,8 +486,11 @@ bool MainWindow::reloadFromDisk(EditorWidget *ed) {
     const int rows = ed->document()->lineCount();
     // A breakpoint past the new end is dropped rather than piled onto the
     // last line, where it would stop somewhere nobody put it.
-    for (const Mark &m : marks)
-        if (m.row < rows) ed->addLineMarker(m.row, m.kind);
+    for (const Mark &m : marks) {
+        if (m.row >= rows) continue;
+        const int id = ed->addLineMarker(m.row, m.kind);
+        if (id > 0 && !m.props.isEmpty()) bpProps_[ed].insert(id, m.props);
+    }
     ed->setCursor(ed->document()->clamp(caret));
     ed->scrollToRow(std::min(top, rows - 1));
     fileWatch_.accept(path);

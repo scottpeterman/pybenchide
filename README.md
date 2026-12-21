@@ -30,7 +30,7 @@ Status: early, and in daily use on real network automation scripts (netmiko agai
 
 ![poller running under Run while inventory is paused under Debug](screenshots/pybenchide-runs.png)
 
-**Right-click in the editor.** Run and Debug the file, the clipboard, Toggle Comment, Go to Definition and Find References, then the line's breakpoint, and Evaluate and Add to Watches on the name you clicked.
+**Right-click in the editor.** Run and Debug the file, the clipboard, Toggle Comment, Go to Definition and Find References, then the line's breakpoint (Add, Remove, Disable, Edit), and Evaluate and Add to Watches on the name you clicked.
 
 ![The editor's right-click menu on report while paused](screenshots/pybenchide-editor-menu.png)
 
@@ -64,7 +64,8 @@ Status: early, and in daily use on real network automation scripts (netmiko agai
 
 ### Debugging
 
-- **Breakpoints:** click the lane left of the line numbers, or press F9. They stay on their code while you edit. A breakpoint debugpy could not bind shows as a hollow ring. If debugpy moves a breakpoint (one on a blank line goes to the nearest statement), the dot moves with it.
+- **Breakpoints:** click the lane left of the line numbers, or press F9. They stay on their code while you edit. A breakpoint debugpy could not bind shows as a hollow ring. If debugpy moves a breakpoint (one on a blank line goes to the nearest statement), the dot moves with it, with its properties.
+- **Breakpoint properties:** right-click the dot (or the line), or Debug → Edit Breakpoint, for a condition (a Python expression), a hit count (`5` or `==5` for the fifth hit, `>=5` from the fifth on, `%3` for every third) and a log message, which makes it a logpoint: it prints to the Run tab, with `{expressions}` filled in, and never stops. Disable Breakpoint keeps it without sending it, drawn in the gutter's text colour. Hovering the dot shows what it carries. Debug → View Breakpoints (Ctrl+Shift+F8, Cmd+Shift+F8 on a Mac) lists every breakpoint in the open files, to check off, edit, remove or go to, with the exception breakpoints (raised, uncaught, and raised in your code but caught in a library's) below. Debug → Mute Breakpoints keeps them all and stops at none, in every run, with a red note in the status bar while it is on.
 - **Run and Debug:** two buttons, as in PyCharm. **Run** (Ctrl+F5; Ctrl+R on a Mac) starts the script under its interpreter with no debugger in it: no debugpy, no adapter process, breakpoints ignored, so a run costs no more than running it from a shell (on a 2 GB Pi that is most of the difference). **Debug** (Shift+F9; Ctrl+D on a Mac) starts it under debugpy. Both always start what the toolbar's box shows, and the Debug menu names it (Run 'inventory', Debug 'inventory'), so picking another configuration in the box, or another tab with Current File, starts a second run while the first is paused. **Resume** continues the selected paused run (Cmd+Option+R on a Mac). **F5** does what VS Code's does: resume the selected run if it is paused and is what the box shows, otherwise debug what the box shows.
 - **Several at once:** each run configuration gets its own tab in the bottom panel, with its output and its exit line, reused by its next run. Any number run side by side: a server under Run while a client is paused under Debug, or two configurations of one script under Debug. The run whose tab you bring forward is the selected one: the Call Stack, Variables, Watch, Evaluate, hover values, the REPL line, the step buttons and the execution arrow all follow it, and selecting its tab selects its configuration in the box. A run that pauses takes the panes unless the selected one is paused too. Breakpoints belong to the editor and reach every debug run, including ones set while they run. Starting a configuration that is already running asks whether to stop and rerun it. Stop stops the selected run; its drop-down, and Debug → Stop All, reach the others. Closing a run's tab stops it.
 - **Run configurations:** the box left of Run and Debug says what they start, whichever tab is in front. With Current File selected, they start the tab in front and save it as a configuration named after the file, then select it, as PyCharm does. Right-click → Run or Debug in the tree does the same for that file. Edit Configurations (at the bottom of the box, or Debug → Edit Run Configurations) adds, copies and removes them and edits each one's script, parameters, working directory (blank: the project root), interpreter (blank: the Python box) and environment. The Args box edits the selected configuration's parameters. They need a project; without one, Run and Debug start the current tab, and each file gets its own run tab.
@@ -268,6 +269,7 @@ There are 202 cases in one binary:
 - Session and window tests against a real debugpy, including Evaluate Expression, the variable context menus and View Value.
 - Project tests: `.pybenchide/` round trips, the tree (ported from anyfileqt's folder-tree cases, plus files and exclusions), recent lists, and the window restoring a project and debugging from the tree.
 - File operations: the clipboard formats both ways (GNOME, KDE, Windows, anyfileqt), copy names and pointless drops, copy and move on disk (folders, renamed pastes, rename-by-move, a folder into itself, conflicts, symlinks kept relative), the tree's selection, copy and cut pastes through the system clipboard, a cut from a file manager, the project folder never moved, drop rules inside and from outside, drop events end to end, the drop target, the context menu and keys (and what they offer with several items selected), the paste dialog, an open tab following a move, unsaved edits surviving a rename or a move, the highlighting following a new extension, and Delete naming unsaved files.
+- Breakpoints against a real debugpy: a condition, a hit count, a logpoint; in the window, Edit Breakpoint adding, cancelling and removing, a disabled breakpoint not stopping and enabled again mid-run, Mute, properties following an adapter move and a reload from disk, the editor menus, the exception filters and the Breakpoints window.
 - The bottom panel: terminal tabs on real shells, venv activation, and Run in Terminal answering `input()`.
 - `settings.json`: defaults, fonts applied live, a broken file left alone.
 - File → Settings: `AppSettings::write()` keeping keys it does not edit, a `~/` path as written and a Windows path whole; the interpreter check against the test Python, a bare venv, a missing path and a relative path; the dialog's two tabs and its key, Apply writing `settings.json` and the window following (fonts, tools interpreter, appearance), Browse and the check naming what is missing, Cancel writing nothing, a broken file refused with OK staying open, the interpreter without a project reaching the Python box, and the project's interpreter and exclusions reaching `project.json`, the toolbar and the tree.
@@ -297,8 +299,8 @@ src/debugsession.*   one debug run: the debugpy process, the handshake, stops, s
 src/runprocess.*     one plain run: the interpreter on the script, no debugger
 src/runinstance.*    a run configuration's tab and whichever of the two runs it
 src/mainwindow.*     editor tabs and the docks; turns the runs' signals into UI. One class,
-                     its implementation split by area: mainwindow_{actions,debug,editors,
-                     find,language,panel,project,runs,settings}.cpp, with mainwindow_p.h shared
+                     its implementation split by area: mainwindow_{actions,breakpoints,debug,
+                     editors,find,language,panel,project,runs,settings}.cpp, with mainwindow_p.h shared
 src/project.*        a folder as the project: .pybenchide/project.json and workspace.json
 src/projecttree.*    the Project tree, adapted from anyfileqt's navigation pane
 src/recents.*        File > Open Recent, in QSettings
@@ -313,6 +315,8 @@ src/appsettings.*    ~/.pybenchide/settings.json: fonts and the tools interprete
 src/settingsdialog.* File > Settings: the Global and Project tabs
 src/interpreterprobe.* what an interpreter is: its version, and whether debugpy and jedi-language-server import
 src/runconfigdialog.* Debug > Edit Run Configurations
+src/breakpointdialog.* Edit Breakpoint: condition, hit count, log message
+src/breakpointswindow.* Debug > View Breakpoints, with the exception breakpoints and Mute
 src/toolicons.*      the toolbar's icons, drawn with QPainter in light and dark sets
 src/splash.*         the launch splash; its image is resources/splash.png, compiled in
 src/launchenv.*      gives the packaged launcher's LD_LIBRARY_PATH and Qt variables back, for child processes
@@ -340,7 +344,7 @@ The plan, phase by phase with PyCharm's debugger as the reference, is in `ROADMA
 - **Editing basics:** no Go to File, tab menu or Structure view yet, and no Replace in Files. Phase 10.
 - **New projects:** a project is a folder you open; there is no New Project dialog, interpreter picker or Create venv yet. Phase 11.
 
-- **Breakpoint options:** there is no UI yet for conditional breakpoints, hit counts or logpoints. debugpy supports all three.
+- **Breakpoint looks:** a conditional breakpoint and a logpoint are drawn as plain dots; the tooltip says which. A mark of their own needs new marker kinds in anyeditqt. Breakpoints are not saved with the project, and logpoint lines can interleave with the script's own output mid-line, since debugpy sends them separately.
 - **Remote attach:** you can't yet attach to a debugpy already listening on another host or in a container. `DapClient` keeps its TCP transport for this.
 - **Subprocesses:** children are shown in a process box, not yet a process / thread / frame tree, and Pause pauses the main process only.
 - **Run configurations:** no `~` expansion in arguments yet (Phase 7).

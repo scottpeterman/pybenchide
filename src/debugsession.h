@@ -103,6 +103,21 @@ public:
         QString type;
         int ref = 0;
     };
+    // A breakpoint as setBreakpoints sends it. Line is 1-based. The rest are
+    // DAP's SourceBreakpoint fields, empty when not set: a condition is a
+    // Python expression, the hit condition is debugpy's (5, ==5, >=5, %5), and
+    // a log message makes it a logpoint, which prints and never stops.
+    struct SourceBreakpoint {
+        int line = 0;
+        QString condition;
+        QString hitCondition;
+        QString logMessage;
+        bool operator==(const SourceBreakpoint &o) const {
+            return line == o.line && condition == o.condition &&
+                   hitCondition == o.hitCondition && logMessage == o.logMessage;
+        }
+        bool operator!=(const SourceBreakpoint &o) const { return !(*this == o); }
+    };
     // One per requested line, in the order requested.
     struct BreakpointResult {
         bool verified = false;
@@ -208,8 +223,19 @@ public:
 
     // Lines are 1-based. Stored either way and sent now if the adapter is
     // configured, so breakpoints set before start() are sent at the handshake.
+    // One per line: a second entry for a line already listed is dropped.
+    void setBreakpoints(const QString &path, const QVector<SourceBreakpoint> &bps);
+    // Plain breakpoints, no condition, hit count or log message.
     void setBreakpoints(const QString &path, const QVector<int> &lines);
-    QHash<QString, QVector<int>> breakpoints() const { return breakpoints_; }
+    // So that setBreakpoints(path, {}) and (path, {3, 9}) pick the plain one.
+    void setBreakpoints(const QString &path, std::initializer_list<int> lines) {
+        setBreakpoints(path, QVector<int>(lines));
+    }
+    // The lines of each file's breakpoints, and the breakpoints themselves.
+    QHash<QString, QVector<int>> breakpoints() const;
+    QVector<SourceBreakpoint> sourceBreakpoints(const QString &path) const {
+        return breakpoints_.value(normalizePath(path));
+    }
 
     // Only meaningful while Stopped. Each is a no-op otherwise.
     void resume();
@@ -288,7 +314,7 @@ private:
     QStringDecoder errDecoder_{QStringDecoder::Utf8};
     QString python_;
     QStringList exceptionFilters_{"uncaught"};
-    QHash<QString, QVector<int>> breakpoints_;
+    QHash<QString, QVector<SourceBreakpoint>> breakpoints_;
     State state_ = State::Idle;
     // The launch request, built in start() and sent once initialize answers.
     QJsonObject launchArgs_;

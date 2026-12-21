@@ -104,9 +104,14 @@ add_library(pybenchide_lib STATIC
     src/dapclient.h
     src/debugsession.cpp
     src/debugsession.h
+    src/breakpointdialog.cpp
+    src/breakpointdialog.h
+    src/breakpointswindow.cpp
+    src/breakpointswindow.h
     src/mainwindow.cpp
     src/mainwindow.h
     src/mainwindow_actions.cpp
+    src/mainwindow_breakpoints.cpp
     src/mainwindow_debug.cpp
     src/mainwindow_editors.cpp
     src/mainwindow_find.cpp
@@ -264,6 +269,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_launchenv.cpp
         tests/test_modules.cpp
         tests/test_subprocess.cpp
+        tests/test_breakpoints.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE
