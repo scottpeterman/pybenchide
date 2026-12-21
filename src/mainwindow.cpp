@@ -59,6 +59,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     diskLayout->addWidget(diskKeep_);
     diskBar_->hide();
     centralLayout->addWidget(diskBar_);
+    // A project with requirements.txt or pyproject.toml and no venv.
+    buildVenvBar(central, centralLayout);
     connect(&fileWatch_, &FileWatch::changed, this, &MainWindow::onDiskChanged);
     connect(&fileWatch_, &FileWatch::removed, this, &MainWindow::onDiskRemoved);
     // Back at the front: check everything, as PyCharm syncs on activation.
@@ -140,6 +142,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     statusBar()->addPermanentWidget(lspLabel_);
     stateLabel_ = new QLabel(tr("Idle"), this);
     statusBar()->addPermanentWidget(stateLabel_);
+    // While Mute Breakpoints is on, so it is not forgotten.
+    muteLabel_ = new QLabel(tr("Breakpoints muted"), this);
+    muteLabel_->setObjectName("breakpointsMutedLabel");
+    muteLabel_->setStyleSheet(QStringLiteral("color: #c62828"));
+    muteLabel_->setVisible(muteAct_ && muteAct_->isChecked());
+    statusBar()->addPermanentWidget(muteLabel_);
+    assist_->setLaneTip([this](EditorWidget *ed, int row) { return breakpointTip(ed, row); });
     connect(&lang_, &LanguageService::stateChanged, this, [this](LspClient::State s) {
         updateLanguageStatus();
         if (s == LspClient::State::Failed && !lang_.client()->lastError().isEmpty())

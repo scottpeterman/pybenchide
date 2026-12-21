@@ -287,7 +287,11 @@ TEST(envvars_debug_values_stay_out_of_the_traffic_log) {
     CHECK(!win.action("debugpyLogs")->isChecked());  // off by default
     win.action("logTraffic")->setChecked(true);
     win.action("start")->trigger();
-    CHECK(waitFor([&] { return win.out().contains("ENVCHECK"); }, 40000));
+    // The whole verdict, not just its first word: debugpy can deliver one
+    // printed line as two output events under load.
+    CHECK(waitFor([&] {
+        return win.out().contains("ENVCHECK ok") || win.out().contains("ENVCHECK wrong");
+    }, 40000));
     CHECK(win.out().contains("ENVCHECK ok"));
     CHECK(waitFor([&] { return !win.w->isRunning(); }, 20000));
     const QString traffic = win.w->debugLogView()->toPlainText();

@@ -7,6 +7,9 @@
 
 void MainWindow::buildActions() {
     QMenu *file = menuBar()->addMenu(tr("&File"));
+    newProjectAct_ = file->addAction(tr("&New Project..."), this, [this] { newProject(); });
+    newProjectAct_->setObjectName("newProject");
+    file->addSeparator();
     openAct_ = file->addAction(tr("&Open..."), this, &MainWindow::openDialog);
     openAct_->setShortcut(QKeySequence::Open);
     openFolderAct_ = file->addAction(tr("Open &Folder..."), this, &MainWindow::openFolderDialog);
@@ -18,6 +21,10 @@ void MainWindow::buildActions() {
     rebuildRecentMenu();  // so the menu is not empty, and disabled, before first use
     closeProjectAct_ = file->addAction(tr("&Close Project"), this, [this] { closeProject(); });
     closeProjectAct_->setObjectName("closeProject");
+    createVenvAct_ = file->addAction(tr("Create &Virtual Environment..."), this,
+                                     [this] { createVenv(); });
+    createVenvAct_->setObjectName("createVenv");
+    createVenvAct_->setEnabled(false);
     QAction *reopen = file->addAction(tr("Reopen Last Project at Startup"));
     reopen->setObjectName("reopenLastProject");
     reopen->setCheckable(true);
@@ -118,6 +125,25 @@ void MainWindow::buildActions() {
         [this] {
             if (EditorWidget *ed = currentEditor()) toggleBreakpoint(ed, ed->cursor().row);
         });
+    editBpAct_ = debug->addAction(tr("Edit Breakpoint..."), this, [this] {
+        if (EditorWidget *ed = currentEditor()) editBreakpoint(ed, ed->cursor().row);
+    });
+    editBpAct_->setObjectName("editBreakpoint");
+    // PyCharm's View Breakpoints: Ctrl+Shift+F8, Cmd+Shift+F8 on a Mac
+    // (Qt::CTRL is Command there).
+    add(&viewBpAct_, tr("View Breakpoints..."), "viewBreakpoints",
+        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F8), [this] { showBreakpointsWindow(); });
+    muteAct_ = debug->addAction(tr("&Mute Breakpoints"));
+    muteAct_->setObjectName("muteBreakpoints");
+    muteAct_->setCheckable(true);
+    muteAct_->setToolTip(tr("Keep every breakpoint but stop at none, in every debug run."));
+    connect(muteAct_, &QAction::toggled, this, [this](bool on) {
+        if (muteLabel_) muteLabel_->setVisible(on);
+        // Every open file's set goes again: empty while muted.
+        for (EditorWidget *ed : std::as_const(editors_)) bpDirty_.insert(ed);
+        flushBreakpoints();
+        Q_EMIT breakpointsChanged();
+    });
     debug->addSeparator();
     // PyCharm's Evaluate Expression: Option+F8. Qt::ALT is Option on a Mac.
     add(&evalAct_, tr("&Evaluate Expression..."), "evaluate", QKeySequence(Qt::ALT | Qt::Key_F8),
@@ -127,11 +153,17 @@ void MainWindow::buildActions() {
     raisedAct_->setCheckable(true);
     raisedAct_->setObjectName("breakOnRaised");
     // Every debug run at once, as breakpoints are; new runs read it at start.
-    connect(raisedAct_, &QAction::toggled, this, [this](bool on) {
-        for (DebugSession *d : liveDebugSessions())
-            d->setExceptionFilters(on ? QStringList{"raised", "uncaught"}
-                                      : QStringList{"uncaught"});
-    });
+    // Uncaught and user-uncaught are in the Breakpoints window; uncaught is
+    // on by default, as it always was.
+    uncaughtAct_ = new QAction(tr("Break on &Uncaught Exceptions"), this);
+    uncaughtAct_->setObjectName("breakOnUncaught");
+    uncaughtAct_->setCheckable(true);
+    uncaughtAct_->setChecked(true);
+    userUncaughtAct_ = new QAction(tr("Break on &User-Uncaught Exceptions"), this);
+    userUncaughtAct_->setObjectName("breakOnUserUncaught");
+    userUncaughtAct_->setCheckable(true);
+    for (QAction *a : {raisedAct_, uncaughtAct_, userUncaughtAct_})
+        connect(a, &QAction::toggled, this, [this] { applyExceptionFilters(); });
 
     stepIntoLibAct_ = debug->addAction(tr("Step Into &Library Code"));
     stepIntoLibAct_->setObjectName("stepIntoLibraries");
@@ -283,6 +315,11 @@ void MainWindow::buildActions() {
                                "settings.json when it is set, otherwise from this one."));
     pythonEdit_->setMaximumWidth(220);
     tb->addWidget(pythonEdit_);
+    // Picking one is an edit finished: saved, and a new language server.
+    InterpreterPicker *pyPick = addInterpreterPicker(pythonEdit_, tb);
+    pyPick->setObjectName("pythonPicker");
+    tb->addWidget(pyPick);
+    connect(pyPick, &InterpreterPicker::picked, pythonEdit_, &QLineEdit::editingFinished);
     tb->addWidget(new QLabel(tr("  Args: "), tb));
     argsEdit_ = new QLineEdit(tb);
     argsEdit_->setObjectName("args");
@@ -397,6 +434,7 @@ void MainWindow::updateActions() {
     }
     for (QAction *a : {overAct_, intoAct_, outAct_, evalAct_}) a->setEnabled(paused);
     bpAct_->setEnabled(currentEditor() != nullptr);
+    editBpAct_->setEnabled(currentEditor() != nullptr);
     // Read-only rather than disabled while their configuration runs.
     // Disabling a field that has the cursor makes Qt move focus and, on
     // macOS, reset the input method, and a field that is merely read-only

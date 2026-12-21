@@ -141,7 +141,8 @@ TEST(editor_menu_offers_run_debug_edit_navigate_and_debugger_entries) {
     // In PyCharm's order: run the file, the clipboard, code, the debugger.
     CHECK_EQ(n, QStringList({"menuRunFile", "menuDebugFile", "cut", "copy", "paste", "selectAll",
                              "toggleComment", "menuGoToDefinition", "menuFindReferences",
-                             "menuToggleBreakpoint", "menuEvaluate", "menuAddWatch"}));
+                             "menuToggleBreakpoint", "menuEditBreakpoint", "menuEvaluate",
+                             "menuAddWatch"}));
     CHECK_EQ(find(m.get(), "menuRunFile")->text(), QStringLiteral("Run 'demo.py'"));
     CHECK_EQ(find(m.get(), "menuDebugFile")->text(), QStringLiteral("Debug 'demo.py'"));
     // Not paused: Evaluate is greyed; a watch can be added for later.
@@ -240,7 +241,7 @@ TEST(editor_menu_toggles_the_breakpoint_on_the_clicked_row) {
     CHECK(MainWindow::breakpointLines(ed).isEmpty());
 }
 
-TEST(editor_menu_in_the_marker_lane_is_the_rows_breakpoint_only) {
+TEST(editor_menu_in_the_marker_lane_is_the_rows_breakpoint_entries) {
     Win win;
     CHECK(win.ok);
     if (!win.ok) return;
@@ -248,7 +249,7 @@ TEST(editor_menu_in_the_marker_lane_is_the_rows_breakpoint_only) {
     const QPoint pt = lanePoint(ed, 3);
     CHECK(pt.x() >= 0);
     std::unique_ptr<QMenu> m(win.w->buildEditorMenu(ed, pt));
-    CHECK_EQ(names(m.get()), QStringList({"menuLaneBreakpoint"}));
+    CHECK_EQ(names(m.get()), QStringList({"menuLaneBreakpoint", "menuEditBreakpoint"}));
     CHECK_EQ(find(m.get(), "menuLaneBreakpoint")->text(), QStringLiteral("Add Breakpoint"));
     const aced::Position before = ed->cursor();
     find(m.get(), "menuLaneBreakpoint")->trigger();
@@ -257,6 +258,9 @@ TEST(editor_menu_in_the_marker_lane_is_the_rows_breakpoint_only) {
     CHECK(ed->cursor() == before);
     std::unique_ptr<QMenu> m2(win.w->buildEditorMenu(ed, pt));
     CHECK_EQ(find(m2.get(), "menuLaneBreakpoint")->text(), QStringLiteral("Remove Breakpoint"));
+    // With one there: Disable and Edit as well.
+    CHECK_EQ(names(m2.get()), QStringList({"menuLaneBreakpoint", "menuEnableBreakpoint",
+                                           "menuEditBreakpoint"}));
 }
 
 TEST(editor_menu_debug_file_starts_it_and_evaluate_follows_the_pause) {

@@ -28,7 +28,7 @@ Run the binary directly to see the case count that ctest hides on success:
 ./build/pybenchide_tests
 ```
 
-Expected output: `291 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
+Expected output: `340 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
 
 ## 3. Looking at the window
 
@@ -48,6 +48,8 @@ PYBENCHIDE_SHOT=/tmp/shot ./build/pybenchide_tests step_into_library
 PYBENCHIDE_SHOT=/tmp/shot ./build/pybenchide_tests runconfigs_screenshot
 PYBENCHIDE_SHOT=/tmp/shot ./build/pybenchide_tests toolbar_shows
 PYBENCHIDE_SHOT=/tmp/shot ./build/pybenchide_tests runs_screenshot
+PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests bp_screenshots
+PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests np_screenshots
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests splash_draws
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1400x900x24" ./build/pybenchide_tests editor_menu_screenshot
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests findfiles_window_menu
@@ -67,6 +69,8 @@ These write `/tmp/shot.png` (paused inside `add()`, with variables and watches f
 
 ## 4. Traps
 
+- **New Project makes real venvs.** The `np_window_` cases run `python -m venv` with pip from the test interpreter, about three seconds each, offline: their requirements files hold only a comment. `MainWindow::setNewProjectDialogHandler()` answers the dialog. The finder cases build a made-up home folder of links to the test interpreter.
+- **Edit Breakpoint is modal.** Tests answer it through `MainWindow::setBreakpointDialogHandler()`, which gets the dialog with its fields filled in and returns true for OK.
 - **Never `pkill -f debugpy`.** Its pattern matches the shell command that is running it, and the sandbox shell gets killed. Kill leftover debuggees by PID.
 - **The tree's file tests use the real clipboard.** Under offscreen it is in-process, so nothing leaks to a desktop. `tests/test_fileops.cpp` answers conflicts through `ProjectTree::setConflictHandler()`, because a modal dialog would block a headless run.
 - **Settings are redirected in tests.** `tests/main.cpp` points `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `QSettings` at a temporary directory, so test runs never touch `~/.config/pybenchide` or the real trash. The trash cases are Linux-only for that reason: on a Mac they would fill the real Trash.

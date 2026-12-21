@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.5.9 LANGUAGES C CXX)
+project(pybenchide VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -73,11 +73,14 @@ set(PYBENCHIDE_GRAMMARS "${anyeditqt_SOURCE_DIR}/grammars/grammars.json")
 # and qtpyte/ is added by hand; qtpyte/ adds pyte/ itself.
 #
 # PINNED, and used unmodified: other projects depend on anytermqt, so nothing
-# here asks it to change. bea4985 is v0.2.3. If a change ever becomes
-# unavoidable, vendor pyte/ and qtpyte/ into third_party/ instead.
+# here asks it to change. 34c21d5 is v0.2.5 plus anytermqt PR #7, a fix
+# anytermqt needed on its own: a child that closed the pty before exiting
+# had its exit code reported as 0 (the Setup tab's failures read as
+# success). No API changed from v0.2.3, the pin before it. If a change ever
+# becomes unavoidable, vendor pyte/ and qtpyte/ into third_party/ instead.
 FetchContent_Declare(anytermqt
     GIT_REPOSITORY https://github.com/scottpeterman/anytermqt.git
-    GIT_TAG bea498503a59c9ea2d1e2078936f8f48d4cd0c05
+    GIT_TAG 34c21d5d9231d2653edc0c32b4408453410dddfd
 )
 FetchContent_GetProperties(anytermqt)
 if(NOT anytermqt_POPULATED)
@@ -104,9 +107,23 @@ add_library(pybenchide_lib STATIC
     src/dapclient.h
     src/debugsession.cpp
     src/debugsession.h
+    src/breakpointdialog.cpp
+    src/interpreterfinder.cpp
+    src/interpreterfinder.h
+    src/interpreterpicker.cpp
+    src/interpreterpicker.h
+    src/newprojectdialog.cpp
+    src/newprojectdialog.h
+    src/projectsetup.cpp
+    src/projectsetup.h
+    src/breakpointdialog.h
+    src/breakpointswindow.cpp
+    src/breakpointswindow.h
     src/mainwindow.cpp
     src/mainwindow.h
     src/mainwindow_actions.cpp
+    src/mainwindow_breakpoints.cpp
+    src/mainwindow_newproject.cpp
     src/mainwindow_debug.cpp
     src/mainwindow_editors.cpp
     src/mainwindow_find.cpp
@@ -264,6 +281,8 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_launchenv.cpp
         tests/test_modules.cpp
         tests/test_subprocess.cpp
+        tests/test_breakpoints.cpp
+        tests/test_newproject.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE

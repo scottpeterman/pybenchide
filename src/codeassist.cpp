@@ -338,6 +338,16 @@ bool CodeAssist::eventFilter(QObject *watched, QEvent *event) {
     if (owner && editors_.contains(owner) && owner->viewport() == vp) {
         if (event->type() == QEvent::ToolTip) {
             auto *he = static_cast<QHelpEvent *>(event);
+            // Over the marker lane: the breakpoint there, not code.
+            const int laneRow = owner->markerLaneRowAt(QPointF(he->pos()));
+            if (laneRow >= 0) {
+                ++hoverGen_;
+                const QString tip = laneTip_ ? laneTip_(owner, laneRow) : QString();
+                lastHover_.clear();
+                if (tip.isEmpty()) QToolTip::hideText();
+                else QToolTip::showText(he->globalPos(), tip, vp);
+                return true;
+            }
             hoverAt(owner, he->pos(), he->globalPos());
             return true;
         }

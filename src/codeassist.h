@@ -60,6 +60,11 @@ public:
     // Tunables, mostly for tests: typed identifier length that opens the
     // popup by itself (0 turns that off), and its delay.
     void setAutoPopup(int minChars, int delayMs);
+    // The marker lane's tooltip: text for a row, or empty for none. The
+    // window answers with the breakpoint and its properties.
+    void setLaneTip(std::function<QString(acedqt::EditorWidget *, int)> fn) {
+        laneTip_ = std::move(fn);
+    }
 
     // For tests and screenshots.
     QTreeWidget *completionList() const { return list_; }
@@ -136,4 +141,5 @@ private:
     QTimer autoTimer_;
     QString lastHover_;
     QPointer<QWidget> docWindow_;
+    std::function<QString(acedqt::EditorWidget *, int)> laneTip_;
 };

@@ -260,19 +260,15 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
     if (DebugSession *d = inst->debugSession()) {
         // Every open file's breakpoints, as they are now. Later changes reach
         // it through flushBreakpoints(), with every other debug run's.
-        for (auto it = editors_.cbegin(); it != editors_.cend(); ++it) {
-            QVector<int> lines;
-            for (int r : breakpointLines(it.value())) lines << r + 1;
-            d->setBreakpoints(it.key(), lines);
-        }
+        for (auto it = editors_.cbegin(); it != editors_.cend(); ++it)
+            d->setBreakpoints(it.key(), sourceBreakpoints(it.value()));
         d->setPython(t.python);
         d->setExtraEnv(t.env);
         d->setToolsPython(settings_.toolsPython());
         d->setRunInTerminal(runInTermAct_->isChecked());
         d->setJustMyCode(!stepIntoLibAct_->isChecked());
         d->setSubProcess(subProcAct_->isChecked());
-        d->setExceptionFilters(raisedAct_->isChecked() ? QStringList{"raised", "uncaught"}
-                                                       : QStringList{"uncaught"});
+        d->setExceptionFilters(exceptionFilters());
         // AppLocalDataLocation: ~/Library/Application Support/pybenchide on a
         // Mac, ~/.local/share/pybenchide on Linux.
         d->setDebugpyLogDir(debugpyLogAct_->isChecked()

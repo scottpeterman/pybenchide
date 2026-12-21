@@ -57,6 +57,8 @@
 #include "aced/grammar.h"
 #include "editcommands.h"
 #include "findbar.h"
+#include "breakpointswindow.h"
+#include "interpreterpicker.h"
 #include "grammarpath.h"
 #include "projecttree.h"
 #include "recents.h"

@@ -523,9 +523,20 @@ void DebugSession::onAdapterStarted() {
 }
 
 void DebugSession::sendBreakpoints(const QString &path) {
-    const QVector<int> lines = breakpoints_.value(path);
+    const QVector<SourceBreakpoint> list = breakpoints_.value(path);
+    QVector<int> lines;
     QJsonArray bps;
-    for (int l : lines) bps.append(QJsonObject{{"line", l}});
+    for (const SourceBreakpoint &b : list) {
+        lines << b.line;
+        QJsonObject o{{"line", b.line}};
+        // Only the fields that are set: an empty "condition" would be an
+        // expression debugpy has to evaluate.
+        if (!b.condition.trimmed().isEmpty()) o.insert("condition", b.condition.trimmed());
+        if (!b.hitCondition.trimmed().isEmpty())
+            o.insert("hitCondition", b.hitCondition.trimmed());
+        if (!b.logMessage.isEmpty()) o.insert("logMessage", b.logMessage);
+        bps.append(o);
+    }
     const QJsonObject args{{"source", QJsonObject{{"path", path}}},
                            {"breakpoints", bps},
                            {"sourceModified", false}};
@@ -551,11 +562,34 @@ void DebugSession::sendBreakpoints(const QString &path) {
     });
 }
 
+QHash<QString, QVector<int>> DebugSession::breakpoints() const {
+    QHash<QString, QVector<int>> out;
+    for (auto it = breakpoints_.cbegin(); it != breakpoints_.cend(); ++it) {
+        QVector<int> lines;
+        for (const SourceBreakpoint &b : it.value()) lines << b.line;
+        out.insert(it.key(), lines);
+    }
+    return out;
+}
+
 void DebugSession::setBreakpoints(const QString &path, const QVector<int> &lines) {
+    QVector<SourceBreakpoint> bps;
+    for (int l : lines) bps.append(SourceBreakpoint{l, {}, {}, {}});
+    setBreakpoints(path, bps);
+}
+
+void DebugSession::setBreakpoints(const QString &path, const QVector<SourceBreakpoint> &bps) {
     const QString key = normalizePath(path);
-    QVector<int> sorted = lines;
-    std::sort(sorted.begin(), sorted.end());
-    sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+    QVector<SourceBreakpoint> sorted = bps;
+    std::stable_sort(sorted.begin(), sorted.end(),
+                     [](const SourceBreakpoint &a, const SourceBreakpoint &b) {
+                         return a.line < b.line;
+                     });
+    sorted.erase(std::unique(sorted.begin(), sorted.end(),
+                             [](const SourceBreakpoint &a, const SourceBreakpoint &b) {
+                                 return a.line == b.line;
+                             }),
+                 sorted.end());
     // An empty list is kept, not removed: it still has to be SENT, or the
     // adapter keeps the breakpoints the file had before.
     breakpoints_.insert(key, sorted);
