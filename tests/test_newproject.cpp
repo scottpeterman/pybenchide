@@ -15,6 +15,7 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QStandardPaths>
@@ -177,6 +178,20 @@ TEST(np_gitignore_is_added_to_not_replaced) {
     CHECK(gi.startsWith("secrets.txt\n__pycache__/\n"));
     CHECK_EQ(gi.count("__pycache__/"), 1);
     CHECK(gi.contains("\nenv/\n"));  // its own venv's name too
+}
+
+TEST(np_gitignore_keeps_crlf_line_endings) {
+    if (findOnPath("git").isEmpty()) return;
+    QTemporaryDir tmp;
+    Options o;
+    o.folder = tmp.filePath("win");
+    o.gitInit = true;
+    writeText(o.folder + "/.gitignore", "secrets.txt\r\n");
+    QString err;
+    CHECK(createSkeleton(o, &err));
+    const QString gi = readAll(o.folder + "/.gitignore");
+    CHECK(gi.startsWith("secrets.txt\r\n__pycache__/\r\n"));
+    CHECK(!gi.contains(QRegularExpression("[^\\r]\\n")));  // every line CRLF
 }
 
 TEST(np_project_json_as_is_and_with_main) {
@@ -458,7 +473,10 @@ TEST(np_window_venv_bar_offers_a_venv_and_makes_it) {
     CHECK(!w->projectNeedsVenv());
     CHECK(w->venvBar()->isHidden());
     if (w->setupTerminal()) {
-        const QString text = w->setupTerminal()->text();
+        // Unwrapped: a long command line (a venv path on Windows) wraps in
+        // the terminal, and text() gives the screen's rows.
+        QString text = w->setupTerminal()->text();
+        text.remove(QLatin1Char('\n')).remove(QLatin1Char('\r'));
         CHECK(text.contains("-m venv .venv"));
         CHECK(text.contains("pip install -r requirements.txt"));
         CHECK(text.contains("setup done"));
@@ -542,4 +560,25 @@ TEST(np_screenshots) {
     pump(300);
     w->grab().save(shot + "-venvbar.png");
     delete w;
+}
+
+// A process that closes the terminal before it exits: the pty reaches its end
+// while the process is still there. Its exit code must still be the one it
+// exits with, not 0 (anytermqt reaped it once, without waiting).
+TEST(np_terminal_reports_the_exit_code_of_a_process_that_closes_the_pty_first) {
+#ifdef Q_OS_WIN
+    return;
+#endif
+    TerminalTab t;
+    int code = -1;
+    bool done = false;
+    QObject::connect(&t, &TerminalTab::finished, [&](int c) {
+        code = c;
+        done = true;
+    });
+    QString err;
+    CHECK(t.start("/bin/sh", {"-c", "exec >&- 2>&- <&-; sleep 0.5; exit 3"}, {}, QDir::tempPath(),
+                  &err));
+    CHECK(waitFor([&] { return done; }, 10000));
+    CHECK_EQ(code, 3);
 }

@@ -87,28 +87,33 @@ bool createSkeleton(const Options &o, QString *error) {
         if (!writeFile(dir.filePath("main.py"), text, error)) return false;
     }
     if (o.gitInit) {
-        // Added to, never replaced: lines already there stay, once.
+        // Added to, never replaced: lines already there stay, once. Bytes,
+        // not Qt's text mode, which writes CRLF on Windows: a new file gets
+        // LF, as git itself writes, and an existing one keeps its own.
         const QString gi = dir.filePath(".gitignore");
-        QStringList have;
+        QByteArray old;
         QFile in(gi);
-        if (in.open(QIODevice::ReadOnly | QIODevice::Text))
-            have = QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'));
+        if (in.open(QIODevice::ReadOnly)) old = in.readAll();
         in.close();
+        const QByteArray eol = old.contains("\r\n") ? QByteArrayLiteral("\r\n") : QByteArrayLiteral("\n");
+        QStringList have;
+        for (QString l : QString::fromUtf8(old).split(QLatin1Char('\n'))) {
+            if (l.endsWith(QLatin1Char('\r'))) l.chop(1);
+            have << l;
+        }
         QStringList add;
         for (const QString &l : gitignoreLines(o.venvName))
             if (!have.contains(l)) add << l;
         if (!add.isEmpty()) {
             QFile out(gi);
-            if (!out.open(QIODevice::Append | QIODevice::Text)) {
+            if (!out.open(QIODevice::Append)) {
                 if (error) *error = QStringLiteral("cannot write %1").arg(gi);
                 return false;
             }
-            QString text;
-            if (!have.isEmpty() && !have.join(QLatin1Char('\n')).trimmed().isEmpty() &&
-                !have.last().isEmpty())
-                text += QLatin1Char('\n');
-            text += add.join(QLatin1Char('\n')) + QLatin1Char('\n');
-            out.write(text.toUtf8());
+            QByteArray text;
+            if (!old.isEmpty() && !old.endsWith('\n')) text += eol;
+            for (const QString &l : add) text += l.toUtf8() + eol;
+            out.write(text);
         }
         if (!QFileInfo::exists(dir.filePath(".git"))) {
             const QString git = findOnPath(QStringLiteral("git"));
