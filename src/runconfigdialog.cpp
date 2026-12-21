@@ -1,5 +1,7 @@
 // src/runconfigdialog.cpp
 #include "runconfigdialog.h"
+
+#include "interpreterpicker.h"
 #include "envvars.h"
 
 #include <QComboBox>
@@ -91,7 +93,16 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
     form->addRow(tr("Module:"), module_);
     form->addRow(tr("Parameters:"), args_);
     form->addRow(tr("Working directory:"), withBrowse(cwd_, [this] { browseCwd(); }));
-    form->addRow(tr("Interpreter:"), interp_);
+    {
+        auto *row = new QWidget(form_);
+        auto *h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->addWidget(interp_, 1);
+        auto *pick = new InterpreterPicker(interp_, [root = project_.root()] { return root; }, row);
+        pick->setObjectName("runInterpreterPicker");
+        h->addWidget(pick);
+        form->addRow(tr("Interpreter:"), row);
+    }
     env_ = new QPlainTextEdit(form_);
     env_->setObjectName("runEnv");
     env_->setPlaceholderText(tr("KEY=VALUE, one per line"));

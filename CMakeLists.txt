@@ -105,6 +105,14 @@ add_library(pybenchide_lib STATIC
     src/debugsession.cpp
     src/debugsession.h
     src/breakpointdialog.cpp
+    src/interpreterfinder.cpp
+    src/interpreterfinder.h
+    src/interpreterpicker.cpp
+    src/interpreterpicker.h
+    src/newprojectdialog.cpp
+    src/newprojectdialog.h
+    src/projectsetup.cpp
+    src/projectsetup.h
     src/breakpointdialog.h
     src/breakpointswindow.cpp
     src/breakpointswindow.h
@@ -112,6 +120,7 @@ add_library(pybenchide_lib STATIC
     src/mainwindow.h
     src/mainwindow_actions.cpp
     src/mainwindow_breakpoints.cpp
+    src/mainwindow_newproject.cpp
     src/mainwindow_debug.cpp
     src/mainwindow_editors.cpp
     src/mainwindow_find.cpp
@@ -270,6 +279,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_modules.cpp
         tests/test_subprocess.cpp
         tests/test_breakpoints.cpp
+        tests/test_newproject.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE

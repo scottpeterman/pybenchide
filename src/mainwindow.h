@@ -54,6 +54,11 @@ class QDockWidget;
 class QMenu;
 class ProjectTree;
 class BreakpointsWindow;
+class InterpreterPicker;
+class NewProjectDialog;
+class QBoxLayout;
+class QFrame;
+namespace projectsetup { struct Options; }
 class QLabel;
 class QPushButton;
 class FindBar;
@@ -184,6 +189,29 @@ public:
     QAction *userUncaughtExceptionsAction() const { return userUncaughtAct_; }
     // The marker lane's tooltip for `row`: the breakpoint and its properties.
     QString breakpointTip(acedqt::EditorWidget *ed, int row) const;
+
+    // --- new projects and venvs (src/mainwindow_newproject.cpp) -------------
+    // File > New Project: the dialog, then the folder, main.py, .gitignore,
+    // git init and project.json, the project opened, and the venv and
+    // installs started in the Setup tab.
+    void newProject();
+    // File > Create Virtual Environment, and the venv bar's button.
+    void createVenv();
+    // Runs the setup steps for `o` in the Setup tab. False if there are none,
+    // one is already running, or the interpreter cannot be started.
+    bool startProjectSetup(const projectsetup::Options &o);
+    TerminalTab *setupTerminal() const { return setupTerm_; }
+    // The open project has requirements.txt or pyproject.toml, no venv and no
+    // interpreter set: what the venv bar offers to fix.
+    bool projectNeedsVenv() const;
+    QWidget *venvBar() const;
+    // Tests answer New Project and Create venv through this instead of
+    // exec(): set the fields, return true for Create.
+    void setNewProjectDialogHandler(std::function<bool(NewProjectDialog *)> fn) {
+        npHandler_ = std::move(fn);
+    }
+    // The ▾ beside an interpreter field, with this project's venvs.
+    InterpreterPicker *addInterpreterPicker(QLineEdit *field, QWidget *parent);
 
     void addWatch(const QString &expression);
     QStringList watchExpressions() const;
@@ -364,6 +392,8 @@ Q_SIGNALS:
     // A breakpoint was added, removed, enabled, disabled or edited, or a tab
     // with breakpoints closed. The Breakpoints window listens.
     void breakpointsChanged();
+    // The Setup tab's steps ended: 0 when every one succeeded.
+    void projectSetupFinished(int exitCode);
 
 protected:
     void closeEvent(QCloseEvent *e) override;
@@ -577,6 +607,17 @@ private:
     QAction *uncaughtAct_ = nullptr;
     QAction *userUncaughtAct_ = nullptr;
     QAction *muteAct_ = nullptr;
+    QAction *newProjectAct_ = nullptr;
+    QAction *createVenvAct_ = nullptr;
+    QFrame *venvBar_ = nullptr;
+    QLabel *venvBarText_ = nullptr;
+    QPointer<TerminalTab> setupTerm_;
+    QString setupRunner_;  // the runner script, written once per session
+    QSet<QString> venvBarDismissed_;  // project roots, for this session
+    std::function<bool(NewProjectDialog *)> npHandler_;
+    bool runNewProjectDialog(NewProjectDialog *dlg);
+    void updateVenvBar();
+    void buildVenvBar(QWidget *central, QBoxLayout *layout);
     QAction *editBpAct_ = nullptr;
     QAction *viewBpAct_ = nullptr;
     QLabel *muteLabel_ = nullptr;

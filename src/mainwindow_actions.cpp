@@ -7,6 +7,9 @@
 
 void MainWindow::buildActions() {
     QMenu *file = menuBar()->addMenu(tr("&File"));
+    newProjectAct_ = file->addAction(tr("&New Project..."), this, [this] { newProject(); });
+    newProjectAct_->setObjectName("newProject");
+    file->addSeparator();
     openAct_ = file->addAction(tr("&Open..."), this, &MainWindow::openDialog);
     openAct_->setShortcut(QKeySequence::Open);
     openFolderAct_ = file->addAction(tr("Open &Folder..."), this, &MainWindow::openFolderDialog);
@@ -18,6 +21,10 @@ void MainWindow::buildActions() {
     rebuildRecentMenu();  // so the menu is not empty, and disabled, before first use
     closeProjectAct_ = file->addAction(tr("&Close Project"), this, [this] { closeProject(); });
     closeProjectAct_->setObjectName("closeProject");
+    createVenvAct_ = file->addAction(tr("Create &Virtual Environment..."), this,
+                                     [this] { createVenv(); });
+    createVenvAct_->setObjectName("createVenv");
+    createVenvAct_->setEnabled(false);
     QAction *reopen = file->addAction(tr("Reopen Last Project at Startup"));
     reopen->setObjectName("reopenLastProject");
     reopen->setCheckable(true);
@@ -308,6 +315,11 @@ void MainWindow::buildActions() {
                                "settings.json when it is set, otherwise from this one."));
     pythonEdit_->setMaximumWidth(220);
     tb->addWidget(pythonEdit_);
+    // Picking one is an edit finished: saved, and a new language server.
+    InterpreterPicker *pyPick = addInterpreterPicker(pythonEdit_, tb);
+    pyPick->setObjectName("pythonPicker");
+    tb->addWidget(pyPick);
+    connect(pyPick, &InterpreterPicker::picked, pythonEdit_, &QLineEdit::editingFinished);
     tb->addWidget(new QLabel(tr("  Args: "), tb));
     argsEdit_ = new QLineEdit(tb);
     argsEdit_->setObjectName("args");

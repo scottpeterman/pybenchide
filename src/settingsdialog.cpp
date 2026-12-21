@@ -1,6 +1,8 @@
 // src/settingsdialog.cpp
 #include "settingsdialog.h"
 
+#include "interpreterpicker.h"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -124,6 +126,10 @@ QWidget *SettingsDialog::buildGlobal(const Global &g) {
     auto *toolsRow = new QHBoxLayout;
     toolsRow->addWidget(tools_, 1);
     toolsRow->addWidget(toolsBrowse_);
+    const QString root = initialProject_.open ? initialProject_.root : QString();
+    auto *toolsPick = new InterpreterPicker(tools_, [root] { return root; }, py);
+    toolsPick->setObjectName("settingsToolsPicker");
+    toolsRow->addWidget(toolsPick);
     toolsStatus_ = statusLabel(py, "settingsToolsStatus");
     auto *toolsBox = new QVBoxLayout;
     toolsBox->addLayout(toolsRow);
@@ -142,6 +148,9 @@ QWidget *SettingsDialog::buildGlobal(const Global &g) {
     auto *npRow = new QHBoxLayout;
     npRow->addWidget(noProject_, 1);
     npRow->addWidget(noProjectBrowse);
+    auto *npPick = new InterpreterPicker(noProject_, [] { return QString(); }, py);
+    npPick->setObjectName("settingsNoProjectPicker");
+    npRow->addWidget(npPick);
     noProjectStatus_ = statusLabel(py, "settingsNoProjectStatus");
     auto *npBox = new QVBoxLayout;
     npBox->addLayout(npRow);
@@ -250,6 +259,9 @@ QWidget *SettingsDialog::buildProject(const ProjectPart &p) {
     auto *row = new QHBoxLayout;
     row->addWidget(projectPy_, 1);
     row->addWidget(projectBrowse_);
+    auto *projPick = new InterpreterPicker(projectPy_, [root = p.root] { return root; }, py);
+    projPick->setObjectName("settingsProjectPicker");
+    row->addWidget(projPick);
     projectStatus_ = statusLabel(py, "settingsProjectStatus");
     auto *box = new QVBoxLayout;
     box->addLayout(row);

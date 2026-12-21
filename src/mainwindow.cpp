@@ -59,6 +59,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     diskLayout->addWidget(diskKeep_);
     diskBar_->hide();
     centralLayout->addWidget(diskBar_);
+    // A project with requirements.txt or pyproject.toml and no venv.
+    buildVenvBar(central, centralLayout);
     connect(&fileWatch_, &FileWatch::changed, this, &MainWindow::onDiskChanged);
     connect(&fileWatch_, &FileWatch::removed, this, &MainWindow::onDiskRemoved);
     // Back at the front: check everything, as PyCharm syncs on activation.

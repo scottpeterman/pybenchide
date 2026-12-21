@@ -55,6 +55,7 @@ bool MainWindow::openProject(const QString &dir) {
     updateTitle();
     statusBar()->showMessage(tr("Project: %1").arg(QDir::toNativeSeparators(root)), 5000);
     restartLanguageServer();
+    updateVenvBar();
     return true;
 }
 
@@ -72,6 +73,7 @@ bool MainWindow::closeProject() {
     treeDock_->hide();
     loadAppRunSettings();
     lang_.stop();  // its tabs are closed; the next Python file starts it again
+    updateVenvBar();
     updateActions();
     updateTitle();
     return true;
