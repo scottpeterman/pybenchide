@@ -73,11 +73,14 @@ set(PYBENCHIDE_GRAMMARS "${anyeditqt_SOURCE_DIR}/grammars/grammars.json")
 # and qtpyte/ is added by hand; qtpyte/ adds pyte/ itself.
 #
 # PINNED, and used unmodified: other projects depend on anytermqt, so nothing
-# here asks it to change. bea4985 is v0.2.3. If a change ever becomes
-# unavoidable, vendor pyte/ and qtpyte/ into third_party/ instead.
+# here asks it to change. 34c21d5 is v0.2.5 plus anytermqt PR #7, a fix
+# anytermqt needed on its own: a child that closed the pty before exiting
+# had its exit code reported as 0 (the Setup tab's failures read as
+# success). No API changed from v0.2.3, the pin before it. If a change ever
+# becomes unavoidable, vendor pyte/ and qtpyte/ into third_party/ instead.
 FetchContent_Declare(anytermqt
     GIT_REPOSITORY https://github.com/scottpeterman/anytermqt.git
-    GIT_TAG bea498503a59c9ea2d1e2078936f8f48d4cd0c05
+    GIT_TAG 34c21d5d9231d2653edc0c32b4408453410dddfd
 )
 FetchContent_GetProperties(anytermqt)
 if(NOT anytermqt_POPULATED)
