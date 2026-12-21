@@ -85,7 +85,7 @@ void MainWindow::buildActions() {
     connect(startAct_, &QAction::triggered, this, [this] { startOrContinue(); });
     addAction(startAct_);
     add(&pauseAct_, tr("&Pause"), "pause", QKeySequence(Qt::Key_F6),
-        [this] { if (DebugSession *d = session()) d->pause(); });
+        [this] { if (DebugSession *d = current_ ? current_->debugSession() : nullptr) d->pause(); });
     add(&stopAct_, tr("S&top"), "stop", QKeySequence(Qt::SHIFT | Qt::Key_F5),
         [this] { stopDebugging(); });
     stopAllAct_ = debug->addAction(tr("Stop &All"), this, [this] { stopAll(); });
@@ -140,6 +140,16 @@ void MainWindow::buildActions() {
                                    "library, opened read-only. Break on Raised Exceptions then "
                                    "also stops inside them. Takes effect on the next run."));
     connect(stepIntoLibAct_, &QAction::toggled, this, [this] { saveSettings(); });
+
+    // PyCharm's "Attach to subprocess automatically while debugging".
+    subProcAct_ = debug->addAction(tr("Attach to &Subprocesses"));
+    subProcAct_->setObjectName("attachSubprocesses");
+    subProcAct_->setCheckable(true);
+    subProcAct_->setChecked(true);
+    subProcAct_->setToolTip(tr("Debug the Python processes the script starts (subprocess, "
+                               "multiprocessing), so breakpoints in them stop. Off, children "
+                               "run without the debugger. Takes effect on the next run."));
+    connect(subProcAct_, &QAction::toggled, this, [this] { saveSettings(); });
 
     runInTermAct_ = debug->addAction(tr("Run in &Terminal"));
     runInTermAct_->setObjectName("runInTerminal");
@@ -367,7 +377,11 @@ void MainWindow::updateActions() {
     }
     stopAct_->setEnabled((cur && cur->isActive()) || activeRunCount() == 1);
     stopAllAct_->setEnabled(any);
-    pauseAct_->setEnabled(s == DebugSession::State::Running);
+    {
+        // Pause pauses the run's main process (see its action).
+        const DebugSession *root = cur ? cur->debugSession() : nullptr;
+        pauseAct_->setEnabled(root && root->state() == DebugSession::State::Running);
+    }
     for (QAction *a : {overAct_, intoAct_, outAct_, evalAct_}) a->setEnabled(paused);
     bpAct_->setEnabled(currentEditor() != nullptr);
     // Read-only rather than disabled while their configuration runs.

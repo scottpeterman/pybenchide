@@ -25,6 +25,35 @@
 //
 // The script's stdout and stderr arrive as DAP output events, its exit code
 // as an exited event. The adapter's own stderr comes out of output() too.
+//
+// CHILD PROCESSES (subprocess, multiprocessing). The launch says
+// subProcess: true and initialize says supportsStartDebuggingRequest, so when
+// the script starts a Python child, debugpy puts itself into it and sends the
+// reverse request startDebugging: {request: "attach", configuration: {...,
+// subProcessId, connect: {host, port}}}. The host and port are the SAME
+// adapter's client listener on 127.0.0.1. Each child becomes a DebugSession
+// of its own, owned by the root (the one that launched), in attach mode:
+//
+//   relay (tools python -c ...)  <- stdio ->  this app
+//   relay                        <- TCP   ->  adapter's client listener
+//
+// The relay is there for the reason dapclient.h gives: on the managed Mac
+// the app's own socket to 127.0.0.1 was intercepted, a Python's was not. So
+// the app still only ever speaks DAP over pipes. The child's handshake is
+// the launch's, with attach in place of launch (confirmed against debugpy
+// 1.8.23, fork and spawn).
+//
+// STOPPING A TREE: only the root disconnects, with terminateDebuggee, which
+// ends the whole process tree. A child that then gets terminated closes its
+// relay without a disconnect of its own: debugpy answers one that arrives
+// while the tree is coming down with a NoMoreMessages traceback on stderr.
+// Requests in flight on any connection are drained first, as for one process.
+//
+// A child's output reaches the root's Console through the stdout and stderr
+// it inherited, which the root's launcher reads: its attach says
+// redirectOutput: false, or every line came twice. (A child that pipes its
+// own output somewhere else is the parent's business, as without a debugger.)
+// Anything a child's connection does send comes out of the root's output().
 #pragma once
 
 #include <QElapsedTimer>
@@ -105,6 +134,27 @@ public:
     // inside libraries.
     void setJustMyCode(bool on) { justMyCode_ = on; }
     bool justMyCode() const { return justMyCode_; }
+
+    // Attach to Python child processes as they start (default on). Read at
+    // start(). Off, the launch says subProcess: false, so debugpy is not put
+    // into children at all and they run as they would without a debugger.
+    void setSubProcess(bool on) { subProcess_ = on; }
+    bool subProcess() const { return subProcess_; }
+
+    // The tree. On the root: its live children, oldest first (grandchildren
+    // included: they are all the root's). On a child: empty.
+    QList<DebugSession *> children() const;
+    bool isChild() const { return root_ != nullptr; }
+    DebugSession *root() { return root_ ? root_ : this; }
+    // "Process 2920" for a child; the script or module's name for the root.
+    QString label() const { return label_; }
+    // The frames of the last stop, while Stopped; empty otherwise.
+    QVector<StackFrame> lastFrames() const { return lastFrames_; }
+    QString lastReason() const { return lastReason_; }
+    // Running because of Step Over, Into or Out, not Continue: it will stop
+    // again in a moment, so the panes stay with it (see MainWindow).
+    bool isStepping() const { return stepping_ && state_ == State::Running; }
+    QString lastDescription() const { return lastDescription_; }
     QString toolsPython() const { return toolsPython_; }
 
     // Exception breakpoint filters debugpy offers: "raised", "uncaught",
@@ -196,8 +246,23 @@ Q_SIGNALS:
     void errorOccurred(const QString &message);
     void breakpointsUpdated(const QString &path, const QVector<int> &requested,
                             const QVector<DebugSession::BreakpointResult> &results);
+    // On the root: a child has been made and is attaching. Its signals are
+    // its own (stopped, resumed, terminated...), except output and errors,
+    // which come out of the root's. It is deleted after childEnded.
+    void childStarted(DebugSession *child);
+    void childEnded(DebugSession *child);
 
 private:
+    // Child mode: attach to `config` (startDebugging's configuration) through
+    // a relay run by `relayPython`.
+    bool startAttach(const QJsonObject &config, const QString &relayPython);
+    // On the root: answer startDebugging by making a child.
+    bool addChild(const QJsonObject &config, QString *error);
+    // On the root, as Stop begins: children send nothing new and end quietly.
+    void beginTreeStop();
+    int treePending() const;
+    // Ends a child's relay now (the root has ended).
+    void abandon();
     // The launch request: `kind` is "program" (a script path) or "module".
     bool startLaunch(const QString &kind, const QString &target, const QStringList &args,
                      const QString &cwd);
@@ -242,6 +307,19 @@ private:
     QList<QPair<QString, QString>> extraEnv_;
     bool runningInTerminal_ = false;  // this run's choice, fixed at start()
     bool killed_ = false;
+
+    // The tree.
+    bool subProcess_ = true;
+    bool subProcessThisRun_ = false;  // fixed at start()
+    DebugSession *root_ = nullptr;    // set on a child
+    QList<DebugSession *> children_;  // on the root
+    QString adapterPython_;           // the root's, for the children's relays
+    QString label_;
+    bool quietEnd_ = false;  // a child of a stopping tree: no disconnect
+    QVector<StackFrame> lastFrames_;
+    bool stepping_ = false;
+    QString lastReason_;
+    QString lastDescription_;
 };
 
 Q_DECLARE_METATYPE(DebugSession::StackFrame)

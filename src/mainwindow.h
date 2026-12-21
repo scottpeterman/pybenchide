@@ -200,8 +200,9 @@ public:
     void stopAll();
 
     // The selected run's debug session; null when nothing is selected or the
-    // selected run is a plain Run.
-    DebugSession *session() const { return current_ ? current_->debugSession() : nullptr; }
+    // selected run is a plain Run. With child processes, the one the panes
+    // follow (RunInstance::activeSession()).
+    DebugSession *session() const { return current_ ? current_->activeSession() : nullptr; }
     // The selected run's debug session if it is paused; null otherwise.
     DebugSession *pausedSession() const {
         DebugSession *d = session();
@@ -227,6 +228,11 @@ public:
     QTreeWidget *variablesTree() const { return vars_; }
     QTreeWidget *watchTree() const { return watch_; }
     QListWidget *stackView() const { return stack_; }
+    // Above the call stack: the selected run's processes, shown only when it
+    // has more than one.
+    QComboBox *processBox() const { return processBox_; }
+    // Debug > Attach to Subprocesses.
+    QAction *subprocessAction() const { return subProcAct_; }
     // The Messages tab: the app's own messages, never a program's output.
     QPlainTextEdit *consoleView() const { return console_; }
     // The selected run's output; null with no run selected.
@@ -387,9 +393,15 @@ private:
     void rebuildStopMenu();
 
     void onRunState(RunInstance *inst, DebugSession::State s);
-    void onStopped(RunInstance *inst, const QString &reason, const QString &description,
-                   const QVector<DebugSession::StackFrame> &frames);
-    void onResumed(RunInstance *inst);
+    // Each process of a debug run, the root and every child, once.
+    void wireProcess(RunInstance *inst, DebugSession *d);
+    void onStopped(RunInstance *inst, DebugSession *d, const QString &reason,
+                   const QString &description, const QVector<DebugSession::StackFrame> &frames);
+    void onResumed(RunInstance *inst, DebugSession *d);
+    void onProcessRemoved(RunInstance *inst, bool wasFocus);
+    // Puts `d`'s pause (or nothing, if it is running) in the panes.
+    void focusProcess(RunInstance *inst, DebugSession *d);
+    void refreshProcessBox();
     void onTerminated(RunInstance *inst, int exitCode, bool killed);
     void setTrafficLogging(bool on);
     void onBreakpointsUpdated(const QString &path, const QVector<int> &requested,
@@ -476,6 +488,7 @@ private:
 
     QTabWidget *tabs_ = nullptr;
     QListWidget *stack_ = nullptr;
+    QComboBox *processBox_ = nullptr;
     QTreeWidget *vars_ = nullptr;
     QTreeWidget *watch_ = nullptr;
     QLineEdit *watchInput_ = nullptr;
@@ -550,6 +563,7 @@ private:
     QAction *newTermAct_ = nullptr;
     QAction *runInTermAct_ = nullptr;
     QAction *stepIntoLibAct_ = nullptr;
+    QAction *subProcAct_ = nullptr;
 
     // Normalized path -> editor. The path is what DAP speaks.
     QHash<QString, acedqt::EditorWidget *> editors_;

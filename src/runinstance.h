@@ -53,6 +53,17 @@ public:
     RunProcess *runProcess() const { return mode_ == Mode::Run ? run_ : nullptr; }
     DebugSession *anyDebugSession() const { return debug_; }  // regardless of mode
 
+    // THE PROCESSES OF A DEBUG RUN. The root session and, with Attach to
+    // Subprocesses on, one session per Python child (see debugsession.h).
+    // The focus is the process the debug panes show and the step buttons,
+    // Evaluate and the REPL talk to: whichever paused last, or the one picked
+    // in the Call Stack's process box. Null focus means the root.
+    QList<DebugSession *> processes() const;
+    DebugSession *activeSession() const;
+    void setFocus(DebugSession *d) { focus_ = d; }
+    // A paused process of this run, the focus first; null when none is.
+    DebugSession *pausedProcess() const;
+
     bool start(const QString &script, const QStringList &args, const QString &cwd);
     // python -m `module`, in `cwd`.
     bool startModule(const QString &module, const QStringList &args, const QString &cwd);
@@ -90,6 +101,10 @@ Q_SIGNALS:
     void output(const QString &text, bool isError);
     void errorOccurred(const QString &message);
     void terminated(int exitCode, bool killed);
+    // A child process has joined or left the run. `wasFocus`: the panes were
+    // showing it, and the focus is back on the root.
+    void processAdded(DebugSession *child);
+    void processRemoved(DebugSession *child, bool wasFocus);
 
 private:
     QString key_;
@@ -99,4 +114,5 @@ private:
     Mode mode_ = Mode::Debug;
     DebugSession *debug_ = nullptr;
     RunProcess *run_ = nullptr;
+    QPointer<DebugSession> focus_;
 };

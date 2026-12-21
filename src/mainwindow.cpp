@@ -256,7 +256,27 @@ void MainWindow::buildDocks() {
     // how execution got here.
     QDockWidget *varsDock = dock(tr("Variables"), "variablesDock", vars_, Qt::RightDockWidgetArea);
     QDockWidget *watchDock = dock(tr("Watch"), "watchDock", watchBox, Qt::RightDockWidgetArea);
-    QDockWidget *stackDock = dock(tr("Call Stack"), "callStackDock", stack_, Qt::RightDockWidgetArea);
+    // The process box over the frames, as PyCharm's Frames view has its
+    // thread box: one entry per process of the selected run, shown only when
+    // there is more than one (a run that started children).
+    auto *stackBox = new QWidget(this);
+    auto *sl = new QVBoxLayout(stackBox);
+    sl->setContentsMargins(0, 0, 0, 0);
+    sl->setSpacing(2);
+    processBox_ = new QComboBox(stackBox);
+    processBox_->setObjectName("processBox");
+    processBox_->setToolTip(tr("The process the panes show. A process that pauses takes them "
+                               "unless the one shown is paused too."));
+    processBox_->hide();
+    connect(processBox_, &QComboBox::activated, this, [this](int i) {
+        if (!current_) return;
+        auto *d = reinterpret_cast<DebugSession *>(processBox_->itemData(i).value<quintptr>());
+        if (current_->processes().contains(d)) focusProcess(current_, d);
+    });
+    sl->addWidget(processBox_);
+    sl->addWidget(stack_);
+    QDockWidget *stackDock =
+        dock(tr("Call Stack"), "callStackDock", stackBox, Qt::RightDockWidgetArea);
 
     // Messages: what pybenchide itself has to say (settings, the language
     // server, files it could not open). A program's output goes to its own
@@ -375,6 +395,8 @@ void MainWindow::loadSettings() {
         runInTermAct_->setChecked(s.value("runInTerminal", false).toBool());
         const QSignalBlocker block2(stepIntoLibAct_);
         stepIntoLibAct_->setChecked(s.value("stepIntoLibraries", false).toBool());
+        const QSignalBlocker block3(subProcAct_);
+        subProcAct_->setChecked(s.value("attachSubprocesses", true).toBool());
     }
     if (s.contains("geometry")) restoreGeometry(s.value("geometry").toByteArray());
     if (s.contains("state")) restoreState(s.value("state").toByteArray());
@@ -401,6 +423,7 @@ void MainWindow::saveSettings() {
     s.setValue("logTraffic", trafficAct_->isChecked());
     s.setValue("runInTerminal", runInTermAct_->isChecked());
     s.setValue("stepIntoLibraries", stepIntoLibAct_->isChecked());
+    s.setValue("attachSubprocesses", subProcAct_->isChecked());
     if (project_) {
         captureWorkspace();
         QString err;
