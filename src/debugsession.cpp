@@ -23,6 +23,40 @@ constexpr int kKillAfterMs = 3000;
 // sends the disconnect anyway.
 constexpr int kDrainMs = 500;
 
+// A child's transport: stdin/stdout here, TCP to the adapter's client
+// listener there (see the header). Run under the tools interpreter, which
+// has had to start Python already for the adapter, so it adds nothing new.
+// Binary mode on Windows, where fd 1 would otherwise turn \n into \r\n and
+// break the Content-Length framing. Exits when the adapter closes; stdin's
+// end is passed on as a half-close, so a disconnect's answer still arrives.
+const char *const kRelay = R"PY(import os, socket, sys, threading
+if os.name == "nt":
+    import msvcrt
+    msvcrt.setmode(0, os.O_BINARY)
+    msvcrt.setmode(1, os.O_BINARY)
+s = socket.create_connection((sys.argv[1], int(sys.argv[2])))
+def up():
+    while True:
+        b = os.read(0, 65536)
+        if not b:
+            try:
+                s.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+            return
+        s.sendall(b)
+threading.Thread(target=up, daemon=True).start()
+while True:
+    try:
+        b = s.recv(65536)
+    except OSError:
+        b = b""
+    if not b:
+        break
+    os.write(1, b)
+os._exit(0)
+)PY";
+
 QVector<DebugSession::Variable> parseVariables(const QJsonArray &arr) {
     QVector<DebugSession::Variable> out;
     out.reserve(arr.size());
@@ -87,7 +121,7 @@ DebugSession::DebugSession(QObject *parent) : QObject(parent) {
     killTimer_.setInterval(kKillAfterMs);
     drainTimer_.setInterval(20);
     connect(&drainTimer_, &QTimer::timeout, this, [this] {
-        const bool drained = client_.pendingCount() == 0;
+        const bool drained = treePending() == 0;
         if (!drained && drainClock_.elapsed() < kDrainMs) return;
         drainTimer_.stop();
         if (client_.isConnected() && process_.state() == QProcess::Running)
@@ -144,6 +178,19 @@ DebugSession::DebugSession(QObject *parent) : QObject(parent) {
             return true;  // processId is optional, and debugpy does not need it
         });
 
+    // A Python child of the debuggee has started and debugpy is in it. Asked
+    // only when initialize said so (subProcess on). Answered at once; the
+    // child's own handshake goes over its own connection.
+    client_.setReverseHandler(
+        "startDebugging", [this](const QJsonObject &a, QJsonObject *, QString *message) {
+            DebugSession *r = root();
+            if (!r->subProcessThisRun_ || r->finishing_ || r->state_ == State::Idle) {
+                *message = tr("not attaching to subprocesses");
+                return false;
+            }
+            return r->addChild(a.value("configuration").toObject(), message);
+        });
+
     // stdout is the DAP stream (DapClient reads it); stderr is the adapter's
     // own, where an interpreter without debugpy says so.
     process_.setReadChannel(QProcess::StandardOutput);
@@ -166,6 +213,7 @@ DebugSession::DebugSession(QObject *parent) : QObject(parent) {
 DebugSession::~DebugSession() {
     // No signals out of a dying object: the window listening may be half gone.
     blockSignals(true);
+    for (DebugSession *c : std::as_const(children_)) c->blockSignals(true);
     if (process_.state() != QProcess::NotRunning) {
         process_.kill();
         process_.waitForFinished(1000);
@@ -176,8 +224,11 @@ void DebugSession::setPython(const QString &python) {
     if (!python.trimmed().isEmpty()) python_ = python.trimmed();
 }
 
+QList<DebugSession *> DebugSession::children() const { return children_; }
+
 void DebugSession::setExceptionFilters(const QStringList &filters) {
     exceptionFilters_ = filters;
+    for (DebugSession *c : std::as_const(children_)) c->setExceptionFilters(filters);
     if (configured_)
         client_.request("setExceptionBreakpoints",
                         QJsonObject{{"filters", QJsonArray::fromStringList(filters)}});
@@ -232,6 +283,9 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
     const QString adapterPython =
         toolsPython_.trimmed().isEmpty() ? interpreter : resolveInterpreter(toolsPython_.trimmed());
     runningInTerminal_ = runInTerminal_ && bool(launcher_);
+    subProcessThisRun_ = subProcess_;
+    adapterPython_ = adapterPython;
+    label_ = kind == QLatin1String("module") ? target : QFileInfo(target).fileName();
 
     QStringList argv{QStringLiteral("-m"), QStringLiteral("debugpy.adapter")};
     if (!debugpyLogDir_.isEmpty()) {
@@ -262,6 +316,9 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
         {"console", runningInTerminal_ ? "integratedTerminal" : "internalConsole"},
         {"redirectOutput", !runningInTerminal_},
         {"justMyCode", justMyCode_},
+        // debugpy's default is true; said either way so that off really is
+        // off (children then get no debugpy at all).
+        {"subProcess", subProcessThisRun_},
         // Otherwise print() output sits in a pipe buffer until the script
         // ends, which in a debugger means "until you stop stepping".
         {"env", QJsonObject{{"PYTHONUNBUFFERED", "1"}, {"PYTHONIOENCODING", "utf-8"}}},
@@ -283,6 +340,8 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
 
     errDecoder_.resetState();
     stderrTail_.clear();
+    lastFrames_.clear();
+    quietEnd_ = false;
     exitCode_ = 0;
     killed_ = false;
     exited_ = false;
@@ -305,6 +364,98 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
     return true;
 }
 
+bool DebugSession::addChild(const QJsonObject &config, QString *error) {
+    const QJsonObject connect = config.value("connect").toObject();
+    if (connect.value("port").toInt() <= 0) {
+        *error = tr("startDebugging without a port to connect to");
+        return false;
+    }
+    auto *child = new DebugSession(this);
+    child->root_ = this;
+    child->python_ = python_;
+    child->toolsPython_ = toolsPython_;
+    child->justMyCode_ = justMyCode_;
+    child->exceptionFilters_ = exceptionFilters_;
+    child->breakpoints_ = breakpoints_;
+    child->debugpyLogDir_ = debugpyLogDir_;
+    const qint64 pid = static_cast<qint64>(config.value("subProcessId").toDouble());
+    child->label_ = pid > 0 ? tr("Process %1").arg(pid) : tr("Subprocess");
+    child->debuggeePid_ = pid;
+    // The child writes to the stdout and stderr it inherited, which the
+    // root's launcher is already reading: with debugpy's redirect on in the
+    // child as well, every line it printed came out twice.
+    QJsonObject attach = config;
+    attach.insert("redirectOutput", false);
+    // Into the root's Console: see the header.
+    QObject::connect(child, &DebugSession::output, this, &DebugSession::output);
+    QObject::connect(child, &DebugSession::errorOccurred, this,
+                     [this, child](const QString &m) {
+                         Q_EMIT errorOccurred(QStringLiteral("%1: %2").arg(child->label_, m));
+                     });
+    QObject::connect(child, &DebugSession::terminated, this, [this, child](int, bool) {
+        if (!children_.removeOne(child)) return;
+        Q_EMIT childEnded(child);
+        child->deleteLater();
+    });
+    children_.append(child);
+    Q_EMIT childStarted(child);
+    if (!child->startAttach(attach, adapterPython_)) {
+        *error = tr("could not start the relay for %1").arg(child->label_);
+        return false;
+    }
+    return true;
+}
+
+bool DebugSession::startAttach(const QJsonObject &config, const QString &relayPython) {
+    const QJsonObject connect = config.value("connect").toObject();
+    launchArgs_ = config;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("PYTHONUNBUFFERED", "1");
+    process_.setProcessEnvironment(env);
+    process_.setProgram(relayPython);
+    process_.setArguments({QStringLiteral("-u"), QStringLiteral("-c"), QString::fromUtf8(kRelay),
+                           connect.value("host").toString(QStringLiteral("127.0.0.1")),
+                           QString::number(connect.value("port").toInt())});
+    errDecoder_.resetState();
+    stderrTail_.clear();
+    exitCode_ = 0;
+    killed_ = false;
+    exited_ = false;
+    configured_ = false;
+    finishing_ = false;
+    disconnectSent_ = false;
+    quietEnd_ = false;
+    thread_ = 0;
+    threads_.clear();
+    setState(State::Starting);
+    process_.start();
+    return true;
+}
+
+void DebugSession::beginTreeStop() {
+    for (DebugSession *c : std::as_const(children_)) {
+        c->finishing_ = true;
+        c->quietEnd_ = true;
+    }
+}
+
+int DebugSession::treePending() const {
+    int n = client_.pendingCount();
+    for (const DebugSession *c : children_) n += c->client_.pendingCount();
+    return n;
+}
+
+void DebugSession::abandon() {
+    finishing_ = true;
+    quietEnd_ = true;
+    if (process_.state() != QProcess::NotRunning) {
+        process_.kill();
+        // Synchronous, so the root's terminated() comes after its children's.
+        process_.waitForFinished(1000);
+    }
+    if (state_ != State::Idle) finish();
+}
+
 void DebugSession::onAdapterStarted() {
     if (state_ != State::Starting) return;
     // The pipe is usable the moment the process exists. initialize is
@@ -318,7 +469,8 @@ void DebugSession::onAdapterStarted() {
                            {"linesStartAt1", true},
                            {"columnsStartAt1", true},
                            {"supportsVariableType", true},
-                           {"supportsRunInTerminalRequest", runningInTerminal_}};
+                           {"supportsRunInTerminalRequest", runningInTerminal_},
+                           {"supportsStartDebuggingRequest", root()->subProcessThisRun_}};
     client_.request("initialize", init, [this](const QJsonObject &r) {
         if (!r.value("success").toBool()) {
             // Connected, sent initialize, lost the connection before any
@@ -335,10 +487,12 @@ void DebugSession::onAdapterStarted() {
             stop();
             return;
         }
-        // Answered only after configurationDone; see the header.
-        client_.request("launch", launchArgs_, [this](const QJsonObject &a) {
+        // Answered only after configurationDone; see the header. A child
+        // attaches the same way, with startDebugging's configuration.
+        const QString command = isChild() ? QStringLiteral("attach") : QStringLiteral("launch");
+        client_.request(command, launchArgs_, [this, command](const QJsonObject &a) {
             if (!a.value("success").toBool() && !finishing_) {
-                Q_EMIT errorOccurred(tr("launch failed: %1").arg(failureText(a)));
+                Q_EMIT errorOccurred(tr("%1 failed: %2").arg(command, failureText(a)));
                 stop();
             }
         });
@@ -383,6 +537,9 @@ void DebugSession::setBreakpoints(const QString &path, const QVector<int> &lines
     // adapter keeps the breakpoints the file had before.
     breakpoints_.insert(key, sorted);
     if (configured_ && client_.isConnected()) sendBreakpoints(key);
+    // Every child gets the same set: a breakpoint means the line, whichever
+    // process reaches it.
+    for (DebugSession *c : std::as_const(children_)) c->setBreakpoints(key, sorted);
 }
 
 void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
@@ -401,6 +558,7 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
             if (state_ == State::Starting) setState(State::Running);
         });
     } else if (event == "stopped") {
+        stepping_ = false;
         const int tid = body.value("threadId").toInt(thread_);
         const QString reason = body.value("reason").toString();
         QString desc = body.value("description").toString();
@@ -426,6 +584,9 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
                 f.column = o.value("column").toInt();
                 frames.push_back(f);
             }
+            lastFrames_ = frames;
+            lastReason_ = reason;
+            lastDescription_ = desc;
             setState(State::Stopped);
             Q_EMIT stopped(reason, desc, frames);
             });
@@ -444,6 +605,7 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
         }
     } else if (event == "continued") {
         if (state_ == State::Stopped) {
+            lastFrames_.clear();
             setState(State::Running);
             Q_EMIT resumed();
         }
@@ -460,6 +622,7 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
         Q_EMIT output(body.value("output").toString(), cat == "stderr");
     } else if (event == "process") {
         debuggeePid_ = static_cast<qint64>(body.value("systemProcessId").toDouble());
+        if (isChild() && debuggeePid_ > 0) label_ = tr("Process %1").arg(debuggeePid_);
     } else if (event == "exited") {
         exitCode_ = body.value("exitCode").toInt();
         exited_ = true;
@@ -470,13 +633,22 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
         // Stop the goodbye is already on its way: sending a second one only
         // made the adapter answer twice.
         finishing_ = true;
-        sendDisconnect(false);
+        if (quietEnd_ || (root_ && root_->finishing_)) {
+            // A child of a tree being stopped: the root's disconnect is
+            // ending it. Close the relay rather than say goodbye.
+            if (process_.state() != QProcess::NotRunning) process_.closeWriteChannel();
+            if (!killTimer_.isActive()) killTimer_.start();
+        } else {
+            sendDisconnect(false);
+        }
     }
 }
 
 void DebugSession::stepCommand(const QString &command) {
     if (state_ != State::Stopped || finishing_) return;
     client_.request(command, QJsonObject{{"threadId", thread_}});
+    stepping_ = command != QLatin1String("continue");
+    lastFrames_.clear();
     setState(State::Running);
     Q_EMIT resumed();
 }
@@ -562,6 +734,7 @@ void DebugSession::stop() {
     // Already on its way out.
     if (finishing_ && (killTimer_.isActive() || drainTimer_.isActive())) return;
     finishing_ = true;
+    beginTreeStop();
     if (client_.isConnected() && process_.state() == QProcess::Running) {
         // In this order: let requests already sent be answered; disconnect
         // with terminateDebuggee; wait for its answer (or the adapter's exit)
@@ -574,7 +747,7 @@ void DebugSession::stop() {
         // traceback for it -- often on Windows. finishing_ already keeps
         // anything new from going out; this lets what is out come back, for
         // up to kDrainMs.
-        if (client_.pendingCount() > 0 && !disconnectSent_) {
+        if (treePending() > 0 && !disconnectSent_) {
             drainClock_.start();
             drainTimer_.start();
             return;
@@ -601,7 +774,13 @@ void DebugSession::onProcessFinished(int exitCode, QProcess::ExitStatus status) 
         stderrTail_ = (stderrTail_ + err).right(2000);
         Q_EMIT output(err, true);
     }
-    if (diedEarly) {
+    if (diedEarly && isChild()) {
+        // Usually a worker that came and went before its attach; worth a
+        // line, not an alarm.
+        const QString why = stderrTail_.trimmed();
+        Q_EMIT errorOccurred(tr("did not attach%1")
+                                 .arg(why.isEmpty() ? QString() : QStringLiteral(": ") + why));
+    } else if (diedEarly) {
         QString why = stderrTail_.trimmed();
         // "No module named debugpy" from a shim, "No module named 'debugpy'"
         // from python -m debugpy.adapter itself.
@@ -649,12 +828,17 @@ void DebugSession::killDebuggee() {
 
 void DebugSession::finish() {
     if (state_ == State::Idle) return;
+    // The root's end is the tree's: whatever is left of its children goes
+    // first, so the window hears of them before it hears of the root.
+    for (DebugSession *c : QList<DebugSession *>(children_)) c->abandon();
     killTimer_.stop();
     drainTimer_.stop();
     client_.disconnectFromAdapter();
     configured_ = false;
     threads_.clear();
     thread_ = 0;
+    lastFrames_.clear();
+    stepping_ = false;
     setState(State::Idle);
     Q_EMIT terminated(exitCode_, killed_);
 }

@@ -201,28 +201,21 @@ RunInstance *MainWindow::createRun(const QString &key, const QString &title) {
 void MainWindow::wireEngines(RunInstance *inst) {
     // Each engine once, the first time it is made.
     if (DebugSession *d = inst->anyDebugSession(); d && !d->property("wired").toBool()) {
-        d->setProperty("wired", true);
-        connect(d, &DebugSession::stopped, this,
-                [this, inst](const QString &r, const QString &desc,
-                             const QVector<DebugSession::StackFrame> &f) {
-                    onStopped(inst, r, desc, f);
-                });
-        connect(d, &DebugSession::resumed, this, [this, inst] { onResumed(inst); });
+        wireProcess(inst, d);
+        // The root's results only: every child gets the same lines, and the
+        // dots in the editor are one set.
         connect(d, &DebugSession::breakpointsUpdated, this, &MainWindow::onBreakpointsUpdated);
+        connect(inst, &RunInstance::processAdded, this, [this, inst](DebugSession *c) {
+            wireProcess(inst, c);
+            if (inst == current_) refreshProcessBox();
+        });
+        connect(inst, &RunInstance::processRemoved, this,
+                [this, inst](DebugSession *, bool wasFocus) { onProcessRemoved(inst, wasFocus); });
         d->setTerminalLauncher([this, inst](const QStringList &args, const QString &cwd,
                                             const QStringList &env, const QString &,
                                             QString *error) {
             return launchInTerminal(inst, args, cwd, env, error) != nullptr;
         });
-        // Read as each message passes, so turning logging on or off reaches
-        // runs already going. With more than one run, each line says whose.
-        connect(d->client(), &DapClient::traffic, this,
-                [this, inst](bool out, const QByteArray &json) {
-                    if (!trafficAct_->isChecked()) return;
-                    QString prefix = QString::fromUtf8(out ? ">>> " : "<<< ");
-                    if (runs_.size() > 1) prefix = QStringLiteral("[%1] ").arg(inst->title()) + prefix;
-                    appendLog(prefix + QString::fromUtf8(json) + "\n");
-                });
     }
     if (RunProcess *r = inst->runProcess(); r && !r->property("wired").toBool()) {
         r->setProperty("wired", true);
@@ -232,6 +225,30 @@ void MainWindow::wireEngines(RunInstance *inst) {
             return launchInTerminal(inst, args, cwd, env, error);
         });
     }
+}
+
+void MainWindow::wireProcess(RunInstance *inst, DebugSession *d) {
+    if (d->property("wired").toBool()) return;
+    d->setProperty("wired", true);
+    connect(d, &DebugSession::stopped, this,
+            [this, inst, d](const QString &r, const QString &desc,
+                            const QVector<DebugSession::StackFrame> &f) {
+                onStopped(inst, d, r, desc, f);
+            });
+    connect(d, &DebugSession::resumed, this, [this, inst, d] { onResumed(inst, d); });
+    // Read as each message passes, so turning logging on or off reaches runs
+    // already going. With more than one run, each line says whose; a child's
+    // says which process too.
+    connect(d->client(), &DapClient::traffic, this,
+            [this, inst, d](bool out, const QByteArray &json) {
+                if (!trafficAct_->isChecked()) return;
+                QString prefix = QString::fromUtf8(out ? ">>> " : "<<< ");
+                if (d->isChild())
+                    prefix = QStringLiteral("[%1 %2] ").arg(inst->title(), d->label()) + prefix;
+                else if (runs_.size() > 1)
+                    prefix = QStringLiteral("[%1] ").arg(inst->title()) + prefix;
+                appendLog(prefix + QString::fromUtf8(json) + "\n");
+            });
 }
 
 void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Target &t) {
@@ -253,6 +270,7 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
         d->setToolsPython(settings_.toolsPython());
         d->setRunInTerminal(runInTermAct_->isChecked());
         d->setJustMyCode(!stepIntoLibAct_->isChecked());
+        d->setSubProcess(subProcAct_->isChecked());
         d->setExceptionFilters(raisedAct_->isChecked() ? QStringList{"raised", "uncaught"}
                                                        : QStringList{"uncaught"});
         // AppLocalDataLocation: ~/Library/Application Support/pybenchide on a
@@ -362,8 +380,8 @@ void MainWindow::selectRun(RunInstance *inst) {
         if (inst && project_ && project_->runIndex(inst->key()) >= 0 &&
             project_->currentRun != inst->key())
             selectRunConfig(inst->key());
-        if (inst && inst->debugSession() &&
-            inst->debugSession()->state() == DebugSession::State::Stopped && !inst->frames.isEmpty())
+        if (inst && inst->activeSession() &&
+            inst->activeSession()->state() == DebugSession::State::Stopped && !inst->frames.isEmpty())
             showPaused(inst);
         // The other run's Evaluate result means nothing here.
         if (evalDialog_) evalDialog_->resultTree()->clear();
@@ -371,6 +389,7 @@ void MainWindow::selectRun(RunInstance *inst) {
     if (inst && inst->box && panel_->currentWidget() != inst->box &&
         panel_->currentWidget() != inst->terminal.data())
         panel_->setCurrentWidget(inst->box);
+    refreshProcessBox();
     applyToolIcons();
     updateStateLabel();
     updateActions();
@@ -555,7 +574,10 @@ void MainWindow::onRunState(RunInstance *inst, DebugSession::State s) {
         }
     }
     updateRunTab(inst);
-    if (inst == current_) applyToolIcons();
+    if (inst == current_) {
+        applyToolIcons();
+        refreshProcessBox();
+    }
     updateStateLabel();
     updateActions();
     updateTitle();
@@ -571,19 +593,36 @@ void MainWindow::updateStateLabel() {
     stateLabel_->setText(t);
 }
 
-void MainWindow::onStopped(RunInstance *inst, const QString &reason, const QString &description,
+void MainWindow::onStopped(RunInstance *inst, DebugSession *d, const QString &reason,
+                           const QString &description,
                            const QVector<DebugSession::StackFrame> &frames) {
-    inst->frames = frames;
-    inst->selectedFrame = 0;
     QString msg = tr("Paused: %1").arg(reason);
     if (!description.isEmpty() && description != reason) msg += " - " + description;
+    if (d->isChild()) msg = QStringLiteral("%1: %2").arg(d->label(), msg);
     if (reason == "exception") appendRun(inst, msg + "\n", true);
     updateRunTab(inst);
+    // Within a run, the same rule as between runs below: the process that
+    // pauses takes the panes unless the one they show is paused too. Then it
+    // waits in the process box.
+    // A process being stepped counts as paused here: it is about to stop
+    // again, and the user is following it.
+    DebugSession *shown = inst->activeSession();
+    if (shown && shown != d &&
+        (shown->state() == DebugSession::State::Stopped || shown->isStepping())) {
+        statusBar()->showMessage(tr("%1 paused too: %2").arg(inst->title(), msg), 8000);
+        if (inst == current_) refreshProcessBox();
+        updateStateLabel();
+        updateActions();
+        return;
+    }
+    inst->setFocus(d);
+    inst->frames = frames;
+    inst->selectedFrame = 0;
     // A run that pauses takes the panes, as in PyCharm, unless the one
     // selected now is paused too: that one is being looked at, so this one
     // only says so.
-    const bool keepCurrent = current_ && current_ != inst && current_->debugSession() &&
-                             current_->debugSession()->state() == DebugSession::State::Stopped;
+    const bool keepCurrent = current_ && current_ != inst && current_->activeSession() &&
+                             current_->activeSession()->state() == DebugSession::State::Stopped;
     if (keepCurrent) {
         statusBar()->showMessage(tr("%1 paused too: %2").arg(inst->title(), msg), 8000);
         updateStateLabel();
@@ -595,6 +634,8 @@ void MainWindow::onStopped(RunInstance *inst, const QString &reason, const QStri
         clearExecution();
         clearPausedViews();
         showPaused(inst);
+        refreshProcessBox();
+        updateActions();
     }
     statusBar()->showMessage(runs_.size() > 1 ? QStringLiteral("%1: %2").arg(inst->title(), msg)
                                               : msg);
@@ -634,13 +675,93 @@ void MainWindow::showPaused(RunInstance *inst) {
     selectFrame(row);
 }
 
-void MainWindow::onResumed(RunInstance *inst) {
-    inst->frames.clear();
+void MainWindow::onResumed(RunInstance *inst, DebugSession *d) {
     updateRunTab(inst);
-    if (inst != current_) return;
-    clearExecution();
-    clearPausedViews();
-    statusBar()->clearMessage();
+    if (d != inst->activeSession()) {
+        // Another process of the run went on; the panes show something else.
+        if (inst == current_) refreshProcessBox();
+        return;
+    }
+    inst->frames.clear();
+    if (inst == current_) {
+        clearExecution();
+        clearPausedViews();
+        statusBar()->clearMessage();
+        refreshProcessBox();
+    }
+    // A step resumes too, but the panes stay with this process until it
+    // stops again, however long that takes. After Continue, another paused
+    // process of the run takes them at once.
+    if (d->isStepping()) return;
+    DebugSession *next = inst->pausedProcess();
+    if (next && next != d) focusProcess(inst, next);
+}
+
+void MainWindow::focusProcess(RunInstance *inst, DebugSession *d) {
+    inst->setFocus(d);
+    inst->frames = d->lastFrames();
+    inst->selectedFrame = 0;
+    if (inst == current_) {
+        clearExecution();
+        clearPausedViews();
+        if (!inst->frames.isEmpty()) showPaused(inst);
+        refreshProcessBox();
+        updateStateLabel();
+        updateActions();
+    }
+}
+
+void MainWindow::onProcessRemoved(RunInstance *inst, bool wasFocus) {
+    if (wasFocus) {
+        // The process the panes showed has gone (a worker that finished, or
+        // was ended while paused). Another paused one takes them, else they
+        // are left empty with the focus back on the root.
+        inst->frames.clear();
+        if (inst == current_) {
+            clearExecution();
+            clearPausedViews();
+        }
+        if (DebugSession *next = inst->pausedProcess()) {
+            focusProcess(inst, next);
+            return;
+        }
+    }
+    if (inst == current_) {
+        refreshProcessBox();
+        updateActions();
+    }
+    updateRunTab(inst);
+}
+
+void MainWindow::refreshProcessBox() {
+    const QSignalBlocker block(processBox_);
+    processBox_->clear();
+    const QList<DebugSession *> procs =
+        current_ ? current_->processes() : QList<DebugSession *>();
+    if (procs.size() <= 1) {
+        processBox_->hide();
+        return;
+    }
+    DebugSession *shown = current_->activeSession();
+    for (DebugSession *d : procs) {
+        QString state;
+        switch (d->state()) {
+        case DebugSession::State::Stopped: state = tr("paused"); break;
+        case DebugSession::State::Running: state = tr("running"); break;
+        case DebugSession::State::Starting: state = tr("starting"); break;
+        case DebugSession::State::Idle: state = tr("ended"); break;
+        }
+        QString name = d->label();
+        if (!d->isChild() && d->debuggeePid() > 0)
+            name = tr("%1 (pid %2)").arg(name).arg(d->debuggeePid());
+        processBox_->addItem(QStringLiteral("%1 - %2").arg(name, state),
+                             QVariant::fromValue<quintptr>(reinterpret_cast<quintptr>(d)));
+        if (d->state() == DebugSession::State::Stopped)
+            processBox_->setItemIcon(processBox_->count() - 1,
+                                     toolicons::icon(toolicons::Kind::Pause, dark_));
+        if (d == shown) processBox_->setCurrentIndex(processBox_->count() - 1);
+    }
+    processBox_->show();
 }
 
 void MainWindow::onTerminated(RunInstance *inst, int exitCode, bool killed) {
@@ -651,6 +772,8 @@ void MainWindow::onTerminated(RunInstance *inst, int exitCode, bool killed) {
     }
     // Unverified dots go back to plain ones once no debugger is left to say.
     if (liveDebugSessions().isEmpty()) resetBreakpointKinds();
+    inst->setFocus(nullptr);
+    if (inst == current_) refreshProcessBox();
     if (inst->closing) {
         removeRun(inst);
         return;
@@ -705,7 +828,7 @@ void MainWindow::runRepl(RunInstance *inst) {
     if (expr.isEmpty()) return;
     inst->repl->clear();
     appendRun(inst, QStringLiteral(">>> %1\n").arg(expr), false);
-    DebugSession *d = inst->debugSession();
+    DebugSession *d = inst->activeSession();
     if (!d || d->state() != DebugSession::State::Stopped) {
         appendRun(inst, tr("not paused\n"), true);
         return;
