@@ -294,12 +294,12 @@ if(PYBENCHIDE_BUILD_TESTS)
     # Offscreen, and a real python with debugpy on PATH. PYBENCHIDE_PYTHON
     # overrides which interpreter the session tests use.
     # One ctest test for the whole suite, so this is the suite's limit. A
-    # Windows runner starts Python processes several times slower, and 300s
-    # cut the suite off part way through.
+    # Windows runner starts Python processes several times slower. Elsewhere
+    # 300s was the limit until a macOS runner took 262s of it.
     if(WIN32)
         set(_pybenchide_test_timeout 1200)
     else()
-        set(_pybenchide_test_timeout 300)
+        set(_pybenchide_test_timeout 600)
     endif()
     set_tests_properties(pybenchide PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
