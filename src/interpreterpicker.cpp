@@ -32,6 +32,8 @@ void InterpreterPicker::setRoots(const InterpreterFinder::Roots &r) {
     everScanned() = false;
 }
 
+InterpreterFinder::Roots InterpreterPicker::searchRoots() { return roots(); }
+
 InterpreterPicker::InterpreterPicker(QLineEdit *field, std::function<QString()> projectRoot,
                                      QWidget *parent)
     : QToolButton(parent), field_(field), projectRoot_(std::move(projectRoot)) {

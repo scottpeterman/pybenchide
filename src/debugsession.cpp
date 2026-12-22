@@ -851,7 +851,7 @@ void DebugSession::onProcessFinished(int exitCode, QProcess::ExitStatus status) 
         // "No module named debugpy" from a shim, "No module named 'debugpy'"
         // from python -m debugpy.adapter itself.
         if (why.contains("No module named") && why.contains("debugpy"))
-            why = tr("debugpy is not installed for %1 (%1 -m pip install debugpy)")
+            why = tr("debugpy is not installed for %1 (use Help > Set Up Python Tools, or %1 -m pip install debugpy)")
                       .arg(process_.program());
         Q_EMIT errorOccurred(tr("the debuggee exited before the debugger attached: %1")
                                  .arg(why.isEmpty() ? tr("exit code %1").arg(exitCode) : why));

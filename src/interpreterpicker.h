@@ -30,6 +30,7 @@ public:
     static InterpreterFinder *finder();
     // Tests: where the shared finder looks. Reset with a default Roots.
     static void setRoots(const InterpreterFinder::Roots &roots);
+    static InterpreterFinder::Roots searchRoots();
 
     QMenu *pickerMenu() const { return menu_; }
     // Fills the menu from the last scan, starting one if there is none or

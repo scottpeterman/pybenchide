@@ -32,6 +32,14 @@ QStringList pythonsIn(const QString &dir) {
     QStringList out;
     QDir d(dir);
     if (!d.exists()) return out;
+#ifdef Q_OS_MACOS
+    // Without the command line tools or Xcode, /usr/bin/python3 is a stub
+    // that opens Apple's install prompt instead of running.
+    if (QDir::cleanPath(dir) == QLatin1String("/usr/bin") &&
+        !QFileInfo::exists(QStringLiteral("/Library/Developer/CommandLineTools/usr/bin/python3")) &&
+        !QFileInfo::exists(QStringLiteral("/Applications/Xcode.app")))
+        return out;
+#endif
 #ifdef Q_OS_WIN
     // The Microsoft Store aliases open the Store instead of running.
     if (dir.contains(QLatin1String("WindowsApps"), Qt::CaseInsensitive)) return out;

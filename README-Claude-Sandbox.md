@@ -20,7 +20,7 @@ cmake --build build -j2
 ctest --test-dir build --output-on-failure
 ```
 
-Configure clones anyeditqt, anytermqt, PCRE2, nlohmann/json and utf8proc from github.com, which is on the egress allowlist. With two cores, configure takes about 20s, the build about 45s and the test suite about 25s.
+Configure clones anyeditqt, anytermqt, PCRE2, nlohmann/json and utf8proc from github.com, which is on the egress allowlist. With two cores, configure takes about 20s, the build a few minutes and the test suite about five minutes.
 
 Run the binary directly to see the case count that ctest hides on success:
 
@@ -28,7 +28,7 @@ Run the binary directly to see the case count that ctest hides on success:
 ./build/pybenchide_tests
 ```
 
-Expected output: `340 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
+Expected output: `347 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
 
 ## 3. Looking at the window
 
@@ -48,6 +48,7 @@ PYBENCHIDE_SHOT=/tmp/shot ./build/pybenchide_tests step_into_library
 PYBENCHIDE_SHOT=/tmp/shot ./build/pybenchide_tests runconfigs_screenshot
 PYBENCHIDE_SHOT=/tmp/shot ./build/pybenchide_tests toolbar_shows
 PYBENCHIDE_SHOT=/tmp/shot ./build/pybenchide_tests runs_screenshot
+PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests tools_setup_screenshot
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests bp_screenshots
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests np_screenshots
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests splash_draws

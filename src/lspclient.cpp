@@ -261,8 +261,8 @@ void LspClient::onFinished(int exitCode, QProcess::ExitStatus status) {
         const QString tail = QString::fromUtf8(stderrTail_);
         if (tail.contains(QLatin1String("No module named 'jedi_language_server'")) ||
             tail.contains(QLatin1String("No module named jedi_language_server")))
-            lastError_ = tr("jedi-language-server is not installed for %1 (%2 -m pip install "
-                            "jedi-language-server)")
+            lastError_ = tr("jedi-language-server is not installed for %1 (use Help > Set Up "
+                            "Python Tools, or %2 -m pip install jedi-language-server)")
                              .arg(python_, python_);
         else if (lastError_.isEmpty())
             lastError_ = status == QProcess::CrashExit

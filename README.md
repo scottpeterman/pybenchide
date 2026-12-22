@@ -137,7 +137,11 @@ jedi-language-server runs under the tools interpreter (`tools.python` in `settin
 ## Requirements
 
 - Qt 6.2 or later (Core, Gui, Widgets, Network) and CMake 3.21 or later
-- debugpy and jedi-language-server, installed once in a tools venv of their own:
+- debugpy and jedi-language-server, in a tools venv of their own
+
+pybenchide sets that venv up. The first time it starts, and from Help → Set Up Python Tools, it lists the Pythons on the machine, and Install makes `~/.pybenchide/tools` from the one picked, installs both packages there and sets it as the tools interpreter once both import. Python 3.10 or later is needed; 3.11 to 3.13 are what it has been tested with, and the list says so beside any other. On Debian, Ubuntu and Raspberry Pi OS, `python3-venv` has to be installed first.
+
+To do it by hand instead:
 
 ```bash
 python3 -m venv ~/.pybenchide/tools
@@ -287,6 +291,7 @@ There are 202 cases in one binary:
 - Modules: `python -m` for Run and for Debug (a breakpoint inside the package binding), a relative import in `__main__.py` working, a package's `__main__.py` named as its dotted module (not at the root, not outside, not with a non-identifier folder), `module` round-tripping through `project.json`, Debug from the tree and Current File making a module configuration, the tree and editor menus saying `Run 'netpkg'`, and Edit Configurations switching a `__main__.py` script to its module and refusing a name that is not one.
 - Library code: Step Into staying in user code by default, and with Step Into Library Code on, a site-packages module opened read-only under the library bar, greyed in the Call Stack, kept out of the workspace and recents, and unlocked by Edit Anyway.
 - The tools interpreter: a project venv with neither debugpy nor jedi-language-server installed is debugged (in its run tab and in a terminal tab) and gets completion and definitions from its own packages, with both tools running from `tools.python`.
+- Set Up Python Tools: which Pythons are too old, untested and tested and which is selected first, a folder that is not a venv never emptied, a real venv and pip install (offline, from two made-up wheels) setting `tools.python` with an open Settings dialog following, a package that installs but does not import counting as a failure, and Cancel and a refusal changing nothing.
 - Environment variables: the `.env` reader (comments, `export`, both quotes and their escapes, a `#` inside a value, duplicates, a BOM, bad lines by number), typed values winning over the file, `env` and `envFile` round-tripping through `project.json`, the dialog's fields and its refusal of a line that is not `KEY=VALUE`, the variables reaching the script under Run, Debug and Run in Terminal with only names in the Output, and a missing env file stopping the start.
 - Run configurations: `project.json` round trips, the Args box following the selection, Start running the selected configuration with another tab in front, a missing script, Debug from the tree, renames, and the Edit Configurations dialog.
 - A second project file: breakpoints in an imported file, and Step Into from the keyboard, the action and the toolbar button.
@@ -328,6 +333,8 @@ src/settingsdialog.* File > Settings: the Global and Project tabs
 src/interpreterprobe.* what an interpreter is: its version, and whether debugpy and jedi-language-server import
 src/runconfigdialog.* Debug > Edit Run Configurations
 src/projectsetup.*   New Project's files and git init, project.json, the venv and install steps
+src/toolssetup.*     Set Up Python Tools: which Pythons will do, and the steps
+src/toolssetupdialog.* its dialog, shown on the first run and from Help
 src/newprojectdialog.* File > New Project and Create Virtual Environment
 src/interpreterfinder.* the interpreters on this machine, and their versions
 src/interpreterpicker.* the ▾ beside an interpreter field

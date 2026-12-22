@@ -71,16 +71,12 @@ bool MainWindow::startProjectSetup(const projectsetup::Options &o) {
     // The runner is written once per session, next to nothing of the
     // project's: it is the app's, not the project's.
     if (setupRunner_.isEmpty()) {
-        const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-        const QString path = QDir(dir).filePath(
-            QStringLiteral("pybenchide-setup-%1.py").arg(QCoreApplication::applicationPid()));
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            appendConsole(tr("[pybenchide] cannot write %1\n").arg(path), true);
+        QString err;
+        setupRunner_ = projectsetup::writeRunner(&err);
+        if (setupRunner_.isEmpty()) {
+            appendConsole(tr("[pybenchide] %1\n").arg(err), true);
             return false;
         }
-        f.write(projectsetup::runnerScript().toUtf8());
-        setupRunner_ = path;
     }
     // The base interpreter runs the runner: it is the one Python that has to
     // be there, since the venv is made from it.

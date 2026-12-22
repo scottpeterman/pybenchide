@@ -1,6 +1,7 @@
 // src/projectsetup.cpp
 #include "projectsetup.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -186,6 +187,20 @@ QString stepsJson(const QVector<QStringList> &steps) {
     QJsonArray all;
     for (const QStringList &s : steps) all.append(QJsonArray::fromStringList(s));
     return QString::fromUtf8(QJsonDocument(all).toJson(QJsonDocument::Compact));
+}
+
+QString writeRunner(QString *error) {
+    const QString path =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+            .filePath(QStringLiteral("pybenchide-setup-%1.py")
+                          .arg(QCoreApplication::applicationPid()));
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (error) *error = QStringLiteral("cannot write %1: %2").arg(path, f.errorString());
+        return QString();
+    }
+    f.write(runnerScript().toUtf8());
+    return path;
 }
 
 QString runnerScript() {

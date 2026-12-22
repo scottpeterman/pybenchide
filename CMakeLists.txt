@@ -118,6 +118,10 @@ add_library(pybenchide_lib STATIC
     src/newprojectdialog.h
     src/projectsetup.cpp
     src/projectsetup.h
+    src/toolssetup.cpp
+    src/toolssetup.h
+    src/toolssetupdialog.cpp
+    src/toolssetupdialog.h
     src/breakpointdialog.h
     src/breakpointswindow.cpp
     src/breakpointswindow.h
@@ -134,6 +138,7 @@ add_library(pybenchide_lib STATIC
     src/mainwindow_project.cpp
     src/mainwindow_runs.cpp
     src/mainwindow_settings.cpp
+    src/mainwindow_toolssetup.cpp
     src/mainwindow_p.h
     src/grammarpath.cpp
     src/grammarpath.h
@@ -285,6 +290,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_subprocess.cpp
         tests/test_breakpoints.cpp
         tests/test_newproject.cpp
+        tests/test_toolssetup.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE
@@ -294,12 +300,12 @@ if(PYBENCHIDE_BUILD_TESTS)
     # Offscreen, and a real python with debugpy on PATH. PYBENCHIDE_PYTHON
     # overrides which interpreter the session tests use.
     # One ctest test for the whole suite, so this is the suite's limit. A
-    # Windows runner starts Python processes several times slower, and 300s
-    # cut the suite off part way through.
+    # Windows runner starts Python processes several times slower. Elsewhere
+    # 300s was the limit until a macOS runner took 262s of it.
     if(WIN32)
         set(_pybenchide_test_timeout 1200)
     else()
-        set(_pybenchide_test_timeout 300)
+        set(_pybenchide_test_timeout 600)
     endif()
     set_tests_properties(pybenchide PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
