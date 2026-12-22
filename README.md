@@ -171,9 +171,15 @@ pybenchide is a candidate for a Pi: it is native Qt and Python, with no JVM and 
 On the Pi's 7-inch touchscreen, at its native 800x480: paused in a small project, every pane still in reach.
 
 - **Memory:** with a script paused at a breakpoint and the language server running, pybenchide and its helpers used about 225 MB: the app 101 MB, jedi-language-server 71 MB, debugpy and the script 54 MB. About 470 MB of the 1 GB was still available with the desktop running. (On a Mac the same session measured about 480 MB; PyCharm's was 3.4 GB idle.)
-- **Earlier:** built and run in a `debian:bookworm` arm64 container (Raspberry Pi OS's base) on an Apple Silicon Mac, with Qt 6.4.2 and the test suite passing. `./scripts/test-bookworm-arm64.sh` repeats that with Docker.
+- **Earlier:** built and run in a `debian:bookworm` arm64 container (Raspberry Pi OS's base) on an Apple Silicon Mac, with Qt 6.4.2 and the test suite passing. `./scripts/test-bookworm-arm64.sh` repeats that with Docker, and `--package` makes the package too.
 
 **Not yet tested:** a Pi 4 or 5 and 64-bit Raspberry Pi OS on real hardware, X11 sessions, and anything using GPIO.
+
+**64-bit Raspberry Pi OS:** from the release after 0.6.1, each [release](https://github.com/scottpeterman/pybenchide/releases) has a `linux-aarch64` package for a Pi 3, 4 or 5, built and tested by CI on Debian 12 and started on clean Debian 12 and 13. Unpack it, install the system libraries it uses (most are already there on the desktop image), then run `bin/pybenchide`, or `./install.sh` for a menu entry. The 32-bit `linux-armv7l` package is built by hand on a Pi.
+
+```bash
+sudo apt install libproxy1v5 libgomp1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0 libsm6 libice6
+```
 
 To build on a Pi:
 
@@ -373,7 +379,7 @@ The plan, phase by phase with PyCharm's debugger as the reference, is in `ROADMA
 - **Run configurations:** no `~` expansion in arguments yet (Phase 7).
 - **Squiggles:** a problem tints its whole row; underlining the exact range needs an API in anyeditqt.
 - **More linting:** jedi reports syntax errors only. Undefined names and unused imports need a second server such as `ruff server`.
-- **Platforms:** CI builds, tests and packages Linux, macOS and Windows, and it has been run by hand on all three, on a Raspberry Pi 3 under 32-bit Raspberry Pi OS, and on Debian Bookworm arm64 in a container (see Raspberry Pi above). Windows sees the least daily use; path comparison between the editor and debugpy's frames (drive-letter case) is the likeliest thing to need work there.
+- **Platforms:** CI builds, tests and packages Linux (x86_64 and arm64), macOS and Windows, and it has been run by hand on all three, on a Raspberry Pi 3 under 32-bit Raspberry Pi OS, and on Debian Bookworm arm64 in a container (see Raspberry Pi above). Windows sees the least daily use; path comparison between the editor and debugpy's frames (drive-letter case) is the likeliest thing to need work there.
 
 ## License
 

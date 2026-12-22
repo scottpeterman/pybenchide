@@ -272,9 +272,12 @@ if readelf --dyn-syms -W "${BIN}" 2>/dev/null | grep -q ' pcre2_compile_8'; then
     die "the static PCRE2's symbols are exported; Qt would resolve its own
      pcre2 calls against our copy. --exclude-libs,ALL did not take effect"
 fi
+#
+# A distribution's Qt also links small libraries of its own that Qt's builds
+# have inside them, and a machine without that Qt need not have them.
 ldd "${BIN}" | awk '/=> \//{print $3}' | while read -r lib; do
     case "$(basename "${lib}")" in
-        libQt6*|libicu*) cp -Lu "${lib}" "${STAGE}/lib/" ;;
+        libQt6*|libicu*|libdouble-conversion*|libb2.so*|libmd4c.so*|libpcre2-16*) cp -Lu "${lib}" "${STAGE}/lib/" ;;
     esac
 done
 
@@ -359,7 +362,7 @@ for group in ${PLUGIN_GROUPS}; do
         [[ -f "${plugin}" ]] || continue
         ldd "${plugin}" 2>/dev/null | awk '/=> \//{print $3}' | while read -r lib; do
             case "$(basename "${lib}")" in
-                libQt6*|libicu*) ;;
+                libQt6*|libicu*|libdouble-conversion*|libb2.so*|libmd4c.so*|libpcre2-16*) ;;
                 *) continue ;;
             esac
             # Belt and braces: never copy something that is already in the stage.
@@ -368,6 +371,22 @@ for group in ${PLUGIN_GROUPS}; do
         done
     done
 done
+
+# The licences of the ones that come from the distribution, as it ships them.
+if command -v dpkg-query >/dev/null 2>&1; then
+    for lib in "${STAGE}"/lib/*; do
+        name="$(basename "${lib}")"
+        case "${name}" in
+            libdouble-conversion*|libb2.so*|libmd4c.so*|libpcre2-16*) ;;
+            *) continue ;;
+        esac
+        pkg="$(dpkg-query -S "*/${name}" 2>/dev/null | head -1 | cut -d: -f1 || true)"
+        [[ -n "${pkg}" && -f "/usr/share/doc/${pkg}/copyright" ]] \
+            || die "no licence text found for ${name}, which is in the package"
+        mkdir -p "${STAGE}/Resources/licenses/distribution"
+        cp -L "/usr/share/doc/${pkg}/copyright" "${STAGE}/Resources/licenses/distribution/${pkg}.txt"
+    done
+fi
 
 # --- desktop entry ---------------------------------------------------------
 #
