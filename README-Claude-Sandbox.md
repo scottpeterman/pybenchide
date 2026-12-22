@@ -70,6 +70,7 @@ These write `/tmp/shot.png` (paused inside `add()`, with variables and watches f
 ## 4. Traps
 
 - **New Project makes real venvs.** The `np_window_` cases run `python -m venv` with pip from the test interpreter, about three seconds each, offline: their requirements files hold only a comment. `MainWindow::setNewProjectDialogHandler()` answers the dialog. The finder cases build a made-up home folder of links to the test interpreter.
+- **A flaky test prints what it saw.** `dumpOnFail()` in `tests/testutil.h` prints a run's output (or the panes' state) when a check fails, so a CI log shows the traceback rather than only that there was one. `PYBENCHIDE_DIAG_TRAFFIC=1` also adds the DAP traffic log to the subprocess step test's dump. To chase a Windows-only flake, a branch can have the Windows job run one test in a loop (`for /L %%i in (1,1,20) do build\pybenchide_tests.exe <name>`) and be started with workflow_dispatch; two Stop races were found that way.
 - **Edit Breakpoint is modal.** Tests answer it through `MainWindow::setBreakpointDialogHandler()`, which gets the dialog with its fields filled in and returns true for OK.
 - **Never `pkill -f debugpy`.** Its pattern matches the shell command that is running it, and the sandbox shell gets killed. Kill leftover debuggees by PID.
 - **The tree's file tests use the real clipboard.** Under offscreen it is in-process, so nothing leaks to a desktop. `tests/test_fileops.cpp` answers conflicts through `ProjectTree::setConflictHandler()`, because a modal dialog would block a headless run.

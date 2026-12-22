@@ -306,7 +306,8 @@ TEST(stopping_a_terminal_run_labels_the_tab_stopped) {
     CHECK(waitFor([&] {
         return t && w->bottomPanel()->tabText(w->bottomPanel()->indexOf(t)).endsWith("(stopped)");
     }, 10000));
-    CHECK(!w->runConsole()->toPlainText().contains("Traceback"));
+    CHECK(!dumpOnFail(w->runConsole()->toPlainText().contains("Traceback"), "run console",
+                      w->runConsole()->toPlainText()));
     action(w, "runInTerminal")->setChecked(false);
     finish(w);
 }

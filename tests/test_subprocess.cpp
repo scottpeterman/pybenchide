@@ -193,7 +193,7 @@ TEST(subprocess_stop_while_a_worker_is_paused_ends_the_tree) {
             if (alive(p)) return false;
         return true;
     }, 5000));
-    CHECK(!rec.out.contains("Traceback"));
+    CHECK(!dumpOnFail(rec.out.contains("Traceback"), "session output", rec.out));
     CHECK(!rec.out.contains("NoMoreMessages"));
 }
 
@@ -339,6 +339,7 @@ TEST(subprocess_window_a_paused_worker_takes_the_panes_and_resumes_through_to_th
     EditorWidget *ed = w->openPath(win.pool);
     if (!ed) { CHECK(false); return; }
     ed->addLineMarker(7, LM::Breakpoint);  // line 8, in work()
+    if (qEnvironmentVariableIsSet("PYBENCHIDE_DIAG_TRAFFIC")) win.action("logTraffic")->setChecked(true);
     w->debugFile(win.pool);
     RunInstance *r = w->runFor("pool");
     CHECK(r != nullptr);
@@ -372,9 +373,35 @@ TEST(subprocess_window_a_paused_worker_takes_the_panes_and_resumes_through_to_th
     // Step Over stays with the worker: line 9, same process.
     DebugSession *worker = w->pausedSession();
     win.action("stepOver")->trigger();
-    CHECK(waitFor([&] {
+    const bool stepped = waitFor([&] {
         return w->pausedSession() == worker && win.arrowAt(8);
-    }, 15000));
+    }, 15000);
+    if (!stepped) {
+        QString state;
+        state += QStringLiteral("paused session is the worker: %1\n")
+                     .arg(w->pausedSession() == worker ? "yes" : "no");
+        state += QStringLiteral("arrow at row 8: %1, at row 7: %2\n")
+                     .arg(win.arrowAt(8) ? "yes" : "no", win.arrowAt(7) ? "yes" : "no");
+        state += QStringLiteral("process box: %1\n").arg(w->processBox()->currentText());
+        for (DebugSession *p : r->processes()) {
+            static const char *names[] = {"Idle", "Starting", "Running", "Stopped"};
+            state += QStringLiteral("  %1%2: %3%4, top frame %5\n")
+                         .arg(p == worker ? "[stepped] " : "", p->label(),
+                              names[static_cast<int>(p->state())],
+                              p->isStepping() ? " (stepping)" : "",
+                              p->lastFrames().isEmpty()
+                                  ? QStringLiteral("-")
+                                  : QStringLiteral("%1:%2").arg(p->lastFrames()[0].name)
+                                        .arg(p->lastFrames()[0].line));
+        }
+        if (qEnvironmentVariableIsSet("PYBENCHIDE_DIAG_TRAFFIC"))
+            state += QStringLiteral("---- traffic ----\n") + w->debugLogView()->toPlainText();
+        if (w->stackView()->count() > 0)
+            state += QStringLiteral("top frame: %1\n").arg(w->stackView()->item(0)->text());
+        state += win.out();
+        dumpOnFail(true, "after Step Over", state);
+    }
+    CHECK(stepped);
 
     // Resume every stop until the run ends on its own.
     int resumes = 0;
@@ -393,7 +420,7 @@ TEST(subprocess_window_a_paused_worker_takes_the_panes_and_resumes_through_to_th
     CHECK_EQ(int(out.count("worker 2")), 1);
     CHECK(out.contains("results [1, 4, 9]"));
     CHECK(out.contains("exited with code 0"));
-    CHECK(!out.contains("Traceback"));
+    CHECK(!dumpOnFail(out.contains("Traceback"), "run output", out));
     CHECK(!box->isVisibleTo(w));
     CHECK(ed->lineMarkerRows(LM::ExecutionPoint).empty());
 }

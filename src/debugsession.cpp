@@ -22,6 +22,9 @@ constexpr int kKillAfterMs = 3000;
 // How long Stop waits for answers to requests already in flight before it
 // sends the disconnect anyway.
 constexpr int kDrainMs = 500;
+// After the disconnect answer, how long the adapter gets to finish its own
+// handler and close its channel before stdin is closed (see sendDisconnect).
+constexpr int kDisconnectGraceMs = 500;
 
 // A child's transport: stdin/stdout here, TCP to the adapter's client
 // listener there (see the header). Run under the tools interpreter, which
@@ -615,7 +618,12 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
             if (state_ == State::Starting) setState(State::Running);
         });
     } else if (event == "stopped") {
-        stepping_ = false;
+        // stepping_ stays set until the stop is delivered, below. Between
+        // debugpy's event and the stackTrace answer the session is neither
+        // Stopped nor stepping, and another process's stop landing there
+        // took the panes from the one being stepped (seen on Windows CI with
+        // a multiprocessing pool: the second worker's stackTrace answer beat
+        // the stepped worker's).
         const int tid = body.value("threadId").toInt(thread_);
         const QString reason = body.value("reason").toString();
         QString desc = body.value("description").toString();
@@ -644,6 +652,7 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
             lastFrames_ = frames;
             lastReason_ = reason;
             lastDescription_ = desc;
+            stepping_ = false;
             setState(State::Stopped);
             Q_EMIT stopped(reason, desc, frames);
             });
@@ -859,9 +868,17 @@ void DebugSession::sendDisconnect(bool terminateDebuggee) {
         QJsonObject args;
         if (terminateDebuggee) args.insert("terminateDebuggee", true);
         // Only the answer closes stdin: closing it sooner ends the adapter
-        // before it has finished ending the script.
+        // before it has finished ending the script. And not at once: debugpy
+        // (1.8.23, adapter/clients.py disconnect_request) answers, THEN stops
+        // its servers, which sends one more debugpySockets event, then closes
+        // the channel itself. Closed in between, that event hit a closed
+        // stream and the adapter printed a NoMoreMessages traceback (Windows
+        // CI, about 1 Stop in 7). So stdin is closed only if the adapter is
+        // still there after kDisconnectGraceMs; usually it has gone by then.
         client_.request("disconnect", args, [this](const QJsonObject &) {
-            if (process_.state() != QProcess::NotRunning) process_.closeWriteChannel();
+            QTimer::singleShot(kDisconnectGraceMs, this, [this] {
+                if (process_.state() != QProcess::NotRunning) process_.closeWriteChannel();
+            });
         });
     }
     if (!killTimer_.isActive()) killTimer_.start();

@@ -167,7 +167,8 @@ public:
     QVector<StackFrame> lastFrames() const { return lastFrames_; }
     QString lastReason() const { return lastReason_; }
     // Running because of Step Over, Into or Out, not Continue: it will stop
-    // again in a moment, so the panes stay with it (see MainWindow).
+    // again in a moment, so the panes stay with it (see MainWindow). True
+    // until that stop is delivered with its frames, not merely announced.
     bool isStepping() const { return stepping_ && state_ == State::Running; }
     QString lastDescription() const { return lastDescription_; }
     QString toolsPython() const { return toolsPython_; }
