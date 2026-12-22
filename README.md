@@ -160,6 +160,10 @@ pybenchide is a candidate for a Pi: it is native Qt and Python, with no JVM and 
 
 **Tested on a Raspberry Pi 3 Model B (1 GB)**, under 32-bit Raspberry Pi OS (Debian 13 Trixie, an ARMv6 userland) with Qt 6.8.2 and GCC 14, on its Wayland desktop. Built from source in about 37 minutes, then New Project made a venv in the Setup tab, a breakpoint stopped, and Evaluate Expression answered.
 
+![pybenchide on a Raspberry Pi 3's 7-inch touchscreen at 800x480, paused in main.py with the Variables, Watch and Output panes open](screenshots/pybenchide-pi3.png)
+
+On the Pi's 7-inch touchscreen, at its native 800x480: paused in a small project, every pane still in reach.
+
 - **Memory:** with a script paused at a breakpoint and the language server running, pybenchide and its helpers used about 225 MB: the app 101 MB, jedi-language-server 71 MB, debugpy and the script 54 MB. About 470 MB of the 1 GB was still available with the desktop running. (On a Mac the same session measured about 480 MB; PyCharm's was 3.4 GB idle.)
 - **Earlier:** built and run in a `debian:bookworm` arm64 container (Raspberry Pi OS's base) on an Apple Silicon Mac, with Qt 6.4.2 and the test suite passing. `./scripts/test-bookworm-arm64.sh` repeats that with Docker.
 
