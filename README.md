@@ -171,7 +171,11 @@ On the Pi's 7-inch touchscreen, at its native 800x480: paused in a small project
 
 **Not yet tested:** a Pi 4 or 5 and 64-bit Raspberry Pi OS on real hardware, X11 sessions, and anything using GPIO.
 
-**64-bit Raspberry Pi OS:** from the release after 0.6.1, each [release](https://github.com/scottpeterman/pybenchide/releases) has a `linux-aarch64` package for a Pi 3, 4 or 5, built and tested by CI on Debian 12 and started on clean Debian 12 and 13. Under X11 it also needs `sudo apt install libxcb-cursor0`. Unpack it and run `bin/pybenchide`, or `./install.sh` for a menu entry. The 32-bit `linux-armv7l` package is built by hand on a Pi.
+**64-bit Raspberry Pi OS:** from the release after 0.6.1, each [release](https://github.com/scottpeterman/pybenchide/releases) has a `linux-aarch64` package for a Pi 3, 4 or 5, built and tested by CI on Debian 12 and started on clean Debian 12 and 13. Unpack it, install the system libraries it uses (most are already there on the desktop image), then run `bin/pybenchide`, or `./install.sh` for a menu entry. The 32-bit `linux-armv7l` package is built by hand on a Pi.
+
+```bash
+sudo apt install libproxy1v5 libgomp1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0 libsm6 libice6
+```
 
 To build on a Pi:
 
