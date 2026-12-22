@@ -45,6 +45,7 @@
 #include "project.h"
 #include "runinstance.h"
 #include "settingsdialog.h"
+#include "toolssetupdialog.h"
 #include "terminaltab.h"
 
 class QAction;
@@ -333,6 +334,10 @@ public:
     // Apply and OK go through applySettings().
     SettingsDialog *openSettingsDialog(int tab = 0);
     SettingsDialog *settingsDialog() const { return settingsDialog_; }
+    // Help > Set Up Python Tools, and the first run: makes the tools venv
+    // and sets tools.python to it. Opened, or brought forward.
+    ToolsSetupDialog *openToolsSetup();
+    ToolsSetupDialog *toolsSetupDialog() const { return toolsSetup_; }
     // Writes and applies what the dialog holds: settings.json (fonts, tools
     // interpreter, splash) through AppSettings::write(), the appearance, the
     // interpreter without a project, and the project's interpreter and
@@ -661,6 +666,8 @@ private:
     FindBar *findBar_ = nullptr;
     FindInFilesPanel *findFiles_ = nullptr;  // made on first use
     QPointer<SettingsDialog> settingsDialog_;
+    QPointer<ToolsSetupDialog> toolsSetup_;
+    bool useToolsPython(const QString &python, QString *error);
     QAction *findInFilesAct_ = nullptr;
     QAction *newTermAct_ = nullptr;
     QAction *runInTermAct_ = nullptr;

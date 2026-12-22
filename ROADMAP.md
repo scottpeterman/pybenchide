@@ -4,7 +4,7 @@ PyCharm's debugger is the reference for how pybenchide should feel. With anyterm
 
 Status as of 0.6.1 (0.4.0 was the last release as anydebugqt): Phases 1 (projects and recents), 2 (the bottom panel and terminals), the parts of 3 in use (Evaluate Expression, View Value, hover values), 4's first stages (the language server: definition, references, diagnostics, completion, hover) and 6a (Run and Debug, several at once) are done, as is 7's run as module, with most of 10 (the file watcher, the Edit menu, Find / Replace, Find in Files, the editor context menu), 12's Settings dialog, and 13's copy and paste in the tree, pulled forward. Run configurations carry environment variables and an env file. Phase 5's breakpoint properties, the Breakpoints window, Mute and the exception breakpoints are in, and Phase 11's New Project, interpreter picker and Create venv. A debugged script's child processes are debugged with it (0.5.9). Builds and packages for Linux, macOS and Windows come from CI. In daily use on the work Mac against live devices through netmiko, and tried on Linux and Windows.
 
-Next, in this order: Phase 11's first-run setup of the tools interpreter, Phase 10's Go to File and tab menu, Phase 13's check that keeps binary files out of the editor, and Phase 6's Run to Cursor; then Structure and the rest of Phase 7. The debugger works; these are what make it usable all day without another editor open beside it.
+Next, in this order: Phase 10's Go to File and tab menu, Phase 13's check that keeps binary files out of the editor, and Phase 6's Run to Cursor; then Structure and the rest of Phase 7. The debugger works; these are what make it usable all day without another editor open beside it.
 
 ## Phase 1: Projects and recents (done)
 
@@ -194,7 +194,7 @@ Most of this exists in anyeditqt's own app (`app/findbar.*`, its Edit menu and t
 | Tab menu | Close Others, Close All, Close to the Right, Reopen Closed Tab | Right-click on a tab, and Cmd+Shift+T for reopen. |
 | Structure | Structure tool window; Outline | `textDocument/documentSymbol` from jedi-language-server: classes, functions and methods of the current file in a dock or a popup, click to jump. |
 
-## Phase 11: New project and interpreters (mostly done; first-run setup to come)
+## Phase 11: New project and interpreters (mostly done)
 
 Takes over Phase 7's interpreter picker. debugpy and jedi-language-server stay in the tools interpreter; nothing here installs them into a project venv.
 
@@ -206,7 +206,9 @@ Takes over Phase 7's interpreter picker. debugpy and jedi-language-server stay i
 | Package output (done) | Shown in a run window | The steps run in a **Setup** tab in the bottom panel: `python -m venv` and `pip install`, or with uv on `PATH` and its box checked, `uv venv` and `uv pip install`. A small Python runner started with the base interpreter runs them in turn (each an argv, passed as JSON in the environment), prints each command, and stops at the first failure with its exit code; no shell quoting on any platform. The language server restarts on success. |
 | Packages view | Python Packages tool window | Later: `pip list --format json` for the project interpreter, with install / uninstall. |
 
-### First-run setup: the tools interpreter
+### First-run setup: the tools interpreter (done, apart from the uv download)
+
+Built: `src/toolssetup.*` and `src/toolssetupdialog.*`, wired in `src/mainwindow_toolssetup.cpp`. Shown when `settings.json` does not exist at launch, after the splash, and from Help → Set Up Python Tools. The venv is `~/.pybenchide/tools`, the folder the README already gave, not `~/.pybenchide/venv`. The output is in the dialog rather than a Setup tab, so a failure is read where it is answered. The last step imports both packages under the new venv; `tools.python` is written only after that. On a Mac without the command line tools, the finder skips `/usr/bin/python3`, a stub that opens Apple's install prompt. **Still to do:** path 2, the uv download, and the project-interpreter question at the end. The plan, as written before:
 
 A new user's first run has no `~/.pybenchide/`, so no tools interpreter: Debug then fails with a hint to `pip install debugpy`, which assumes the user knows what debugpy and jedi-language-server are and where they go. Settings covers it for someone who already knows Python. A first-run wizard should cover everyone else, shown when `~/.pybenchide/settings.json` does not exist (and again from Help or Settings).
 

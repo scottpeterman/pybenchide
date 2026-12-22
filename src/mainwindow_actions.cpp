@@ -288,6 +288,13 @@ void MainWindow::buildActions() {
     view->addSeparator();
 
     QMenu *help = menuBar()->addMenu(tr("&Help"));
+    QAction *toolsSetup =
+        help->addAction(tr("&Set Up Python Tools..."), this, [this] { openToolsSetup(); });
+    toolsSetup->setObjectName("setUpTools");
+    // "Set Up" reads as a settings item to macOS, which would move it to the
+    // application menu.
+    toolsSetup->setMenuRole(QAction::NoRole);
+    help->addSeparator();
     help->addAction(tr("&About pybenchide"), this, [this] {
         QMessageBox::about(
             this, tr("About pybenchide"),

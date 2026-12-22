@@ -13,6 +13,7 @@
 #include <QFileOpenEvent>
 #include <QLibraryInfo>
 #include <QScreen>
+#include <QTimer>
 #include <memory>
 #include <cstdio>
 
@@ -99,6 +100,9 @@ int main(int argc, char **argv) {
         return ok ? 0 : 1;
     }
 
+    // Before anything loads the settings, which writes the file.
+    const bool firstRun = !QFileInfo::exists(AppSettings().path());
+
     FileOpenFilter fileOpen;
     app.installEventFilter(&fileOpen);
 
@@ -149,8 +153,13 @@ int main(int argc, char **argv) {
             if (!w.appSettings()->setSplash(false, &err))
                 w.statusBar()->showMessage(err, 10000);
         });
+        if (firstRun)
+            QObject::connect(splash.get(), &QDialog::finished, &w, [&w] { w.openToolsSetup(); },
+                             Qt::QueuedConnection);
         // From here the window owns it, and it deletes itself on OK.
         splash.release()->attachTo(&w);
+    } else if (firstRun) {
+        QTimer::singleShot(0, &w, [&w] { w.openToolsSetup(); });
     }
     return app.exec();
 }

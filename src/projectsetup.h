@@ -59,6 +59,9 @@ QVector<QStringList> setupSteps(const Options &o, bool hasRequirements, bool has
 // before running it and "[pybenchide] setup done" at the end, or the failing
 // step's exit code, which is also its own.
 QString runnerScript();
+// Writes the runner to the temporary folder and returns its path; empty,
+// with *error set, if it cannot.
+QString writeRunner(QString *error);
 QString stepsJson(const QVector<QStringList> &steps);
 
 }  // namespace projectsetup

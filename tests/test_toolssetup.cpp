@@ -1,0 +1,242 @@
+// tests/test_toolssetup.cpp
+//
+// Set Up Python Tools: which Pythons it offers and prefers, the steps, and
+// the dialog and window end to end. The installs are real venvs and real
+// pip, offline: pip is pointed at a folder of two made-up wheels named
+// debugpy and jedi-language-server.
+#include <QAction>
+#include <QDir>
+#include <QFile>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QStandardPaths>
+#include <QTreeWidget>
+
+#include "interpreterpicker.h"
+#include "mainwindow.h"
+#include "projectsetup.h"
+#include "settingsdialog.h"
+#include "terminaltab.h"
+#include "testutil.h"
+#include "toolssetup.h"
+#include "toolssetupdialog.h"
+#include "venvutil.h"
+
+using namespace toolssetup;
+
+namespace {
+
+QString absolutePython() {
+    const QString p = testPython();
+    return QFileInfo(p).isAbsolute() ? p : QStandardPaths::findExecutable(p);
+}
+
+// Two minimal wheels, and pip told to look nowhere else.
+struct OfflineWheels {
+    QTemporaryDir dir;
+    bool ok = false;
+    explicit OfflineWheels(bool loadable = true) {
+        const QString script = QStringLiteral(
+            "import sys, zipfile\n"
+            "d, body = sys.argv[1], sys.argv[2]\n"
+            "def wheel(dist, files):\n"
+            "    i = dist + '-1.0.dist-info/'\n"
+            "    with zipfile.ZipFile(d + '/' + dist + '-1.0-py3-none-any.whl', 'w') as z:\n"
+            "        for n, t in files.items(): z.writestr(n, t)\n"
+            "        z.writestr(i + 'METADATA', 'Metadata-Version: 2.1\\nName: %s\\nVersion: 1.0\\n' % dist)\n"
+            "        z.writestr(i + 'WHEEL', 'Wheel-Version: 1.0\\nGenerator: t\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n')\n"
+            "        z.writestr(i + 'RECORD', ''.join(n + ',,\\n' for n in files))\n"
+            "wheel('debugpy', {'debugpy/__init__.py': body})\n"
+            "wheel('jedi_language_server', {'jedi_language_server/__init__.py': '',\n"
+            "                               'jedi_language_server/cli.py': ''})\n");
+        QProcess p;
+        p.start(absolutePython(),
+                {"-c", script, dir.path(), loadable ? "" : "raise ImportError('cannot load here')"});
+        ok = p.waitForFinished(30000) && p.exitCode() == 0;
+        qputenv("PIP_NO_INDEX", "1");
+        qputenv("PIP_FIND_LINKS", dir.path().toUtf8());
+    }
+    ~OfflineWheels() {
+        qunsetenv("PIP_NO_INDEX");
+        qunsetenv("PIP_FIND_LINKS");
+    }
+};
+
+// Nothing to find: the cases add the one Python they use.
+InterpreterFinder::Roots emptyRoots(const QTemporaryDir &d) {
+    InterpreterFinder::Roots r;
+    r.home = d.path();
+    return r;
+}
+
+bool pick(ToolsSetupDialog *d) {
+    if (!waitFor([&] { return !d->isScanning(); }, 60000)) return false;
+    d->addPython(absolutePython());
+    return waitFor([&] { return d->installButton()->isEnabled(); }, 30000);
+}
+
+}  // namespace
+
+TEST(tools_setup_sorts_pythons_into_tiers) {
+    CHECK(tierFor("3.9.6") == Tier::TooOld);
+    CHECK(tierFor("2.7.18") == Tier::TooOld);
+    CHECK(tierFor("3.10.1") == Tier::Untested);
+    CHECK(tierFor("3.11.0") == Tier::Tested);
+    CHECK(tierFor("3.13.9") == Tier::Tested);
+    CHECK(tierFor("3.14.0") == Tier::Untested);
+    CHECK(tierFor("") == Tier::Unknown);
+    CHECK(tierFor("...") == Tier::Unknown);
+    CHECK(tierNote(Tier::TooOld, "3.9.6").contains("3.10"));
+    CHECK(tierNote(Tier::Untested, "3.14.0").contains("newer"));
+    CHECK(tierNote(Tier::Untested, "3.10.1").contains("older"));
+    CHECK(tierNote(Tier::Tested, "3.12.0").isEmpty());
+}
+
+TEST(tools_setup_prefers_the_newest_tested_python) {
+    CHECK_EQ(preferred({"3.9.6", "3.14.0", "3.11.2", "3.13.1", "3.12.9"}), 3);
+    CHECK_EQ(preferred({"3.10.1", "3.14.0"}), 1);
+    CHECK_EQ(preferred({"3.12.3", "3.12.3"}), 0);
+    CHECK_EQ(preferred({"3.12.9", "3.12.10"}), 1);
+    CHECK_EQ(preferred({"3.9.6", ""}), -1);
+    CHECK_EQ(preferred({}), -1);
+}
+
+TEST(tools_setup_steps_clear_only_a_venv) {
+    QTemporaryDir tmp;
+    const QString dir = venvDir(tmp.filePath("settings.json"));
+    CHECK_EQ(dir.toStdString(), tmp.filePath("tools").toStdString());
+    const QString vpy = projectsetup::venvPython(tmp.path(), "tools");
+    auto s = steps("/usr/bin/python3.12", dir);
+    CHECK_EQ(s.size(), 3);
+    CHECK(s.value(0) == QStringList({"/usr/bin/python3.12", "-m", "venv", dir}));
+    CHECK(s.value(1) ==
+          QStringList({vpy, "-m", "pip", "install", "debugpy", "jedi-language-server"}));
+    CHECK(s.value(2).value(0) == vpy);
+    // Someone's own folder of that name: never emptied.
+    QDir().mkpath(dir);
+    CHECK(!steps("/usr/bin/python3.12", dir).value(0).contains("--clear"));
+    QFile f(dir + "/pyvenv.cfg");
+    CHECK(f.open(QIODevice::WriteOnly));
+    f.close();
+    CHECK(steps("/usr/bin/python3.12", dir).value(0).contains("--clear"));
+
+    CHECK_EQ(homeRelative(QDir::homePath() + "/.pybenchide/tools/bin/python").toStdString(),
+             std::string("~/.pybenchide/tools/bin/python"));
+    CHECK_EQ(homeRelative("/opt/x/python").toStdString(), std::string("/opt/x/python"));
+}
+
+TEST(tools_setup_window_installs_and_sets_the_tools_interpreter) {
+    SettingsFile sf;
+    OfflineWheels wheels;
+    CHECK(wheels.ok);
+    QTemporaryDir home;
+    InterpreterPicker::setRoots(emptyRoots(home));
+    auto *w = new MainWindow();
+    w->show();
+    QAction *a = w->findChild<QAction *>("setUpTools");
+    CHECK(a != nullptr);
+    if (a) a->trigger();
+    QPointer<ToolsSetupDialog> d = w->toolsSetupDialog();
+    CHECK(d != nullptr);
+    if (!d) { delete w; return; }
+    CHECK(w->openToolsSetup() == d);  // one at a time
+    CHECK(pick(d));
+    // An open Settings dialog must not write the old value back.
+    SettingsDialog *sd = w->openSettingsDialog();
+    bool finished = false, ok = false;
+    QObject::connect(d, &ToolsSetupDialog::installFinished, [&](bool r) { finished = true; ok = r; });
+    d->installButton()->click();
+    CHECK(d->isInstalling());
+    CHECK(waitFor([&] { return finished; }, 180000));
+    dumpOnFail(!ok, "setup output", d->output() ? d->output()->text() : QString());
+    CHECK(ok);
+    const QString want =
+        projectsetup::venvPython(QFileInfo(sf.path).absolutePath(), QStringLiteral("tools"));
+    CHECK(QFileInfo::exists(want));
+    CHECK_EQ(QDir::cleanPath(w->appSettings()->toolsPython()).toStdString(),
+             QDir::cleanPath(want).toStdString());
+    CHECK(sf.read().contains("tools"));
+    CHECK_EQ(sd->toolsField()->text().toStdString(),
+             w->appSettings()->toolsPythonAsWritten().toStdString());
+    // The button is Done now, and closes it.
+    d->installButton()->click();
+    CHECK(waitFor([&] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        return d.isNull();
+    }, 5000));
+    delete w;
+    InterpreterPicker::setRoots({});
+}
+
+TEST(tools_setup_a_package_that_cannot_load_is_a_failure) {
+    OfflineWheels wheels(false);
+    CHECK(wheels.ok);
+    QTemporaryDir tmp;
+    ToolsSetupDialog d(tmp.filePath("tools"), emptyRoots(tmp));
+    bool used = false, told = false, finished = false, ok = true;
+    d.setInstalled([&](const QString &, QString *) { return used = true; });
+    d.setNotInstalled([&] { told = true; });
+    QObject::connect(&d, &ToolsSetupDialog::installFinished, [&](bool r) { finished = true; ok = r; });
+    d.show();
+    CHECK(pick(&d));
+    d.install();
+    CHECK(waitFor([&] { return finished; }, 180000));
+    CHECK(!ok);
+    CHECK(!used);
+    CHECK(told);
+    CHECK(d.isVisible());
+    CHECK(d.statusLabel()->text().contains("failed"));
+    CHECK(d.output() && waitFor([&] { return d.output()->text().contains("cannot load here"); }, 5000));
+    CHECK(d.installButton()->isEnabled());
+    d.reject();  // Back to the list, then away
+    CHECK(d.isVisible());
+    CHECK(!d.selectedPython().isEmpty());
+    d.reject();
+    CHECK(!d.isVisible());
+}
+
+TEST(tools_setup_cancel_stops_it_and_a_refusal_starts_nothing) {
+    QTemporaryDir tmp;
+    ToolsSetupDialog d(tmp.filePath("tools"), emptyRoots(tmp));
+    d.show();
+    CHECK(waitFor([&] { return !d.isScanning(); }, 60000));
+    bool used = false, refuse = true;
+    d.setInstalled([&](const QString &, QString *) { return used = true; });
+    d.setBeforeInstall([&](QString *e) { *e = "busy"; return !refuse; });
+    CHECK(pick(&d));
+    d.install();
+    CHECK(!d.isInstalling());
+    CHECK(d.output() == nullptr);
+    CHECK_EQ(d.statusLabel()->text().toStdString(), std::string("busy"));
+    refuse = false;
+    d.install();
+    CHECK(d.isInstalling());
+    d.reject();
+    CHECK(!d.isInstalling());
+    CHECK(d.isVisible());
+    CHECK(d.output() && !d.output()->running());
+    pump(300);
+    CHECK(!used);
+}
+
+// The dialog, for looking at: PYBENCHIDE_SHOT=/tmp/shot.
+TEST(tools_setup_screenshot) {
+    const QString shot = qEnvironmentVariable("PYBENCHIDE_SHOT");
+    if (shot.isEmpty()) return;
+    SettingsFile sf;
+    auto *w = new MainWindow();
+    w->resize(1100, 700);
+    w->show();
+    ToolsSetupDialog *d = w->openToolsSetup();
+    waitFor([&] { return !d->isScanning(); }, 60000);
+    pump(300);
+    d->grab().save(shot + "-tools-list.png");
+    bool finished = false;
+    QObject::connect(d, &ToolsSetupDialog::installFinished, [&] { finished = true; });
+    d->install();
+    waitFor([&] { return finished; }, 180000);
+    pump(300);
+    d->grab().save(shot + "-tools-done.png");
+    delete w;
+}
