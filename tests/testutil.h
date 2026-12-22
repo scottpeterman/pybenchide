@@ -1,6 +1,8 @@
 // tests/testutil.h
 #pragma once
 
+#include <cstdio>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -37,4 +39,14 @@ inline QString fixture(const char *name) {
 inline QString testPython() {
     const QString p = qEnvironmentVariable("PYBENCHIDE_PYTHON");
     return p.isEmpty() ? QStringLiteral("python3") : p;
+}
+
+// When `bad` holds, prints `text` to stderr between markers, so a CI log
+// shows what a check saw (a traceback, the panes' state) rather than only
+// that it failed. Returns `bad`, to use inside CHECK(!...).
+inline bool dumpOnFail(bool bad, const char *what, const QString &text) {
+    if (bad)
+        std::fprintf(stderr, "  ---- %s ----\n%s\n  ---- end %s ----\n", what,
+                     text.toUtf8().constData(), what);
+    return bad;
 }
