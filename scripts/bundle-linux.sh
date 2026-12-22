@@ -326,10 +326,32 @@ if [[ -n "${QTPREFIX}" && "${QT_PLUGIN_SRC}" != "$(cd "${QTPREFIX}" && pwd)"/* ]
      and try again."
 fi
 
+# QT'S OWN, NOT THE DESKTOP'S. A distribution Qt's plugin directory is shared:
+# KDE puts its platform theme, image formats and icon engine in it. Its theme
+# replaces Qt's file dialog with KDE's, which loads kf6/kio/ from the same
+# directory -- not in the tree, so every Browse button showed an empty list
+# and "Unable to create KIO worker. Unknown protocol 'file'". Without the
+# theme Qt has a KDE one of its own, for the colours and fonts, and its own
+# file dialog.
+qt_plugins() {  # the plugins of one group that ship
+    local f
+    for f in "${QT_PLUGIN_SRC}/$1"/*.so; do
+        [[ -f "${f}" ]] || continue
+        case "$1/$(basename "${f}")" in
+            platformthemes/libqgtk3.so|platformthemes/libqxdgdesktopportal.so) ;;
+            imageformats/libq*|iconengines/libq*) ;;
+            platformthemes/*|imageformats/*|iconengines/*) continue ;;
+        esac
+        echo "${f}"
+    done
+}
+
 for group in ${PLUGIN_GROUPS}; do
     [[ -d "${QT_PLUGIN_SRC}/${group}" ]] || continue
     mkdir -p "${STAGE}/plugins/${group}"
-    cp -Lu "${QT_PLUGIN_SRC}/${group}"/*.so "${STAGE}/plugins/${group}/" 2>/dev/null || true
+    qt_plugins "${group}" | while read -r plugin; do
+        cp -Lu "${plugin}" "${STAGE}/plugins/${group}/"
+    done
 done
 [[ -d "${STAGE}/plugins/wayland-shell-integration" ]] \
     || say "WARNING: no wayland-shell-integration plugins (install qt6-wayland and rebuild);
@@ -358,8 +380,7 @@ done
 # an installer one.
 for group in ${PLUGIN_GROUPS}; do
     [[ -d "${QT_PLUGIN_SRC}/${group}" ]] || continue
-    for plugin in "${QT_PLUGIN_SRC}/${group}"/*.so; do
-        [[ -f "${plugin}" ]] || continue
+    qt_plugins "${group}" | while read -r plugin; do
         ldd "${plugin}" 2>/dev/null | awk '/=> \//{print $3}' | while read -r lib; do
             case "$(basename "${lib}")" in
                 libQt6*|libicu*|libdouble-conversion*|libb2.so*|libmd4c.so*|libpcre2-16*) ;;
