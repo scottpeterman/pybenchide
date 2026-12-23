@@ -4,8 +4,7 @@
 // Content-Length framing DAP and LSP share (DapClient::takeMessage and frame).
 // The process, the initialize handshake, the id -> callback map, cancelling
 // and shutting down are here. What the messages mean is the subclass's:
-// LspClient's for a language server, and a plugin's client next
-// (docs/PLUGINS.md).
+// LspClient's for a language server, PluginClient's for a plugin.
 //
 // A subclass calls launch() to start, and is told through the virtuals below.
 // None of them is called from this class's constructor or destructor.
@@ -17,6 +16,7 @@
 #include <QJsonValue>
 #include <QObject>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -68,7 +68,10 @@ protected:
     // Ready (or Failed) is announced through stateChanged.
     void launch(const QString &program, const QStringList &args, const QString &workingDir,
                 const QJsonObject &initParams);
-    // Failed, for a reason found before launch().
+    // For the launches after it. Never called: the app's own environment.
+    void setEnvironment(const QProcessEnvironment &env) { process_.setProcessEnvironment(env); }
+    // Failed, for `why`. A process that is running is killed, and Failed is
+    // announced when it has gone.
     void fail(const QString &why);
 
     // The peer's answer to initialize. Called before Ready is announced;
@@ -83,6 +86,13 @@ protected:
     // itself, from the last 4000 bytes of its stderr: a missing package, say.
     // Empty when there is none.
     virtual QString exitHint(const QString &stderrTail) const;
+    // The framing is lost: what came was not a message. The default logs it and
+    // reads on from what comes next.
+    virtual void onBadFrame(const QString &error);
+    // `message` as the traffic log may show it. `raw` is the same as text.
+    // Only called while something listens to traffic().
+    virtual QByteArray trafficText(bool outgoing, const QJsonObject &message,
+                                   const QByteArray &raw) const;
     // What this is, in messages: "the language server".
     virtual QString peerName() const = 0;
 
@@ -93,6 +103,7 @@ protected:
 
 private:
     void setState(State s);
+    void logTraffic(bool outgoing, const QJsonObject &message, const QByteArray &raw);
     void send(const QJsonObject &message);
     void onReadyRead();
     void handleMessage(const QJsonObject &msg);
@@ -108,5 +119,6 @@ private:
     int nextId_ = 1;
     int run_ = 0;  // which launch this is, so an old stop()'s kill misses a new process
     bool stopping_ = false;
+    bool failing_ = false;  // killed by fail(): lastError_ is the reason
     QHash<int, Callback> pending_;
 };

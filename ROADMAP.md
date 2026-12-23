@@ -258,7 +258,7 @@ Things that are useful beside a Python IDE but not part of one, starting with a 
 
 | Step | Status |
 |---|---|
-| 1. Prove it: SQL Bench with SQLite, from a linked folder | In progress. `JsonRpcProcess` is split out of `LspClient`. |
+| 1. Prove it: SQL Bench with SQLite, from a linked folder | In progress. Done: `JsonRpcProcess`, the manifest, the client, `pybenchide_plugin` and its test harness. Next: the tab, then SQL Bench. |
 | 2. Manage it: the Plugins page, venvs, zips | |
 | 3. SSH: the `terminal` part and the SSH plugin | |
 | 4. Freeze protocol 1 | Ends the roadmap freeze. |

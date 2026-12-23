@@ -2,6 +2,7 @@
 #include "jsonrpcprocess.h"
 
 #include <QJsonDocument>
+#include <QMetaMethod>
 #include <QTimer>
 
 #include "dapclient.h"
@@ -60,11 +61,21 @@ void JsonRpcProcess::reset() {
     stderrTail_.clear();
     lastError_.clear();
     stopping_ = false;
+    failing_ = false;
 }
 
 void JsonRpcProcess::fail(const QString &why) {
+    if (stopping_) {  // on its way out already, and that is not a failure
+        process_.kill();
+        return;
+    }
     lastError_ = why;
-    setState(State::Failed);
+    if (process_.state() == QProcess::NotRunning) {
+        setState(State::Failed);
+        return;
+    }
+    failing_ = true;
+    process_.kill();
 }
 
 void JsonRpcProcess::launch(const QString &program, const QStringList &args,
@@ -147,27 +158,54 @@ void JsonRpcProcess::replyError(const QJsonValue &id, int code, const QString &m
 void JsonRpcProcess::send(const QJsonObject &message) {
     // A reply can come late, from a dialog that outlived the process.
     if (process_.state() != QProcess::Running) return;
-    Q_EMIT traffic(true, QJsonDocument(message).toJson(QJsonDocument::Compact));
+    logTraffic(true, message, QByteArray());
     process_.write(DapClient::frame(message));
+}
+
+void JsonRpcProcess::logTraffic(bool outgoing, const QJsonObject &message,
+                                const QByteArray &raw) {
+    static const QMetaMethod signal = QMetaMethod::fromSignal(&JsonRpcProcess::traffic);
+    if (!isSignalConnected(signal)) return;
+    Q_EMIT traffic(outgoing, trafficText(outgoing, message,
+                                         raw.isEmpty() ? QJsonDocument(message).toJson(
+                                                             QJsonDocument::Compact)
+                                                       : raw));
+}
+
+QByteArray JsonRpcProcess::trafficText(bool, const QJsonObject &, const QByteArray &raw) const {
+    return raw;
 }
 
 void JsonRpcProcess::onReadyRead() {
     buffer_.append(process_.readAllStandardOutput());
     for (;;) {
+        if (failing_) {  // given up on; what still comes before it dies is not heard
+            buffer_.clear();
+            return;
+        }
         QByteArray body;
         QString err;
         if (!DapClient::takeMessage(buffer_, &body, &err)) {
             if (!err.isEmpty()) {
-                Q_EMIT logMessage(
-                    tr("[pybenchide] bad message from %1: %2\n").arg(peerName(), err));
                 buffer_.clear();
+                onBadFrame(err);
             }
             return;
         }
-        Q_EMIT traffic(false, body);
-        const QJsonDocument doc = QJsonDocument::fromJson(body);
-        if (doc.isObject()) handleMessage(doc.object());
+        QJsonParseError parse;
+        const QJsonDocument doc = QJsonDocument::fromJson(body, &parse);
+        if (!doc.isObject()) {
+            Q_EMIT logMessage(tr("[pybenchide] a message from %1 was not a JSON object: %2\n")
+                                  .arg(peerName(), parse.errorString()));
+            continue;
+        }
+        logTraffic(false, doc.object(), body);
+        handleMessage(doc.object());
     }
+}
+
+void JsonRpcProcess::onBadFrame(const QString &error) {
+    Q_EMIT logMessage(tr("[pybenchide] bad message from %1: %2\n").arg(peerName(), error));
 }
 
 void JsonRpcProcess::handleMessage(const QJsonObject &msg) {
@@ -204,8 +242,10 @@ void JsonRpcProcess::failAll(const QString &why) {
 
 void JsonRpcProcess::onFinished(int exitCode, QProcess::ExitStatus status) {
     const bool expected = stopping_;
+    const bool failed = failing_;
     stopping_ = false;
-    if (!expected) {
+    failing_ = false;
+    if (!expected && !failed) {
         const QString hint = exitHint(QString::fromUtf8(stderrTail_));
         if (!hint.isEmpty())
             lastError_ = hint;
@@ -215,5 +255,5 @@ void JsonRpcProcess::onFinished(int exitCode, QProcess::ExitStatus status) {
                              : tr("%1 exited (code %2)").arg(peerName(), QString::number(exitCode));
     }
     failAll(lastError_.isEmpty() ? tr("%1 stopped").arg(peerName()) : lastError_);
-    setState(expected ? State::Stopped : State::Failed);
+    setState(expected && !failed ? State::Stopped : State::Failed);
 }

@@ -208,6 +208,10 @@ add_library(pybenchide_lib STATIC
     src/valueviewer.cpp
     src/jsonrpcprocess.cpp
     src/jsonrpcprocess.h
+    src/pluginclient.cpp
+    src/pluginclient.h
+    src/pluginmanifest.cpp
+    src/pluginmanifest.h
     src/lspclient.cpp
     src/lspclient.h
     src/languageservice.cpp
@@ -329,10 +333,12 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_structure.cpp
         tests/test_lint.cpp
         tests/test_jsonrpc.cpp
+        tests/test_pluginclient.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE
         PYBENCHIDE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+        PYBENCHIDE_PYTHON_TESTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/python"
         PYBENCHIDE_SOURCE_GRAMMARS="${PYBENCHIDE_GRAMMARS}")
     # tests/crashtrace.h prints a stack when the tests crash. MSVC's Release has
     # no symbols, so the app's code and the tests get them here; optimisation

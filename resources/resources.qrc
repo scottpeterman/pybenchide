@@ -9,5 +9,10 @@
     <file>icon/pybenchide-64.png</file>
     <file>icon/pybenchide-128.png</file>
     <file>icon/pybenchide-256.png</file>
+    <file>python/pybenchide_plugin/__init__.py</file>
+    <file>python/pybenchide_plugin/__main__.py</file>
+    <file>python/pybenchide_plugin/_parts.py</file>
+    <file>python/pybenchide_plugin/_table.py</file>
+    <file>python/pybenchide_plugin/_wire.py</file>
   </qresource>
 </RCC>

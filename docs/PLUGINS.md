@@ -49,7 +49,7 @@ flowchart LR
 - **Plugin manager:** knows what is installed, makes the venvs, adds and removes.
 - **Plugin tab:** a tab in the main area, beside the files. It turns the description into Qt widgets and sends back what the user does.
 - **Plugin client:** the process and the wire.
-- **`pybenchide_plugin`:** a small Python module that hides the protocol. It ships inside pybenchide and is put on the plugin's `PYTHONPATH`, so it always matches the app. It uses only the standard library.
+- **`pybenchide_plugin`:** a small Python module that hides the protocol. It is compiled into pybenchide, written to a temporary folder when the first plugin starts, and put on the plugin's `PYTHONPATH`, so it always matches the app. It uses only the standard library.
 
 ## On disk
 
@@ -86,7 +86,7 @@ flowchart LR
 
 ## Life of a tab
 
-1. **Open.** The tab appears at once, saying "Starting". The process is `venv/bin/python -m pybenchide_plugin app/main.py`, with `data/` as its working directory.
+1. **Open.** The tab appears at once, saying "Starting". The process is `venv/bin/python -m pybenchide_plugin` with the full path of `app/main.py`, and with `data/` as its working directory.
 2. **`initialize`.** pybenchide sends the protocol version, its own version, the data folder, the project folder if one is open, and light or dark. The plugin has 15 seconds to answer.
 3. **`ui/set`.** The plugin sends its first screen.
 4. **Events and updates** go both ways until the tab closes.
@@ -102,21 +102,24 @@ Requests expect an answer; notifications don't. Either side can send `$/cancelRe
 
 | Method | Sent by | Kind | What it does |
 |---|---|---|---|
-| `initialize` | app | request | See above. The plugin answers with its name and version. |
+| `initialize` | app | request | See above. The plugin answers with the protocol it speaks and its Python's version. |
 | `shutdown`, `exit` | app | request, notification | Close down. |
 | `appearance` | app | notification | Light or dark changed. Only of interest to a plugin that picks its own colours. |
-| `ui/set` | plugin | notification | Replaces the whole screen. |
+| `ui/set` | plugin | notification | Replaces the whole screen: `{"root": part}`. |
 | `ui/update` | plugin | notification | Changes properties of parts, by id. |
-| `ui/event` | app | notification | The user did something: `{"id": "run", "event": "click"}`. |
+| `ui/event` | app | request | The user did something: `{"id": "query", "event": "run", "data": {"text": "..."}}`. Answered when the plugin's handler has finished, with its error if it had one. |
 | `table/rows` | app | request | A page of a table. |
+| `table/cell` | app | request | The whole of one value, when its cell is opened. |
 | `tree/children` | app | request | What is under a tree node, asked when it is first opened. |
 | `terminal/output` | plugin | notification | Bytes to show, in base64. |
 | `terminal/input`, `terminal/resize` | app | notification | Keys typed, and the new size. |
 | `terminal/ack` | app | notification | How many bytes have been shown. See [Terminals](#terminals). |
-| `tab/update` | plugin | notification | The tab's title, a status line, and `busy`. Closing a busy tab asks first. |
+| `tab/update` | plugin | notification | The tab's title, a status line, and `busy`, for work that outlives a handler, such as an open connection. Closing a busy tab asks first. |
 | `host/message`, `host/confirm` | plugin | request | A message box, or a yes/no question. |
 | `host/pickFile` | plugin | request | A file dialog. |
 | `host/openFile` | plugin | request | Opens a file in an editor tab, at a line. |
+
+**Why `ui/event` is a request.** A request has an id, so `$/cancelRequest` can stop the query a click started. The tab also knows when the plugin is working without being told, and a handler's error comes back as the answer.
 
 An unknown method gets the standard JSON-RPC error. An unknown property on a part is ignored and logged, so a newer plugin still works in an older pybenchide, with less.
 
@@ -162,7 +165,7 @@ app    -> table/rows   {"id": "result", "version": 7, "offset": 0, "limit": 200}
 plugin -> (answer)     {"rows": [["edge1", 9192], ["edge2", 1500]], "more": false}
 ```
 
-- `version` goes up with each result. An answer for an older one is dropped, so a slow page can't land in the next query's table.
+- `version` goes up with each result. A request for an older one is answered `{"stale": true}`, and an answer that crossed with a new result is dropped, so a slow page can't land in the next query's table.
 - `total` can be null: counting is often as expensive as the query.
 - `null` is drawn differently from an empty string.
 - JSON can't hold everything a database can. `pybenchide_plugin` sends decimals, dates and integers over 2^53 as text, so no digits are lost, and bytes as their length. `kind` still says to align a number to the right.
@@ -182,7 +185,7 @@ A trial of this framing, one Python process talking to another on a cloud Linux 
 
 ## What a plugin looks like
 
-The whole of a tiny one, in the proposed API:
+The whole of a tiny one. It is `tests/fixtures/plugins/scratchdb`, so the tests run it:
 
 ```python
 import sqlite3
@@ -199,13 +202,9 @@ def start(ctx):
 
 @plugin.on("query", "run")
 def run(ctx, event):
-    try:
-        cursor = ctx.db.execute(event.text)
-    except sqlite3.Error as e:
-        ctx.status(str(e), error=True)
-        return
+    ctx.on_cancel(ctx.db.interrupt)
     # The module fetches from the cursor as pages are asked for.
-    ctx.table("result").show_cursor(cursor)
+    ctx.table("result").show_cursor(ctx.db.execute(event.text))
 
 
 plugin.run()
@@ -213,8 +212,8 @@ plugin.run()
 
 What the module takes care of:
 
-- **`print()` doesn't break anything.** stdout is the protocol, so the module keeps the real one for itself and points `sys.stdout` at stderr. A stray print from any library ends up in the log.
-- **Slow work doesn't block the tab.** Handlers run on worker threads, one at a time for each part. A handler can check `ctx.cancelled`, or give `ctx.on_cancel` something to call, such as `connection.interrupt`.
+- **`print()` doesn't break anything.** stdout is the protocol, so the module keeps the real one for itself and points descriptor 1 at stderr. A stray print ends up in the log, from a C library or a child process too.
+- **Slow work doesn't block the tab.** Handlers run on worker threads, one at a time for each part. A handler can check `ctx.cancelled`, or give `ctx.on_cancel` something to call, such as `connection.interrupt`. A result shown by the handler keeps that, so reading a later page can be stopped too.
 - **An exception in a handler** is a message in the tab and a traceback in the log, not the end of the process.
 
 ## Adding and removing
@@ -297,7 +296,18 @@ Each step is a pull request or two, and leaves something that works.
 
 If step 1 feels wrong, stopping there costs one plugin and one refactor that was worth having anyway.
 
-**Testing.** The C++ side gets a scripted plugin that misbehaves on request: it hangs at start, dies in the middle of a message, sends nonsense, or floods the terminal. The Python side gets a fake app that needs no Qt, so a plugin can be tested by itself with pytest.
+**Testing.** The C++ side runs plugins that hang at start, die in the middle of a message or send nonsense (`tests/test_pluginclient.cpp`, `tests/test_jsonrpc.cpp`). The Python side has `pybenchide_plugin.testing.FakeApp`, a pretend pybenchide that needs no Qt, so a plugin can be tested by itself with pytest or unittest:
+
+```python
+from pybenchide_plugin.testing import FakeApp
+
+def test_a_query(tmp_path):
+    with FakeApp("path/to/main.py", tmp_path) as app:
+        app.event("query", "run", text="select 1 as n")
+        assert app.rows("result") == [[1]]
+```
+
+`FakeApp` is not part of the packages; for now, use it from a checkout, with `resources/python` on `PYTHONPATH`.
 
 ## Settled questions
 

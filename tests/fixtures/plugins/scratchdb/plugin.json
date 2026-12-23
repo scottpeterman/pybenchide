@@ -1,0 +1,9 @@
+{
+  "id": "scratchdb",
+  "name": "Scratch DB",
+  "version": "0.1.0",
+  "description": "The example in docs/PLUGINS.md, for the tests",
+  "protocol": 1,
+  "main": "main.py",
+  "python": ">=3.10"
+}
