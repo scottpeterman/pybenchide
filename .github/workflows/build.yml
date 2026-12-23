@@ -1,17 +1,20 @@
 # pybenchide/.github/workflows/build.yml
 #
-# Build, test and package on Linux, macOS and Windows on every push to main and
-# every pull request; publish a GitHub release when a v* tag is pushed. Same
+# Build, test and package on Linux and Windows on every push to main and every
+# pull request; publish a GitHub release when a v* tag is pushed. Same
 # shape as anyeditqt's and anyfileqt's workflows, with the Windows packaging
 # from the omegasshqt/anyeditqt lineage. Each platform packages with the
 # project's own bundle script, so CI exercises exactly what a person runs by
 # hand:
 #
 #   Linux    cmake + ctest, then scripts/bundle-linux.sh           -> tar.gz
-#   macOS    cmake + ctest, then scripts/bundle-mac.sh --zip       -> zip
 #   Windows  Ninja + ctest, then scripts\bundle-windows.bat --zip  -> zip
 #   Pi       scripts/test-bookworm-arm64.sh --package, then
 #            scripts/check-linux-arm64.sh                          -> tar.gz
+#
+# macOS is built, tested and packaged by hand and added to the release (see
+# docs/BUILDING.md): GitHub often had no arm64 Mac free within the 15 minutes
+# it tries for, and a job that never started held up every release.
 #
 # Every bundle script smoke-tests its own package with `pybenchide --check`
 # and refuses to package without LICENSE, THIRD_PARTY_NOTICES.md and licenses/.
@@ -92,9 +95,6 @@ jobs:
           - name: Windows x64
             os: windows-2022
             qt_arch: win64_msvc2022_64
-          - name: macOS arm64
-            os: macos-15
-            qt_arch: clang_64
 
     steps:
       - uses: actions/checkout@v5
@@ -130,13 +130,13 @@ jobs:
           "$PY" -c "import debugpy, jedi_language_server, sys; print(sys.executable, 'debugpy', debugpy.__version__)"
           echo "PYBENCHIDE_PYTHON=$PY" >> "$GITHUB_ENV"
 
-      # --- Linux and macOS --------------------------------------------------
+      # --- Linux ------------------------------------------------------------
       # Tests in their own build directory: the bundle scripts build Release
-      # with tests off into build-linux / build-mac / build-win. ctest sets
+      # with tests off into build-linux / build-win. ctest sets
       # QT_QPA_PLATFORM=offscreen, so no Xvfb. --verbose so the log shows the
       # "N cases, 0 failures" line that ctest hides on success.
-      - name: Build and test (Linux, macOS)
-        if: runner.os != 'Windows'
+      - name: Build and test (Linux)
+        if: runner.os == 'Linux'
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPYBENCHIDE_BUILD_TESTS=ON "-DCMAKE_PREFIX_PATH=$QT_ROOT_DIR"
           cmake --build build --parallel
@@ -177,10 +177,6 @@ jobs:
       - name: Package (Linux)
         if: runner.os == 'Linux' && !cancelled()
         run: bash scripts/bundle-linux.sh --qt "$QT_ROOT_DIR"
-
-      - name: Package (macOS)
-        if: runner.os == 'macOS' && !cancelled()
-        run: bash scripts/bundle-mac.sh --qt "$QT_ROOT_DIR" --zip
 
       - name: Package (Windows)
         if: runner.os == 'Windows' && !cancelled()

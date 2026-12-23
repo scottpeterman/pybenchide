@@ -52,7 +52,7 @@ Or [build it from source](docs/BUILDING.md).
 
 ## Status
 
-Early, and in daily use on real network automation scripts. CI builds, tests and packages every release on Linux (x86_64 and 64-bit Raspberry Pi), macOS and Windows; Windows sees the least daily use. [Known gaps](docs/GUIDE.md#known-gaps) and the [roadmap](ROADMAP.md) say what is missing and what comes next.
+Early, and in daily use on real network automation scripts. CI builds, tests and packages every release on Linux (x86_64 and 64-bit Raspberry Pi) and Windows, and the macOS package is built by hand; Windows sees the least daily use. [Known gaps](docs/GUIDE.md#known-gaps) and the [roadmap](ROADMAP.md) say what is missing and what comes next.
 
 ## Documentation
 
