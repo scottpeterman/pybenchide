@@ -6,6 +6,8 @@
 #include <QJsonArray>
 #include <QTextStream>
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 
 #include "aced/document.h"
@@ -507,9 +509,23 @@ aced::Range LanguageService::problemRange(aced::Range r, const QString &message,
         message.startsWith(QLatin1String("TabError")))
         return textStart < textEnd ? between(textStart, textEnd) : r;
 
-    // Python's tokenizer reports one place, and jedi gives the start of the
-    // line up to it.
+    // Python reports some errors as one place, and jedi gives the start of the
+    // line up to it: the tokenizer's always, and before 3.12 anything found
+    // at the end of a line.
     const int at = r.end.column;
+    if (r.start.column == 0 && r.end.row == r.start.row && at > 0 && at <= size &&
+        (message.startsWith(QLatin1String("SyntaxError: expected ")) ||
+         message == QLatin1String("SyntaxError: invalid syntax") ||
+         message.startsWith(QLatin1String("SyntaxError: invalid syntax (")))) {
+        // These are about one token, so more than a word is not a real range.
+        const auto inWord = [](char c) {
+            return c == '_' || static_cast<unsigned char>(c) >= 0x80 ||
+                   std::isalnum(static_cast<unsigned char>(c));
+        };
+        if (line[0] != '"' && line[0] != '\'' &&
+            !std::all_of(line.begin(), line.begin() + at, inWord))
+            return between(at, at);
+    }
     if (r.start.column == 0 && r.end.row == r.start.row && at > 0 && at < size) {
         const auto says = [&](const char *t) { return message.contains(QLatin1String(t)); };
         const char c = line[at];

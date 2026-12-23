@@ -277,6 +277,14 @@ TEST(problem_ranges_are_narrowed_to_what_is_wrong) {
                         "SyntaxError: invalid character '\xe2\x80\x9c' (U+201C)"), std::string("\xe2\x80\x9c"));
     CHECK_EQ(underlined("  b = 2", {{0, 0}, {0, 1}}, "IndentationError: unexpected indent"),
              std::string("b = 2"));
+    // Python 3.10 and 3.11, which give these no width.
+    CHECK_EQ(underlined("def f()", {{0, 0}, {0, 7}}, "SyntaxError: expected ':' (a.py, line 1)"),
+             std::string());
+    CHECK_EQ(LanguageService::problemRange({{0, 0}, {0, 7}},
+                                           "SyntaxError: invalid syntax (a.py, line 1)", "x = 5 +")
+                 .start.column, 7);
+    CHECK_EQ(underlined("else", {{0, 0}, {0, 4}}, "SyntaxError: invalid syntax (a.py, line 1)"),
+             std::string("else"));
     // Already right, or not where the message says: left as they are.
     CHECK_EQ(underlined("foo bar", {{0, 4}, {0, 7}}, "SyntaxError: invalid syntax"),
              std::string("bar"));
