@@ -197,7 +197,8 @@ TEST(tree_duplicate_makes_a_copy_beside_the_original) {
     CHECK(d->findChild<QAction *>("treeOpenSystem") == nullptr);
     d->findChild<QAction *>("treeDuplicate")->trigger();
     CHECK(waitFor([&] { return !tree->isTransferring(); }));
-    CHECK_EQ(QDir(r).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 2);
+    // By name: .pybenchide is there too, and Windows does not call it hidden.
+    CHECK_EQ(QDir(r).entryList({"pkg*"}, QDir::Dirs).size(), 2);
     CHECK(tree->duplicatePath(r) == nullptr);
 }
 
