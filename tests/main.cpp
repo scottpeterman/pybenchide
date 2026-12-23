@@ -9,9 +9,11 @@
 #include <QTemporaryDir>
 #include <algorithm>
 
+#include "crashtrace.h"
 #include "harness.h"
 
 int main(int argc, char **argv) {
+    crashtrace::install();
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
     QTemporaryDir config;
     qputenv("XDG_CONFIG_HOME", config.path().toUtf8());
