@@ -76,6 +76,18 @@ void MainWindow::removeBreakpoint(EditorWidget *ed, int row) {
     if (ed && hasBreakpointAt(ed, row)) toggleBreakpoint(ed, row);
 }
 
+void MainWindow::removeIfOnce(const QString &path, int row) {
+    EditorWidget *ed = editorForPath(path);
+    if (ed && isBreakpointEnabled(ed, row) && breakpointProps(ed, row).removeOnHit)
+        removeBreakpoint(ed, row);
+}
+
+void MainWindow::runToRow(EditorWidget *ed, int row) {
+    DebugSession *d = pausedSession();
+    if (!ed || !d || row < 0) return;
+    d->runTo(pathOf(ed), row + 1);
+}
+
 void MainWindow::removeAllBreakpoints() {
     for (EditorWidget *ed : std::as_const(editors_))
         for (int r : allBreakpointRows(ed)) toggleBreakpoint(ed, r);
@@ -156,6 +168,7 @@ QString MainWindow::breakpointTip(EditorWidget *ed, int row) const {
     if (!p.hitCondition.trimmed().isEmpty())
         lines << tr("Hit count: %1").arg(p.hitCondition.trimmed());
     if (!p.logMessage.isEmpty()) lines << tr("Logs: %1").arg(p.logMessage);
+    if (p.removeOnHit) lines << tr("Removed once hit");
     if (breakpointsMuted()) lines << tr("Breakpoints are muted");
     return lines.join(QLatin1Char('\n'));
 }

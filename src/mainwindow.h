@@ -263,7 +263,9 @@ public:
     QString targetTitle() const;
     // Debug or Run the selected run configuration. If it is already running,
     // asks whether to stop and rerun it (see setRerunConfirmation()).
-    void launch(RunInstance::Mode mode);
+    // `ask`: whether a run of it that is going needs a yes to be stopped.
+    void launch(RunInstance::Mode mode, bool ask = true);
+    void removeIfOnce(const QString &path, int row);
     // Stops the selected run; with that one idle and exactly one other
     // running, that one.
     void stopDebugging();
@@ -312,6 +314,11 @@ public:
     void setEditorZoom(int points);
     void showGoToFile();
     GoToFile *goToFile() const { return goToFile_; }
+    // Continues the paused process to `row` (0-based) of `ed`.
+    void runToRow(acedqt::EditorWidget *ed, int row);
+    // Starts the selected run again as it was, Run or Debug, stopping it
+    // first if it is going. Pressing Rerun is the yes: it does not ask.
+    void rerun();
     // Asked before stopping a running configuration to start it again: true
     // to go ahead. Defaults to a message box; tests replace it.
     void setRerunConfirmation(std::function<bool(const QString &title)> f) {
@@ -634,6 +641,8 @@ private:
     QAction *debugAct_ = nullptr;
     QAction *resumeAct_ = nullptr;
     QAction *stopAct_ = nullptr;
+    QAction *rerunAct_ = nullptr;
+    QAction *runToAct_ = nullptr;
     QAction *stopAllAct_ = nullptr;
     QMenu *stopMenu_ = nullptr;
     QAction *raisedAct_ = nullptr;

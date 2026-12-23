@@ -20,13 +20,16 @@ struct BreakpointProps {
     QString condition;
     QString hitCondition;
     QString logMessage;
+    // Taken out by pybenchide the first time it stops; debugpy has no such
+    // thing and is not told.
+    bool removeOnHit = false;
     bool isEmpty() const {
         return condition.trimmed().isEmpty() && hitCondition.trimmed().isEmpty() &&
-               logMessage.isEmpty();
+               logMessage.isEmpty() && !removeOnHit;
     }
     bool operator==(const BreakpointProps &o) const {
         return condition == o.condition && hitCondition == o.hitCondition &&
-               logMessage == o.logMessage;
+               logMessage == o.logMessage && removeOnHit == o.removeOnHit;
     }
     bool operator!=(const BreakpointProps &o) const { return !(*this == o); }
     // One line for a tooltip or the Breakpoints window: "if x > 3, hit >=2".
@@ -56,6 +59,7 @@ public:
     QLineEdit *hitEdit() const { return hit_; }
     QCheckBox *logBox() const { return logBox_; }
     QLineEdit *logEdit() const { return log_; }
+    QCheckBox *onceBox() const { return once_; }
     QPushButton *okButton() const { return ok_; }
     QLabel *errorLabel() const { return error_; }
 
@@ -67,6 +71,7 @@ private:
     QLineEdit *hit_ = nullptr;
     QCheckBox *logBox_ = nullptr;
     QLineEdit *log_ = nullptr;
+    QCheckBox *once_ = nullptr;
     QLabel *error_ = nullptr;
     QPushButton *ok_ = nullptr;
     bool remove_ = false;

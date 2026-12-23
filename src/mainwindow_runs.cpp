@@ -5,6 +5,7 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 #include "envvars.h"
+#include "runargs.h"
 
 QString MainWindow::selectedKey() const {
     if (project_) {
@@ -124,14 +125,31 @@ void MainWindow::startOrContinue() {
     launch(RunInstance::Mode::Debug);
 }
 
-void MainWindow::launch(RunInstance::Mode mode) {
+void MainWindow::rerun() {
+    if (!current_) return;
+    const RunInstance::Mode mode = current_->mode();
+    const QString key = current_->key();
+    if (project_) {
+        // The configuration as it is now, which may have been edited since.
+        if (project_->runIndex(key) < 0) {
+            statusBar()->showMessage(tr("%1 is no longer a run configuration").arg(key), 5000);
+            return;
+        }
+        if (project_->currentRun != key) selectRunConfig(key);
+    } else if (!openPath(key)) {
+        return;  // without a project the key is the script
+    }
+    launch(mode, false);
+}
+
+void MainWindow::launch(RunInstance::Mode mode, bool ask) {
     Target t;
     if (!resolveTarget(&t)) return;
     RunInstance *inst = runFor(t.key);
     if (inst && inst->isActive()) {
         // One instance per configuration, as PyCharm's default: starting it
         // again means stop, then start.
-        if (!confirmRerun_ || !confirmRerun_(t.title)) return;
+        if (ask && (!confirmRerun_ || !confirmRerun_(t.title))) return;
         QPointer<RunInstance> guard(inst);
         auto conn = std::make_shared<QMetaObject::Connection>();
         *conn = connect(inst, &RunInstance::terminated, this, [this, guard, conn, mode, t] {
@@ -306,9 +324,9 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
     for (const QString &w : t.envWarnings)
         appendRun(inst, tr("[pybenchide] env: skipped %1\n").arg(w), true);
     if (t.module.isEmpty())
-        inst->start(t.script, QProcess::splitCommand(t.args), t.cwd);
+        inst->start(t.script, runargs::split(t.args), t.cwd);
     else
-        inst->startModule(t.module, QProcess::splitCommand(t.args), t.cwd);
+        inst->startModule(t.module, runargs::split(t.args), t.cwd);
     updateRunTab(inst);
 }
 
@@ -592,6 +610,8 @@ void MainWindow::updateStateLabel() {
 void MainWindow::onStopped(RunInstance *inst, DebugSession *d, const QString &reason,
                            const QString &description,
                            const QVector<DebugSession::StackFrame> &frames) {
+    if (reason == QLatin1String("breakpoint") && !frames.isEmpty())
+        removeIfOnce(frames.first().path, frames.first().line - 1);
     QString msg = tr("Paused: %1").arg(reason);
     if (!description.isEmpty() && description != reason) msg += " - " + description;
     if (d->isChild()) msg = QStringLiteral("%1: %2").arg(d->label(), msg);
