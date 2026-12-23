@@ -113,24 +113,26 @@ void MainWindow::refreshProblems() {
     }
 }
 
-void MainWindow::showDiagnosticBands(EditorWidget *ed) {
-    for (int id : diagBands_.take(ed)) ed->removeRowHighlight(id);
-    // One band per row, for its worst problem: errors red, warnings amber.
-    // Squiggles under the exact range need an anyeditqt API; until then the
-    // row says where, and its tooltip and the Problems tab say what.
-    QHash<int, int> worst;
-    for (const auto &d : lang_.diagnostics(pathOf(ed))) {
-        if (d.severity > 2) continue;
-        const int row = d.range.start.row;
-        worst[row] = worst.contains(row) ? std::min(worst[row], d.severity) : d.severity;
-    }
+QVector<aced::Range> MainWindow::squiggles(EditorWidget *ed) const {
+    QVector<aced::Range> out;
+    for (int id : squiggles_.value(ed)) out << ed->underlineRange(id);
+    return out;
+}
+
+void MainWindow::showSquiggles(EditorWidget *ed) {
+    for (int id : squiggles_.take(ed)) ed->removeUnderline(id);
     QVector<int> ids;
-    for (auto it = worst.cbegin(); it != worst.cend(); ++it) {
-        const QColor c = it.value() == 1 ? (dark_ ? QColor(0x4a, 0x24, 0x24) : QColor(0xfd, 0xe4, 0xe4))
-                                         : (dark_ ? QColor(0x45, 0x3c, 0x1f) : QColor(0xfd, 0xf3, 0xd4));
-        if (const int id = ed->addRowHighlight(it.key(), c)) ids << id;
+    auto list = lang_.diagnostics(pathOf(ed));
+    // Errors last, so they are drawn over a warning about the same text.
+    std::stable_sort(list.begin(), list.end(),
+                     [](const auto &a, const auto &b) { return a.severity > b.severity; });
+    for (const auto &d : std::as_const(list)) {
+        if (d.severity > 2) continue;
+        const QColor c = d.severity == 1 ? (dark_ ? QColor(0xff, 0x6b, 0x6b) : QColor(0xd3, 0x2f, 0x2f))
+                                         : (dark_ ? QColor(0xe5, 0xc0, 0x7b) : QColor(0xb2, 0x7a, 0x00));
+        if (const int id = ed->addUnderline(d.range, c)) ids << id;
     }
-    if (!ids.isEmpty()) diagBands_.insert(ed, ids);
+    if (!ids.isEmpty()) squiggles_.insert(ed, ids);
 }
 
 void MainWindow::showPosition(EditorWidget *ed, aced::Position at) {

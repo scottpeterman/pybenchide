@@ -103,7 +103,7 @@ EditorWidget *MainWindow::openPath(const QString &path) {
     assist_->attach(ed);
     if (LanguageService::isPythonPath(key) && (lang_.state() == LspClient::State::Stopped))
         restartLanguageServer();
-    showDiagnosticBands(ed);
+    showSquiggles(ed);
     if (!restoring_ && !openingLibrary_) recents::addFile(key);
     const int idx = tabs_->addTab(ed, QFileInfo(key).fileName());
     tabs_->setTabToolTip(idx, key);
@@ -332,7 +332,7 @@ void MainWindow::forceCloseEditor(EditorWidget *ed) {
     editors_.remove(path);
     lang_.removeEditor(ed);
     assist_->detach(ed);
-    diagBands_.remove(ed);
+    squiggles_.remove(ed);
     const bool hadBreakpoints = !allBreakpointRows(ed).isEmpty();
     bpProps_.remove(ed);
     // Its breakpoints go with it, on every adapter too.
@@ -709,7 +709,7 @@ bool MainWindow::reloadFromDisk(EditorWidget *ed) {
     ed->scrollToRow(std::min(top, rows - 1));
     fileWatch_.accept(path);
     diskConflict_.remove(ed);
-    showDiagnosticBands(ed);
+    showSquiggles(ed);
     updateTabLabel(ed);
     updateDiskBar();
     statusBar()->showMessage(tr("Reloaded %1 from disk").arg(QFileInfo(path).fileName()), 4000);

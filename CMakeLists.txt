@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.8.0 LANGUAGES C CXX)
+project(pybenchide VERSION 0.8.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,15 +45,16 @@ set(CMAKE_AUTORCC ON)
 # CMakeLists, which would build the editor app as well.
 #
 # PINNED TO A COMMIT, not a branch: a build has to be reproducible, and a
-# moving pin turns anyeditqt's next push into a surprise here. 53f84d1 is the
-# merge of anyeditqt PR #5: PCRE2 is built without its JIT for ARM before
-# ARMv7, whose JIT segfaulted opening any file on 32-bit Raspberry Pi OS. Before
-# it, PR #4 (EditorWidget's read-only mode, for library files the debugger
+# moving pin turns anyeditqt's next push into a surprise here. 63936d9 is
+# anyeditqt PR #6: EditorWidget::addUnderline(), the squiggles. Before it, PR
+# #5: PCRE2 is built without its JIT for ARM before
+# ARMv7, whose JIT segfaulted opening any file on 32-bit Raspberry Pi OS. And
+# PR #4 (EditorWidget's read-only mode, for library files the debugger
 # steps into) and PR #3 (the line-marker API). No API change from 57e7714.
 include(FetchContent)
 FetchContent_Declare(anyeditqt
     GIT_REPOSITORY https://github.com/scottpeterman/anyeditqt.git
-    GIT_TAG 53f84d1cbf20d9c6ae56aa10cc5a80c0c45f9d0f
+    GIT_TAG 63936d9af2d7ced89ca2729d2437985362702a65
 )
 FetchContent_GetProperties(anyeditqt)
 if(NOT anyeditqt_POPULATED)
