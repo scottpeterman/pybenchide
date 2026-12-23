@@ -11,9 +11,8 @@
 // Remove is "this range, gone", in the coordinates of the document before the
 // change. Changes are gathered and sent together on the next pass of the
 // event loop, and always before a request, so the server answers about the
-// text on screen. With a server that did not agree to UTF-8 positions, whole
-// documents are sent instead, because converting a Remove's columns to UTF-16
-// would need the text it removed from lines that no longer hold it.
+// text on screen. Columns are bytes in the editor and whatever was agreed at
+// initialize on the wire: characters, with jedi.
 //
 // Python files only (.py, .pyw, .pyi).
 #pragma once
@@ -133,6 +132,11 @@ public:
         const auto it = docs_.constFind(ed);
         return it == docs_.cend() ? QVector<Diagnostic>() : diagnostics_.value(it->path);
     }
+    // What to underline for a problem jedi gives the range `r`: the bracket or
+    // the string itself where jedi gives the line up to it, and the statement
+    // for an indentation error. `line` is the text of r's first row.
+    static aced::Range problemRange(aced::Range r, const QString &message,
+                                    const std::string &line);
     // Every file that has any, for the Problems list.
     QStringList pathsWithDiagnostics() const;
 
@@ -151,7 +155,6 @@ private:
         int version = 0;
         int listener = -1;
         bool opened = false;    // didOpen sent to the current server
-        bool fullSync = false;  // a change could not be sent incrementally
         QJsonArray pending;     // contentChanges not yet sent
     };
 

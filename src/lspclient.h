@@ -67,7 +67,7 @@ public:
     QString rootDir() const { return root_; }
     // Why the last start failed or the server ended: for the status bar.
     QString lastError() const { return lastError_; }
-    // "utf-8" or "utf-16", as agreed at initialize.
+    // "utf-32", "utf-8" or "utf-16", as agreed at initialize.
     QString positionEncoding() const { return encoding_; }
     QJsonObject serverCapabilities() const { return capabilities_; }
     QString serverName() const { return serverName_; }

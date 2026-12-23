@@ -76,7 +76,7 @@ jedi-language-server runs under the tools interpreter (`tools.python` in `settin
 - **Completion:** opens after `.` or two letters of a name, or on Ctrl+Space (the Control key on a Mac too; Cmd+Space is Spotlight). Up/Down choose, Enter or Tab insert, Esc closes, and Cmd+Z takes an insertion back in one step.
 - **Signature help:** after `(` or `,`, the call's signature above the line, the current parameter in bold.
 - **Documentation:** hovering a name shows its signature and the first paragraph of its docstring. Navigate → Quick Documentation (F1) opens the whole docstring in a window, its hand-wrapped lines joined back into paragraphs.
-- **Problems:** syntax errors are listed in the Problems tab, their rows are tinted, and the message shows on hover. They appear once typing pauses, so a line is not flagged in the middle of typing `conn.`.
+- **Problems:** syntax errors are listed in the Problems tab and underlined in the editor where the error is, with the message on hover. They appear once typing pauses, so a line is not flagged in the middle of typing `conn.`.
 - **Structure:** View → Structure (Alt+7; Cmd+7 on a Mac, with the focus in the editor) lists the file's classes, functions and variables, nested as they are in it, without what it imports. Click one, or press Enter on it, to go there; Navigate → Back returns. The one the caret is in is selected as you move, and the list follows your edits once typing pauses. Closed until you open it, then remembered with the window's layout.
 - Navigate → Restart Language Server restarts it by hand; it also restarts when the Python box changes.
 
@@ -173,6 +173,5 @@ The plan, phase by phase, is in the [roadmap](../ROADMAP.md). The main gaps toda
 - **Breakpoint looks:** a conditional breakpoint and a logpoint are drawn as plain dots; the tooltip says which. A mark of their own needs new marker kinds in anyeditqt. Breakpoints are not saved with the project, and logpoint lines can interleave with the script's own output mid-line, since debugpy sends them separately.
 - **Remote attach:** you can't yet attach to a debugpy already listening on another host or in a container. `DapClient` keeps its TCP transport for this.
 - **Subprocesses:** children are shown in a process box, not yet a process / thread / frame tree, and Pause pauses the main process only.
-- **Squiggles:** a problem tints its whole row; underlining the exact range needs an API in anyeditqt.
 - **More linting:** jedi reports syntax errors only. Undefined names and unused imports need a second server such as `ruff server`.
 - **Platforms:** CI builds, tests and packages Linux (x86_64 and arm64) and Windows, the macOS package is built by hand, and it has been run by hand on all three, on a Raspberry Pi 3 under 32-bit Raspberry Pi OS, and on Debian Bookworm arm64 in a container (see [Raspberry Pi](RASPBERRY-PI.md)). Windows sees the least daily use; path comparison between the editor and debugpy's frames (drive-letter case) is the likeliest thing to need work there.

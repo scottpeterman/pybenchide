@@ -6,6 +6,10 @@
 #include <QJsonArray>
 #include <QTextStream>
 
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+
 #include "aced/document.h"
 #include "acedqt/editorwidget.h"
 
@@ -22,15 +26,29 @@ QString normal(const QString &path) {
     return canon.isEmpty() ? fi.absoluteFilePath() : canon;
 }
 
-// UTF-8 byte column <-> UTF-16 code-unit column on one line, for a server
-// that did not agree to UTF-8.
-int utf16FromBytes(const std::string &line, int bytes) {
-    bytes = std::clamp(bytes, 0, static_cast<int>(line.size()));
-    return static_cast<int>(QString::fromUtf8(line.data(), bytes).size());
+// The editor's UTF-8 byte column <-> the server's on one line. Its unit is
+// what was agreed at initialize: a character (utf-32), a byte, or a UTF-16
+// code unit.
+int unitsAt(unsigned char lead, const QString &encoding) {
+    if (encoding == QLatin1String("utf-8")) return 1;
+    if ((lead & 0xC0) == 0x80) return 0;  // the rest of a character
+    return encoding == QLatin1String("utf-32") || lead < 0xF0 ? 1 : 2;
 }
-int bytesFromUtf16(const std::string &line, int units) {
-    const QString s = QString::fromUtf8(line.data(), static_cast<int>(line.size()));
-    return static_cast<int>(s.left(std::clamp(units, 0, static_cast<int>(s.size()))).toUtf8().size());
+int unitsFromBytes(const std::string &line, int bytes, const QString &encoding) {
+    const int n = std::clamp(bytes, 0, static_cast<int>(line.size()));
+    int units = 0;
+    for (int i = 0; i < n; ++i) units += unitsAt(static_cast<unsigned char>(line[i]), encoding);
+    return units;
+}
+// Past the end stays past it, by as much: "expected ':'" is reported there.
+int bytesFromUnits(const std::string &line, int units, const QString &encoding) {
+    int i = 0;
+    const int size = static_cast<int>(line.size());
+    for (; i < size && units > 0; ++i)
+        units -= unitsAt(static_cast<unsigned char>(line[i]), encoding);
+    if (encoding != QLatin1String("utf-8"))
+        while (i < size && (static_cast<unsigned char>(line[i]) & 0xC0) == 0x80) ++i;
+    return i + std::max(units, 0);
 }
 
 }  // namespace
@@ -147,7 +165,6 @@ void LanguageService::openOnServer(Doc &d) {
     if (d.opened || !d.editor || !isReady()) return;
     d.version = 1;
     d.pending = QJsonArray();
-    d.fullSync = false;
     client_.notify("textDocument/didOpen",
                    QJsonObject{{"textDocument",
                                 QJsonObject{{"uri", d.uri},
@@ -168,42 +185,42 @@ void LanguageService::closeOnServer(Doc &d) {
 void LanguageService::onDelta(EditorWidget *ed, const aced::Delta &delta) {
     auto it = docs_.find(ed);
     if (it == docs_.end() || !it->opened) return;
-    if (client_.positionEncoding() != QLatin1String("utf-8")) {
-        it->fullSync = true;  // see the header
-    } else if (!it->fullSync) {
-        const auto pos = [](aced::Position p) {
-            return QJsonObject{{"line", p.row}, {"character", p.column}};
-        };
-        const bool insert = delta.action == aced::Delta::Action::Insert;
-        const QJsonObject range{{"start", pos(delta.start)},
-                                {"end", pos(insert ? delta.start : delta.end)}};
-        it->pending.append(QJsonObject{
-            {"range", range},
-            {"text", insert ? QString::fromStdString(aced::joinLines(delta.lines)) : QString()}});
+    const QString enc = client_.positionEncoding();
+    // What is before the change on its first line is as it was, and the delta
+    // has the text it removed, so its columns can be counted after the fact.
+    const int from = unitsFromBytes(ed->document()->line(delta.start.row), delta.start.column, enc);
+    const QJsonObject start{{"line", delta.start.row}, {"character", from}};
+    QJsonObject end = start;
+    const bool insert = delta.action == aced::Delta::Action::Insert;
+    if (!insert && !delta.lines.empty()) {
+        const std::string &last = delta.lines.back();
+        const int units = unitsFromBytes(last, static_cast<int>(last.size()), enc);
+        end = QJsonObject{{"line", delta.end.row},
+                          {"character", delta.lines.size() == 1 ? from + units : units}};
     }
+    it->pending.append(QJsonObject{
+        {"range", QJsonObject{{"start", start}, {"end", end}}},
+        {"text", insert ? QString::fromStdString(aced::joinLines(delta.lines)) : QString()}});
     flushTimer_.start();
 }
 
 void LanguageService::flush() {
     flushTimer_.stop();
     for (Doc &d : docs_) {
-        if (!d.opened || !d.editor || (d.pending.isEmpty() && !d.fullSync)) continue;
-        QJsonArray changes = d.pending;
-        if (d.fullSync) changes = QJsonArray{QJsonObject{{"text", d.editor->text()}}};
+        if (!d.opened || !d.editor || d.pending.isEmpty()) continue;
         ++d.version;
         client_.notify("textDocument/didChange",
                        QJsonObject{{"textDocument", QJsonObject{{"uri", d.uri}, {"version", d.version}}},
-                                   {"contentChanges", changes}});
+                                   {"contentChanges", d.pending}});
         d.pending = QJsonArray();
-        d.fullSync = false;
     }
 }
 
 QJsonObject LanguageService::textPosition(const Doc &d, aced::Position at) const {
     int character = at.column;
-    if (client_.positionEncoding() != QLatin1String("utf-8") && d.editor &&
-        at.row < d.editor->document()->lineCount())
-        character = utf16FromBytes(d.editor->document()->line(at.row), at.column);
+    if (d.editor && at.row < d.editor->document()->lineCount())
+        character = unitsFromBytes(d.editor->document()->line(at.row), at.column,
+                                   client_.positionEncoding());
     return QJsonObject{{"textDocument", QJsonObject{{"uri", d.uri}}},
                        {"position", QJsonObject{{"line", at.row}, {"character", character}}}};
 }
@@ -228,9 +245,9 @@ void LanguageService::positionRequest(const QString &method, EditorWidget *ed, a
     flush();
     QJsonObject params = textPosition(*it, at);
     for (auto e = extra.begin(); e != extra.end(); ++e) params.insert(e.key(), e.value());
-    const bool utf8 = client_.positionEncoding() == QLatin1String("utf-8");
+    const QString enc = client_.positionEncoding();
     client_.request(method, params,
-                    [this, done, utf8](const QJsonValue &result, const QJsonObject &error) {
+                    [this, done, enc](const QJsonValue &result, const QJsonObject &error) {
         if (!error.isEmpty()) {
             done({}, error.value("message").toString());
             return;
@@ -239,7 +256,7 @@ void LanguageService::positionRequest(const QString &method, EditorWidget *ed, a
         QJsonArray items;
         if (result.isArray()) items = result.toArray();
         else if (result.isObject()) items.append(result);
-        // Lines of files not open in an editor, read once each, for UTF-16.
+        // Lines of files not open in an editor, read once each, to count columns.
         QHash<QString, QStringList> fileLines;
         const auto lineOf = [&](const QString &path, int row) -> std::string {
             for (const Doc &d : std::as_const(docs_))
@@ -270,12 +287,10 @@ void LanguageService::positionRequest(const QString &method, EditorWidget *ed, a
             const QJsonObject e = r.value("end").toObject();
             loc.range.start = {s.value("line").toInt(), s.value("character").toInt()};
             loc.range.end = {e.value("line").toInt(), e.value("character").toInt()};
-            if (!utf8) {
-                loc.range.start.column = bytesFromUtf16(lineOf(loc.path, loc.range.start.row),
-                                                        loc.range.start.column);
-                loc.range.end.column = bytesFromUtf16(lineOf(loc.path, loc.range.end.row),
-                                                      loc.range.end.column);
-            }
+            loc.range.start.column = bytesFromUnits(lineOf(loc.path, loc.range.start.row),
+                                                    loc.range.start.column, enc);
+            loc.range.end.column = bytesFromUnits(lineOf(loc.path, loc.range.end.row),
+                                                  loc.range.end.column, enc);
             out.push_back(loc);
         }
         done(out, QString());
@@ -422,10 +437,10 @@ void LanguageService::symbols(EditorWidget *ed,
         done({}, false);
         return;
     }
-    const bool utf8 = client_.positionEncoding() == QLatin1String("utf-8");
+    const QString enc = client_.positionEncoding();
     client_.request("textDocument/documentSymbol",
                     QJsonObject{{"textDocument", QJsonObject{{"uri", d->uri}}}},
-                    [done, utf8, ed = d->editor](const QJsonValue &result, const QJsonObject &error) {
+                    [done, enc, ed = d->editor](const QJsonValue &result, const QJsonObject &error) {
         if (!error.isEmpty() || !ed) {
             done({}, false);
             return;
@@ -447,7 +462,7 @@ void LanguageService::symbols(EditorWidget *ed,
                 const auto position = [&](const QJsonObject &range, const char *end) {
                     const QJsonObject p = range.value(QLatin1String(end)).toObject();
                     aced::Position at{p.value("line").toInt(), p.value("character").toInt()};
-                    if (!utf8) at.column = bytesFromUtf16(line(at.row), at.column);
+                    at.column = bytesFromUnits(line(at.row), at.column, enc);
                     return at;
                 };
                 const aced::Position start = position(whole, "start");
@@ -478,11 +493,65 @@ QStringList LanguageService::pathsWithDiagnostics() const {
     return out;
 }
 
+aced::Range LanguageService::problemRange(aced::Range r, const QString &message,
+                                          const std::string &line) {
+    const int size = static_cast<int>(line.size());
+    const auto blank = [&](int i) { return line[i] == ' ' || line[i] == '\t'; };
+    int textEnd = size;
+    while (textEnd > 0 && (blank(textEnd - 1) || line[textEnd - 1] == '\r')) --textEnd;
+    int textStart = 0;
+    while (textStart < textEnd && blank(textStart)) ++textStart;
+    const auto between = [&](int a, int b) {
+        return aced::Range{{r.start.row, a}, {r.start.row, b}};
+    };
+    // The indentation is wrong; underlining blanks shows little.
+    if (message.startsWith(QLatin1String("IndentationError")) ||
+        message.startsWith(QLatin1String("TabError")))
+        return textStart < textEnd ? between(textStart, textEnd) : r;
+
+    // Python reports some errors as one place, and jedi gives the start of the
+    // line up to it: the tokenizer's always, and before 3.12 anything found
+    // at the end of a line.
+    const int at = r.end.column;
+    if (r.start.column == 0 && r.end.row == r.start.row && at > 0 && at <= size &&
+        (message.startsWith(QLatin1String("SyntaxError: expected ")) ||
+         message == QLatin1String("SyntaxError: invalid syntax") ||
+         message.startsWith(QLatin1String("SyntaxError: invalid syntax (")))) {
+        // These are about one token, so more than a word is not a real range.
+        const auto inWord = [](char c) {
+            return c == '_' || static_cast<unsigned char>(c) >= 0x80 ||
+                   std::isalnum(static_cast<unsigned char>(c));
+        };
+        if (line[0] != '"' && line[0] != '\'' &&
+            !std::all_of(line.begin(), line.begin() + at, inWord))
+            return between(at, at);
+    }
+    if (r.start.column == 0 && r.end.row == r.start.row && at > 0 && at < size) {
+        const auto says = [&](const char *t) { return message.contains(QLatin1String(t)); };
+        const char c = line[at];
+        const auto isOneOf = [&](const char *set) { return std::strchr(set, c) != nullptr; };
+        if (says("unterminated") && isOneOf("'\"fFrRbBuUtT")) return between(at, textEnd);
+        const bool bracket = says("was never closed") || says("unmatched '") ||
+                             says("does not match opening parenthesis");
+        if ((bracket && isOneOf("()[]{}")) || says("invalid character") ||
+            says("invalid non-printable character")) {
+            int end = at + 1;
+            while (end < size && (static_cast<unsigned char>(line[end]) & 0xC0) == 0x80) ++end;
+            return between(at, end);
+        }
+    }
+    // A range that starts in the blanks before its text.
+    if (r.start.column < textStart &&
+        (r.end.row > r.start.row || r.end.column > textStart))
+        r.start.column = textStart;
+    return r;
+}
+
 void LanguageService::onNotification(const QString &method, const QJsonObject &params) {
     if (method != QLatin1String("textDocument/publishDiagnostics")) return;
     const QString path = normal(LspClient::pathForUri(params.value("uri").toString()));
     if (path.isEmpty()) return;
-    const bool utf8 = client_.positionEncoding() == QLatin1String("utf-8");
+    const QString enc = client_.positionEncoding();
     const Doc *doc = nullptr;
     for (const Doc &d : std::as_const(docs_))
         if (d.path == path) doc = &d;
@@ -495,18 +564,19 @@ void LanguageService::onNotification(const QString &method, const QJsonObject &p
                             r.value("start").toObject().value("character").toInt()};
         diag.range.end = {r.value("end").toObject().value("line").toInt(),
                           r.value("end").toObject().value("character").toInt()};
-        if (!utf8 && doc && doc->editor) {
+        if (doc && doc->editor) {
             aced::Document *dd = doc->editor->document();
-            if (diag.range.start.row < dd->lineCount())
-                diag.range.start.column =
-                    bytesFromUtf16(dd->line(diag.range.start.row), diag.range.start.column);
-            if (diag.range.end.row < dd->lineCount())
-                diag.range.end.column =
-                    bytesFromUtf16(dd->line(diag.range.end.row), diag.range.end.column);
+            for (aced::Position *at : {&diag.range.start, &diag.range.end})
+                if (at->row >= 0 && at->row < dd->lineCount())
+                    at->column = bytesFromUnits(dd->line(at->row), at->column, enc);
         }
         diag.severity = o.value("severity").toInt(1);
         diag.message = o.value("message").toString();
         diag.source = o.value("source").toString();
+        if (doc && doc->editor && diag.range.start.row >= 0 &&
+            diag.range.start.row < doc->editor->document()->lineCount())
+            diag.range = problemRange(diag.range, diag.message,
+                                      doc->editor->document()->line(diag.range.start.row));
         const QJsonValue code = o.value("code");
         diag.code = code.isDouble() ? QString::number(code.toInt()) : code.toString();
         list.push_back(diag);

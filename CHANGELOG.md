@@ -2,6 +2,18 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## 0.8.1 (2026-12-23)
+
+**New**
+
+- **Squiggles:** a syntax error is underlined where it is, instead of its whole row being tinted. An unclosed bracket or string is marked itself, and a missing `:` is marked at the end of the line. Hover for the message, as before.
+
+**Fixed**
+
+- **Code intelligence after non-ASCII text:** on a line with an accent, an emoji or other non-ASCII text, Go to Definition, Find References, completion, hover and Structure used the wrong column for everything after it, and often found nothing.
+
+Your settings and projects carry over from 0.8.0 unchanged.
+
 ## 0.8.0 (2026-12-23)
 
 **New**

@@ -437,6 +437,8 @@ public:
     bool navigateBack();
     QTreeWidget *problemsView() const { return problems_; }
     QTreeWidget *referencesView() const { return refs_; }
+    // Where `ed`'s problems are underlined, as the edits since have moved them.
+    QVector<aced::Range> squiggles(acedqt::EditorWidget *ed) const;
     // How long diagnostics wait for typing to pause, in ms. For tests.
     void setDiagnosticsDelay(int ms) { diagTimer_.setInterval(ms); }
     CodeAssist *codeAssist() const { return assist_; }
@@ -582,7 +584,7 @@ private:
     void appendLog(const QString &text);
     void updateLanguageStatus();
     void refreshProblems();
-    void showDiagnosticBands(acedqt::EditorWidget *ed);
+    void showSquiggles(acedqt::EditorWidget *ed);
     void showReferences(const QString &title, const QVector<LanguageService::Location> &locs);
     void showPosition(acedqt::EditorWidget *ed, aced::Position at);
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -608,7 +610,7 @@ private:
     QLabel *lspLabel_ = nullptr;
     QTreeWidget *problems_ = nullptr;
     QTreeWidget *refs_ = nullptr;
-    QHash<acedqt::EditorWidget *, QVector<int>> diagBands_;  // row highlight ids
+    QHash<acedqt::EditorWidget *, QVector<int>> squiggles_;  // underline ids
     // Diagnostics are shown once typing has paused, not as each keystroke
     // makes the line a syntax error ("conn." mid-word). Restarted by edits
     // while it runs.

@@ -66,7 +66,7 @@ TEST(the_language_server_starts_under_the_project_interpreter) {
         return;
     }
     LspClient *c = p.w->languageService()->client();
-    CHECK(c->positionEncoding() == "utf-8");
+    CHECK(c->positionEncoding() == "utf-32");
     CHECK(c->rootDir() == QDir(p.dir.path()).canonicalPath() || c->rootDir() == p.dir.path());
     CHECK(p.w->findChild<QLabel *>("languageServerStatus")->text().startsWith("Python LS"));
 }
@@ -214,4 +214,126 @@ TEST(language_screenshot) {
     waitFor([&] { return p.w->referencesView()->topLevelItemCount() == 2; }, 15000);
     pump(400);
     p.w->grab().save(shot + "-references.png");
+}
+
+// Characters, not bytes: everything after an accent or an emoji on its line
+// was looked up, and reported, in the wrong column.
+TEST(positions_are_right_after_non_ascii_text_on_the_line) {
+    LspProject p;
+    if (!p.ok) { CHECK(false); return; }
+    aced::Document *doc = p.main->document();
+    const int top = doc->lineCount();
+    doc->insert({top - 1, doc->lineLength(top - 1)},
+                "\ndef hub(): pass\ns = \"\xc3\xa9\xc3\xa9\xf0\x9f\x98\x80\"; hub(); xx = 1\n");
+    const std::string line = doc->line(top + 1);
+    const int at = static_cast<int>(line.find("hub()"));
+    CHECK(at > 14);  // bytes
+    p.w->goToDefinition(p.main, {top + 1, at + 1});
+    CHECK(waitFor([&] { return p.main->cursor().row == top; }, 15000));
+    // Edits there, one line and several, leave the server with the same text.
+    doc->remove({{top + 1, at}, {top + 1, at + 7}});
+    doc->insert({top + 1, at}, "hub()\nu = \"\xc3\xa9\"; hub(); ");
+    doc->remove({{top + 1, at - 4}, {top + 2, 9}});
+    // s = "ee<emoji...>hub(); is broken now; put back as one good line.
+    doc->remove({{top + 1, 0}, {top + 1, doc->lineLength(top + 1)}});
+    doc->insert({top + 1, 0}, "u = \"\xc3\xa9\"; hub(); hub()");
+    QVector<LanguageService::Location> found;
+    bool done = false;
+    p.w->languageService()->references(p.main, {top, 5}, [&](const auto &l, const QString &) {
+        found = l;
+        done = true;
+    });
+    CHECK(waitFor([&] { return done; }, 15000));
+    std::string cols;
+    for (const auto &l : found)
+        cols += std::to_string(l.range.start.row - top) + ":" + std::to_string(l.range.start.column) +
+                "-" + std::to_string(l.range.end.column) + " ";
+    CHECK_EQ(cols, std::string("0:4-7 1:10-13 1:17-20 "));
+}
+
+namespace {
+std::string underlined(const char *line, aced::Range r, const char *message) {
+    const std::string l = line;
+    r = LanguageService::problemRange(r, QString::fromUtf8(message), l);
+    if (r.end.row != r.start.row || r.start.column > int(l.size())) return "elsewhere";
+    return l.substr(r.start.column, r.end.column - r.start.column);
+}
+}  // namespace
+
+// The ranges are jedi 0.20's, for Python 3.13.
+TEST(problem_ranges_are_narrowed_to_what_is_wrong) {
+    CHECK_EQ(underlined("    x = (1,", {{1, 0}, {1, 8}}, "SyntaxError: '(' was never closed"),
+             std::string("("));
+    CHECK_EQ(underlined("a = 1)", {{0, 0}, {0, 5}}, "SyntaxError: unmatched ')'"), std::string(")"));
+    CHECK_EQ(underlined("  2)", {{1, 0}, {1, 3}},
+                        "SyntaxError: closing parenthesis ')' does not match opening "
+                        "parenthesis '[' on line 1"), std::string(")"));
+    CHECK_EQ(underlined("    print(\"abc  ", {{2, 0}, {2, 10}},
+                        "SyntaxError: unterminated string literal (detected at line 3)"),
+             std::string("\"abc"));
+    CHECK_EQ(underlined("x = f\"abc", {{0, 0}, {0, 4}},
+                        "SyntaxError: unterminated f-string literal"), std::string("f\"abc"));
+    CHECK_EQ(underlined("x = \xe2\x80\x9c" "a", {{0, 0}, {0, 4}},
+                        "SyntaxError: invalid character '\xe2\x80\x9c' (U+201C)"), std::string("\xe2\x80\x9c"));
+    CHECK_EQ(underlined("  b = 2", {{0, 0}, {0, 1}}, "IndentationError: unexpected indent"),
+             std::string("b = 2"));
+    // Python 3.10 and 3.11, which give these no width.
+    CHECK_EQ(underlined("def f()", {{0, 0}, {0, 7}}, "SyntaxError: expected ':' (a.py, line 1)"),
+             std::string());
+    CHECK_EQ(LanguageService::problemRange({{0, 0}, {0, 7}},
+                                           "SyntaxError: invalid syntax (a.py, line 1)", "x = 5 +")
+                 .start.column, 7);
+    CHECK_EQ(underlined("else", {{0, 0}, {0, 4}}, "SyntaxError: invalid syntax (a.py, line 1)"),
+             std::string("else"));
+    // Already right, or not where the message says: left as they are.
+    CHECK_EQ(underlined("foo bar", {{0, 4}, {0, 7}}, "SyntaxError: invalid syntax"),
+             std::string("bar"));
+    CHECK_EQ(underlined("foo() = 1", {{0, 0}, {0, 5}},
+                        "SyntaxError: cannot assign to function call here."), std::string("foo()"));
+    CHECK_EQ(underlined("x = 1 + 2", {{0, 0}, {0, 4}}, "SyntaxError: '(' was never closed"),
+             std::string("x = "));
+    CHECK_EQ(underlined("def f()", {{0, 7}, {0, 8}}, "SyntaxError: expected ':'"), std::string());
+}
+
+TEST(a_syntax_error_gets_a_squiggle_under_it_and_loses_it_when_fixed) {
+    LspProject p;
+    if (!p.ok) { CHECK(false); return; }
+    p.w->setDiagnosticsDelay(50);
+    aced::Document *doc = p.main->document();
+    const int row = doc->lineCount() - 1;
+    // A byte more than characters before the error.
+    doc->insert({row, doc->lineLength(row)}, "\ns = \"\xc3\xa9\"; foo bar");
+    CHECK(waitFor([&] { return p.w->squiggles(p.main).size() == 1; }, 15000));
+    if (p.w->squiggles(p.main).size() != 1) return;
+    const aced::Range r = p.w->squiggles(p.main).first();
+    CHECK_EQ(doc->line(r.start.row).substr(r.start.column, r.end.column - r.start.column),
+             std::string("bar"));
+    // It stays on its text while the file changes above it...
+    doc->insert({0, 0}, "\n");
+    CHECK_EQ(p.w->squiggles(p.main).first().start.row, r.start.row + 1);
+    // ...and goes with the error.
+    doc->remove({{row + 2, 10}, {row + 2, doc->lineLength(row + 2)}});
+    CHECK(waitFor([&] { return p.w->squiggles(p.main).isEmpty(); }, 15000));
+    // Past the end of a line, where the ':' is missing.
+    doc->insert({row + 2, 10}, "\ndef f()\n    pass");
+    CHECK(waitFor([&] { return p.w->squiggles(p.main).size() == 1; }, 15000));
+    if (p.w->squiggles(p.main).size() != 1) return;
+    CHECK_EQ(p.w->squiggles(p.main).first().start.column, 7);
+}
+
+// PYBENCHIDE_SHOT=/tmp/shot writes /tmp/shot-squiggles.png.
+TEST(squiggles_shot) {
+    const QString shot = qEnvironmentVariable("PYBENCHIDE_SHOT");
+    if (shot.isEmpty()) return;
+    LspProject p;
+    if (!p.ok) return;
+    p.w->resize(1100, 640);
+    p.w->show();
+    p.w->setAppearance(appearance::Mode::Dark);
+    p.main->document()->insert({4, 0}, "x = (1, 2\n");
+    waitFor([&] { return p.w->squiggles(p.main).size() == 1; }, 15000);
+    p.w->bottomPanel()->setCurrentWidget(p.w->problemsView());
+    pump(300);
+    p.w->grab().save(shot + "-squiggles.png");
+    p.w->setAppearance(appearance::Mode::System);
 }

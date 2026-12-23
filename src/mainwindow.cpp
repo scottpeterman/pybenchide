@@ -188,7 +188,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     diagTimer_.setInterval(900);
     connect(&diagTimer_, &QTimer::timeout, this, [this] {
         refreshProblems();
-        for (EditorWidget *ed : std::as_const(editors_)) showDiagnosticBands(ed);
+        for (EditorWidget *ed : std::as_const(editors_)) showSquiggles(ed);
         updateLanguageStatus();
     });
     connect(&lang_, &LanguageService::diagnosticsChanged, this, [this] { diagTimer_.start(); });
@@ -641,7 +641,7 @@ void MainWindow::applyEditorColors(bool dark) {
     for (RunInstance *inst : std::as_const(runs_))
         if (inst->links) inst->links->setDark(dark);
     if (structure_) structure_->setDark(dark);
-    for (EditorWidget *ed : std::as_const(editors_)) showDiagnosticBands(ed);
+    for (EditorWidget *ed : std::as_const(editors_)) showSquiggles(ed);
     // The band behind the line the debugger stopped on is the palette's too.
     for (Decoration &d : decorations_) {
         if (!d.editor || !d.highlightId) continue;

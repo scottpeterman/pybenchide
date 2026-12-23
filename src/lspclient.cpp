@@ -93,7 +93,10 @@ void LspClient::start(const QString &python, const QString &rootDir,
     // initialize goes out once the process exists, as DebugSession's does;
     // the server reads it when its Python is up, so a slow start is no race.
     const QJsonObject caps{
-        {"general", QJsonObject{{"positionEncodings", QJsonArray{"utf-8", "utf-16"}}}},
+        // utf-32 first: jedi-language-server hands Jedi's columns, which count
+        // characters, straight through whatever was agreed. Under utf-8 every
+        // column after an accent on the line was wrong, both ways.
+        {"general", QJsonObject{{"positionEncodings", QJsonArray{"utf-32", "utf-8", "utf-16"}}}},
         {"textDocument",
          QJsonObject{
              {"synchronization", QJsonObject{{"didSave", true}, {"dynamicRegistration", false}}},
