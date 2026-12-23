@@ -1,0 +1,61 @@
+# Changelog
+
+Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
+
+## 0.7.0 (2026-12-22)
+
+**New**
+
+- **Set Up Python Tools:** the first time pybenchide starts, and from the Help menu, it lists the Pythons on the machine, makes `~/.pybenchide/tools` from the one you pick, installs debugpy and jedi-language-server there and sets it as the tools interpreter once both import. No more making that venv by hand.
+- **64-bit Raspberry Pi package:** every release now has a `linux-aarch64` package for a Pi 3, 4 or 5, built and tested by CI on Debian 12 and started on clean Debian 12 and 13. See [Raspberry Pi](docs/RASPBERRY-PI.md).
+
+**Fixed**
+
+- **A crash in the Breakpoints window:** ticking or unticking a breakpoint could crash pybenchide, most often on Windows. The list was rebuilt while Qt was still using the item that was clicked. In the Breakpoints window since 0.6.0.
+- **Empty Browse dialogs on Linux:** a package built on a KDE desktop carried KDE's file dialog without the plugins it needs, so every Browse showed an empty list. Packages now carry only Qt's own plugins.
+
+The README is now a short introduction. The details are in [docs/](docs/), and the release history is in this file.
+
+Your settings and projects carry over from 0.6.1 unchanged.
+
+## 0.6.1 (2026-12-22)
+
+Fixes, no new features. pybenchide runs on 32-bit Raspberry Pi OS, where opening any file crashed it, and has been used on a Raspberry Pi 3 with 1 GB (see [Raspberry Pi](docs/RASPBERRY-PI.md)). Stop no longer sometimes ends a debug run with a `NoMoreMessages` traceback from debugpy. When a script and its child processes are debugged together, stepping one process keeps the panes on it when another stops at the same moment. Your settings and projects carry over from 0.6.0 unchanged.
+
+## 0.6.0 (2026-12-21)
+
+Breakpoints with a condition, a hit count or a log message (a logpoint prints and never stops), Enable and Disable, Debug → View Breakpoints (Ctrl+Shift+F8, Cmd+Shift+F8 on a Mac) with the exception breakpoints, and Mute Breakpoints. File → New Project, with a venv made in a Setup tab (or uv's), `requirements.txt` installed, `git init` and a `main.py`; a bar offering a venv for a project with `requirements.txt` or `pyproject.toml` and none; and an interpreter picker that lists the Pythons on the machine with their versions. A terminal tab's exit code is now right when its process closes the terminal before it exits (anytermqt 0.2.5 and a fix). Your settings and projects carry over from 0.5.9 unchanged.
+
+## 0.5.9 (2026-12-20)
+
+Debugging of child processes. A script's `subprocess` and `multiprocessing` children are debugged with it: breakpoints and exception filters reach every child, a process box over the Call Stack appears when a run has more than one process, and Stop ends the whole tree. Debug → Attach to Subprocesses turns it off. A run configuration's environment variables no longer travel in DAP messages, so Log Debugger Traffic never shows them; debugpy's own log files, which record the whole environment, are now a separate switch, Debug → Write debugpy Log Files, off by default and not remembered. Your settings and projects carry over from 0.5.7 unchanged.
+
+0.5.8 was tagged but not released; its changes are in 0.5.9.
+
+## 0.5.7 (2026-12-20)
+
+Environment variables in run configurations. Each one has an Environment box (`KEY=VALUE` per line) and an Env file, a `.env` read every time it starts. Typed values win over the file's. They reach the script under Run, Debug and Run in Terminal, the Output names each variable and where it came from but never its value, and a missing env file stops the start instead of running without it. Keep secrets in the env file, out of git. Your settings and projects carry over from 0.5.6 unchanged.
+
+## 0.5.6 (2026-12-20)
+
+File management in the Project tree. Cut, Copy and Paste work with the focus in the tree, and through the system clipboard with Nautilus, Dolphin, Explorer and Finder both ways. Paste opens a Copy / Move dialog as PyCharm's does, with the new name and destination editable. Drag and drop moves inside the tree and copies in from the file manager. Shift and Ctrl/Cmd clicks select several items, and the menu offers only what applies to all of them. Renaming or moving an open file keeps its unsaved edits, breakpoints and run configuration, and Delete warns before closing a tab with unsaved changes. Your settings and projects carry over from 0.5.5 unchanged.
+
+## 0.5.5 (2026-12-19)
+
+File → Settings (Global and Project tabs, with Browse and a check of each interpreter), Find in Files, Run and Debug of modules (`python -m`, so a package's `__main__.py` works), a splash that waits for OK with "Don't show this at startup", and a fix for PySide6 and PyQt6 scripts run from the Linux package. Your settings and projects carry over from 0.5.0 unchanged.
+
+## 0.5.0 (2026-12-18)
+
+The first release as pybenchide, **renamed from anydebugqt**. Settings now live in `~/.pybenchide/` and project settings in `.pybenchide/`; nothing is carried over from `~/.anydebug/` or `.anydebugqt/`. The old repository URL redirects here. Adds the launch splash.
+
+## 0.4.0 (2026-12-18)
+
+The last release as anydebugqt. Run and Debug become separate actions, and any number of runs go side by side, each in its own tab. The editor gets a right-click menu, with Run and Debug of the file.
+
+## 0.3.0 (2026-12-18)
+
+Open files reload when they change on disk. The Edit menu, with Toggle Comment, Duplicate and Go to Line, and Find and Replace in the editor.
+
+## 0.2.0 (2026-12-18)
+
+The first release, with packages for Linux, macOS and Windows. Breakpoints, stepping, Step Into Library Code, variables, watches, Evaluate Expression and View Value; projects with a tree, recents and run configurations; completion, hover, definitions, references and diagnostics from jedi-language-server; terminals in the bottom panel; and a separate tools interpreter.
