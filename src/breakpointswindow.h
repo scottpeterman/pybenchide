@@ -56,4 +56,5 @@ private:
     QPushButton *remove_ = nullptr;
     QPushButton *removeAll_ = nullptr;
     bool filling_ = false;
+    bool toggling_ = false;  // in onItemChanged(): the tree must not be cleared
 };

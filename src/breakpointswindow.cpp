@@ -127,6 +127,13 @@ bool BreakpointsWindow::selected(QString *path, int *row) const {
 
 void BreakpointsWindow::refresh() {
     if (!win_) return;
+    if (toggling_) {
+        // Called from inside QTreeWidgetItem::setData(), which goes on using
+        // the item after itemChanged returns: clearing the tree here was a
+        // use after free, and crashed about one time in four on Windows.
+        QMetaObject::invokeMethod(this, &BreakpointsWindow::refresh, Qt::QueuedConnection);
+        return;
+    }
     QString keepPath;
     int keepRow = -1;
     const bool had = selected(&keepPath, &keepRow);
@@ -171,8 +178,12 @@ void BreakpointsWindow::onItemChanged(QTreeWidgetItem *item, int column) {
     acedqt::EditorWidget *ed = win_->editorForPath(item->data(0, kPathRole).toString());
     if (!ed) return;
     const bool on = item->checkState(0) == Qt::Checked;
-    // Rebuilt by breakpointsChanged; the item is gone after this.
-    if (win_->isBreakpointEnabled(ed, r) != on) win_->setBreakpointEnabled(ed, r, on);
+    if (win_->isBreakpointEnabled(ed, r) == on) return;
+    // breakpointsChanged asks for a rebuild; refresh() puts it off until this
+    // item's setData() has returned.
+    toggling_ = true;
+    win_->setBreakpointEnabled(ed, r, on);
+    toggling_ = false;
 }
 
 void BreakpointsWindow::goTo(QTreeWidgetItem *item) {

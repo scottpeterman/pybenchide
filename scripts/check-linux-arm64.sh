@@ -9,16 +9,16 @@
 #   ./scripts/check-linux-arm64.sh [dist/pybenchide-<ver>-linux-aarch64.tar.gz]
 #
 # GTK 3 and the GL libraries stand in for what the Pi's desktop installs. The
-# rest is read from the "sudo apt install" line the README gives for the
-# package, so the README cannot ask for too little.
+# rest is read from the "sudo apt install" line docs/RASPBERRY-PI.md gives for
+# the package, so that page cannot ask for too little.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TARBALL="${1:-$(ls dist/pybenchide-*-linux-aarch64.tar.gz)}"
 [[ -f "$TARBALL" ]] || { echo "error: no package at $TARBALL" >&2; exit 1; }
 TARBALL="$(cd "$(dirname "$TARBALL")" && pwd)/$(basename "$TARBALL")"
 
-PACKAGES="$(sed -n 's/^sudo apt install \(libproxy1v5 .*\)$/\1/p' README.md | tr -d '\r')"
-[[ -n "$PACKAGES" ]] || { echo "error: no 'sudo apt install libproxy1v5 ...' line in README.md" >&2; exit 1; }
+PACKAGES="$(sed -n 's/^sudo apt install \(libproxy1v5 .*\)$/\1/p' docs/RASPBERRY-PI.md | tr -d '\r')"
+[[ -n "$PACKAGES" ]] || { echo "error: no 'sudo apt install libproxy1v5 ...' line in docs/RASPBERRY-PI.md" >&2; exit 1; }
 
 for release in bookworm trixie; do
     echo "==> debian:$release"

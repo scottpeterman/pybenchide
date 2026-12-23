@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.6.1 LANGUAGES C CXX)
+project(pybenchide VERSION 0.7.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -259,6 +259,7 @@ if(PYBENCHIDE_BUILD_TESTS)
     add_executable(pybenchide_tests
         tests/main.cpp
         tests/harness.h
+        tests/crashtrace.h
         tests/testutil.h
         tests/test_dapclient.cpp
         tests/test_session.cpp
@@ -296,6 +297,17 @@ if(PYBENCHIDE_BUILD_TESTS)
     target_compile_definitions(pybenchide_tests PRIVATE
         PYBENCHIDE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
         PYBENCHIDE_SOURCE_GRAMMARS="${PYBENCHIDE_GRAMMARS}")
+    # tests/crashtrace.h prints a stack when the tests crash. MSVC's Release has
+    # no symbols, so the app's code and the tests get them here; optimisation
+    # stays as it was. /OPT puts back what /DEBUG turns off.
+    if(WIN32)
+        target_link_libraries(pybenchide_tests PRIVATE dbghelp)
+    endif()
+    if(MSVC)
+        target_compile_options(pybenchide_lib PRIVATE /Z7)
+        target_compile_options(pybenchide_tests PRIVATE /Z7)
+        target_link_options(pybenchide_tests PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+    endif()
     add_test(NAME pybenchide COMMAND pybenchide_tests)
     # Offscreen, and a real python with debugpy on PATH. PYBENCHIDE_PYTHON
     # overrides which interpreter the session tests use.
