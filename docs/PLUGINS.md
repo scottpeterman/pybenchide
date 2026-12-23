@@ -2,11 +2,11 @@
 
 [README](../README.md) · [Internals](INTERNALS.md) · [Roadmap](../ROADMAP.md)
 
-**Status: the design is agreed. Nothing here is built.** Names, messages and the Python API can all change until protocol 1 is frozen (step 4 of the [build order](#build-order)).
+**Status: the design is agreed, and step 1 of the [build order](#build-order) has started.** There is nothing to use yet. Names, messages and the Python API can all change until protocol 1 is frozen (step 4).
 
 ## Why
 
-pybenchide stays a Python IDE. A database browser or an SSH client is useful beside one, but doesn't belong in it. Plugins give those a place, without adding to the size, start-up time or maintenance of the app for anyone who doesn't use them.
+pybenchide stays a Python IDE. A database browser or an SSH client is useful beside one, but doesn't belong in it. Plugins give those a place, without adding to the size, start-up time or maintenance of the app for anyone who doesn't use them. Plugins are optional: pybenchide is complete with none installed, and what it can run on (a 1 GB Raspberry Pi) is not a limit that every plugin has to fit.
 
 **A plugin is** a separate Python program that shows itself in a tab. pybenchide starts it when its tab opens, draws what it describes, and stops it when the tab closes.
 
@@ -167,6 +167,7 @@ plugin -> (answer)     {"rows": [["edge1", 9192], ["edge2", 1500]], "more": fals
 - `null` is drawn differently from an empty string.
 - JSON can't hold everything a database can. `pybenchide_plugin` sends decimals, dates and integers over 2^53 as text, so no digits are lost, and bytes as their length. `kind` still says to align a number to the right.
 - A cell is cut at 1,000 characters in the table. Opening it asks for the whole value.
+- `show_cursor` reads forward and keeps what it has read, in the plugin's memory, because a page can be asked for again. A million rows of 12 columns took about 700 MB in a trial. pybenchide itself keeps only the pages around what is on screen.
 - Copy works on the rows that have been loaded. Sorting and filtering are left out of protocol 1: SQL does both better.
 
 ### Terminals
@@ -177,7 +178,7 @@ pybenchide draws the terminal; the plugin supplies the bytes. anytermqt already 
 
 ### Speed
 
-A trial of this framing, one Python process talking to another on a cloud Linux machine: a page of 200 rows by 12 columns took 0.8 ms there and back, and terminal output in base64 moved at about 220 MB/s. Neither is a limit in practice. It hasn't been measured with Qt on the receiving end, or on a Raspberry Pi; step 1 should do both.
+A trial of this framing, one Python process talking to another on a cloud Linux machine: a page of 200 rows by 12 columns took 0.8 ms there and back, and terminal output in base64 moved at about 220 MB/s. Neither is a limit in practice. It hasn't been measured with Qt on the receiving end; step 1 should do that.
 
 ## What a plugin looks like
 
@@ -281,7 +282,7 @@ omegasshqt was the other candidate. It works, but brings a Go library that would
 
 **Reused as they are:** `DapClient::frame` and `takeMessage` (the framing), `projectsetup`'s runner, `InterpreterProbe`, `launchenv`.
 
-**One refactor first:** `LspClient` holds the process, the pending requests, cancelling and shutting down, mixed with what is particular to jedi and ruff. Splitting out a `JsonRpcProcess` gives plugins a base that is already tested against two real servers.
+**One refactor first (done):** `src/jsonrpcprocess.*` holds the process, the handshake, the pending requests, cancelling and shutting down, split out of `LspClient`, which keeps what is particular to jedi and ruff. Plugins get a base that is already tested against two real servers, and against `tests/fixtures/rpc_peer.py`, which misbehaves on request.
 
 **The main tab area** holds only editors today. Most of it already copes with something else there, since it asks "is this an editor?" and skips what isn't. Three places in `mainwindow_editors.cpp` skip too much: `closeTab` would do nothing, `buildTabMenu` would show no menu, and `closeAllTabs` removes the tab without ending what is in it. All need a case for plugin tabs.
 
@@ -289,7 +290,7 @@ omegasshqt was the other candidate. It works, but brings a Go library that would
 
 Each step is a pull request or two, and leaves something that works.
 
-1. **Prove it.** `JsonRpcProcess`, the client, the tab with every part except `terminal`, `pybenchide_plugin`, and SQL Bench with SQLite. Loaded with Link Folder only. *Done when* a query over a million-row table scrolls smoothly on the Pi, a long query can be cancelled, and killing the plugin leaves the IDE untouched.
+1. **Prove it.** `JsonRpcProcess`, the client, the tab with every part except `terminal`, `pybenchide_plugin`, and SQL Bench with SQLite. Loaded with Link Folder only. *Done when* a query over a million-row table scrolls smoothly on a desktop, a long query can be cancelled, and killing the plugin leaves the IDE untouched.
 2. **Manage it.** The Plugins page, venvs, zips, removing. *Done when* someone who has never seen it can add SQL Bench from a zip on Windows.
 3. **SSH.** The `terminal` part and the SSH plugin. *Done when* it does a day's work on real devices, old ones included.
 4. **Freeze it.** PostgreSQL and MySQL for SQL Bench, then whatever those taught us goes into protocol 1. After that it only grows. This page becomes a guide to writing a plugin.

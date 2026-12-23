@@ -4,7 +4,7 @@ PyCharm's debugger is the reference for how pybenchide should feel. With anyterm
 
 Status as of 0.8.2 (0.4.0 was the last release as anydebugqt): Phases 1 (projects and recents), 2 (the bottom panel and terminals), the parts of 3 in use (Evaluate Expression, View Value, hover values), 4's first stages (the language server: definition, references, diagnostics, completion, hover) and 6a (Run and Debug, several at once) are done, as is 7's run as module, with most of 10 (the file watcher, the Edit menu, Find / Replace, Find in Files, the editor context menu, Structure), 12's Settings dialog, and 13's copy and paste in the tree, pulled forward. Run configurations carry environment variables and an env file. Phase 5's breakpoint properties, the Breakpoints window, Mute and the exception breakpoints are in, and Phase 11's New Project, interpreter picker and Create venv. A debugged script's child processes are debugged with it (0.5.9). Set Up Python Tools makes the tools interpreter on the first run (0.7.0). Builds and packages for Linux (x86_64 and 64-bit Raspberry Pi) and Windows come from CI; the macOS one is built by hand. In daily use on the work Mac against live devices through netmiko, and tried on Linux and Windows.
 
-Next: Phase 6's Set Next Statement and Phase 8's thread selector on the debugger's side, Phase 11's Packages view and Replace in Files on the editor's.
+**Frozen on 2026-12-23** for [Phase 14, plugins](#phase-14-plugins-in-progress). Until plugin protocol 1 is frozen, no other phase gets new features; bug fixes and releases go on as before. What is still open below stays as written, and is picked up from here afterwards: Phase 6's Set Next Statement and Phase 8's thread selector on the debugger's side, Phase 11's Packages view and Replace in Files on the editor's.
 
 ## Phase 1: Projects and recents (done)
 
@@ -252,9 +252,16 @@ From a day in PyCharm: the tree and the editor treat every file as a text file i
 | External openers by OS (the menu entry done) | Open In → Associated Application; VS Code's Open with system default | Tree context menu: Open with System Application, through `QDesktopServices::openUrl`, which uses LaunchServices on macOS, `ShellExecute` on Windows, and `xdg-open` on Linux. In settings: a `fileAssociations` map from a glob to `editor`, `system`, or a command line (`{"*.png": "system", "*.drawio": "system", "*.log": "editor"}`). A command entry can be kept per OS (`mac`, `windows`, `linux`). Double-click and Open follow the map, so a `.png` goes straight to Preview instead of the editor. Text stays `editor` unless a glob says otherwise. Built so far: the tree's Open with System App. |
 | Syntax by file type (done) | File Types settings; VS Code's `files.associations` and the language picker in the status bar | Built: `src/filetypes.*` and `src/languagedialog.*`. `syntaxAssociations` in `settings.json` maps a name or a glob to one of the grammar's modes (`{"*.cfg": "cisco_ios"}`): an exact name wins, then the longest glob, then a few names anyeditqt does not know (`*.j2`), then its own guess. The status bar's language button and View → Language choose one for the tab, or write the setting for every file of that kind. |
 
-## Phase 14: Plugins (design)
+## Phase 14: Plugins (in progress)
 
-Things that are useful beside a Python IDE but not part of one, starting with a database client and an SSH client. A plugin is a Python program in its own process and venv, shown in a tab that pybenchide draws from its description. The design, the protocol and the build order are in [docs/PLUGINS.md](docs/PLUGINS.md); nothing is built yet.
+Things that are useful beside a Python IDE but not part of one, starting with a database client and an SSH client. A plugin is a Python program in its own process and venv, shown in a tab that pybenchide draws from its description. The design and the protocol are in [docs/PLUGINS.md](docs/PLUGINS.md), and so is what each step below is done when.
+
+| Step | Status |
+|---|---|
+| 1. Prove it: SQL Bench with SQLite, from a linked folder | In progress. `JsonRpcProcess` is split out of `LspClient`. |
+| 2. Manage it: the Plugins page, venvs, zips | |
+| 3. SSH: the `terminal` part and the SSH plugin | |
+| 4. Freeze protocol 1 | Ends the roadmap freeze. |
 
 ## Known issues
 

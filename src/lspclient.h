@@ -1,10 +1,10 @@
 // src/lspclient.h
 //
-// The wire half of the Language Server Protocol, as DapClient is for DAP:
-// a server process spoken to over its stdin and stdout, JSON-RPC 2.0 inside
-// the same Content-Length framing DAP uses (DapClient::takeMessage and frame
-// do that part for both), and an id -> callback map. What the messages mean
-// for editors is LanguageService's business.
+// The wire half of the Language Server Protocol, as DapClient is for DAP. The
+// process, the framing and the id -> callback map are JsonRpcProcess's; here is
+// what is particular to a language server: how each one is started, what
+// initialize offers, and the answers to what a server asks. What the messages
+// mean for editors is LanguageService's business.
 //
 // THE SERVER is jedi-language-server. It runs under the tools interpreter
 // when one is set (settings.json tools.python), otherwise under the
@@ -27,28 +27,17 @@
 // answered here, minimally, because a server waiting on an answer stalls.
 #pragma once
 
-#include <QByteArray>
-#include <QHash>
 #include <QJsonObject>
-#include <QJsonValue>
-#include <QObject>
-#include <QProcess>
 #include <QString>
-#include <functional>
+#include <QStringList>
 
-class LspClient : public QObject {
+#include "jsonrpcprocess.h"
+
+class LspClient : public JsonRpcProcess {
     Q_OBJECT
 
 public:
-    enum class State { Stopped, Starting, Ready, Failed };
-    Q_ENUM(State)
-
-    // Called with the response's result, or with a non-empty error object
-    // ({code, message}) when the request failed or the server went away.
-    using Callback = std::function<void(const QJsonValue &result, const QJsonObject &error)>;
-
     explicit LspClient(QObject *parent = nullptr);
-    ~LspClient() override;
 
     // Starts jedi-language-server under `python` with `rootDir` as the
     // workspace. `environment`, when set and not `python` itself, is the
@@ -66,65 +55,39 @@ public:
     static QString ruffBeside(const QString &python);
     QStringList ruffRules() const { return rules_; }
 
-    // shutdown, then exit, then a kill if the process has not gone in two
-    // seconds. Safe when nothing runs.
-    void stop();
-
-    State state() const { return state_; }
     QString python() const { return python_; }
     // The interpreter Jedi reads packages from: environment as given to
     // start(), or python() when there was none.
     QString environment() const { return environment_.isEmpty() ? python_ : environment_; }
     QString rootDir() const { return root_; }
-    // Why the last start failed or the server ended: for the status bar.
-    QString lastError() const { return lastError_; }
     // "utf-32", "utf-8" or "utf-16", as agreed at initialize.
     QString positionEncoding() const { return encoding_; }
     QJsonObject serverCapabilities() const { return capabilities_; }
     QString serverName() const { return serverName_; }
 
-    // Only while Ready: before that, the callback is called with an error.
-    int request(const QString &method, const QJsonObject &params, Callback callback);
-    void notify(const QString &method, const QJsonObject &params);
-
     // file:///... for a path, and back.
     static QString uriForPath(const QString &path);
     static QString pathForUri(const QString &uri);
 
-Q_SIGNALS:
-    void stateChanged(LspClient::State state);
-    void notificationReceived(const QString &method, const QJsonObject &params);
-    // stderr and window/logMessage, for the Language Server log.
-    void logMessage(const QString &text);
-    // Every message both ways, as Log Debugger Traffic does for DAP.
-    void traffic(bool outgoing, const QByteArray &json);
+protected:
+    void onInitialized(const QJsonObject &result) override;
+    void onRequest(const QJsonValue &id, const QString &method,
+                   const QJsonObject &params) override;
+    void onNotification(const QString &method, const QJsonObject &params) override;
+    QString exitHint(const QString &stderrTail) const override;
+    QString peerName() const override;
 
 private:
-    void setState(State s);
     void prepare(const QString &python, const QString &rootDir);
-    void launch(const QString &program, const QStringList &args, const QJsonObject &initOptions);
-    void send(const QJsonObject &message);
-    void onReadyRead();
-    void handleMessage(const QJsonObject &msg);
-    void answerServerRequest(const QJsonObject &msg);
-    void failAll(const QString &why);
-    void onFinished(int exitCode, QProcess::ExitStatus status);
+    void launchServer(const QString &program, const QStringList &args,
+                      const QJsonObject &initOptions);
 
-    QProcess process_;
-    QByteArray buffer_;
-    QByteArray stderrTail_;
-    State state_ = State::Stopped;
     QString python_;
     QString environment_;  // empty: python_'s own
     QString root_;
     QStringList rules_;  // ruff's; empty for jedi
     bool ruff_ = false;
-    QString lastError_;
     QString encoding_ = QStringLiteral("utf-16");
     QString serverName_;
     QJsonObject capabilities_;
-    QJsonObject initMessage_;  // sent when the process has started
-    int nextId_ = 1;
-    bool stopping_ = false;
-    QHash<int, Callback> pending_;
 };

@@ -5,11 +5,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
-#include <QJsonDocument>
-#include <QTimer>
 #include <QUrl>
-
-#include "dapclient.h"
 
 namespace {
 
@@ -18,65 +14,19 @@ namespace {
 const char *kLauncher =
     "import sys; from jedi_language_server.cli import cli; sys.exit(cli())";
 
-QJsonObject errorObject(int code, const QString &message) {
-    return QJsonObject{{"code", code}, {"message", message}};
-}
-
 }  // namespace
 
-LspClient::LspClient(QObject *parent) : QObject(parent) {
-    process_.setReadChannel(QProcess::StandardOutput);
-    connect(&process_, &QProcess::readyReadStandardOutput, this, &LspClient::onReadyRead);
-    connect(&process_, &QProcess::readyReadStandardError, this, [this] {
-        const QByteArray err = process_.readAllStandardError();
-        stderrTail_ = (stderrTail_ + err).right(4000);
-        Q_EMIT logMessage(QString::fromUtf8(err));
-    });
-    connect(&process_, &QProcess::finished, this, &LspClient::onFinished);
-    connect(&process_, &QProcess::started, this, [this] {
-        if (!initMessage_.isEmpty()) send(initMessage_);
-        initMessage_ = {};
-    });
-    connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
-        if (e != QProcess::FailedToStart) return;
-        lastError_ = tr("could not start %1: %2").arg(process_.program(), process_.errorString());
-        failAll(lastError_);
-        setState(State::Failed);
-    });
-}
-
-LspClient::~LspClient() {
-    process_.disconnect(this);
-    if (process_.state() != QProcess::NotRunning) {
-        process_.kill();
-        process_.waitForFinished(1000);
-    }
-}
-
-void LspClient::setState(State s) {
-    if (state_ == s) return;
-    state_ = s;
-    Q_EMIT stateChanged(s);
-}
+LspClient::LspClient(QObject *parent) : JsonRpcProcess(parent) {}
 
 void LspClient::prepare(const QString &python, const QString &rootDir) {
-    if (process_.state() != QProcess::NotRunning) {
-        stopping_ = true;  // its end is expected, not a failure
-        process_.kill();
-        process_.waitForFinished(1000);
-    }
-    failAll(tr("language server restarted"));
+    reset();
     python_ = python;
     environment_.clear();
     rules_.clear();
     ruff_ = false;
     root_ = rootDir;
-    buffer_.clear();
-    stderrTail_.clear();
-    lastError_.clear();
     capabilities_ = {};
     encoding_ = QStringLiteral("utf-16");
-    stopping_ = false;
 }
 
 void LspClient::start(const QString &python, const QString &rootDir,
@@ -88,8 +38,7 @@ void LspClient::start(const QString &python, const QString &rootDir,
     // the status bar says "Python LS" over a server that answers nothing. Say
     // so up front, as a missing jedi-language-server is.
     if (!environment_.isEmpty() && !QFileInfo(environment_).isExecutable()) {
-        lastError_ = tr("the project interpreter %1 was not found").arg(environment_);
-        setState(State::Failed);
+        fail(tr("the project interpreter %1 was not found").arg(environment_));
         return;
     }
     // jedi-language-server's own options: diagnostics as the file is edited,
@@ -101,7 +50,7 @@ void LspClient::start(const QString &python, const QString &rootDir,
                                                  {"didSave", true}}}};
     if (!environment_.isEmpty())
         init.insert("workspace", QJsonObject{{"environmentPath", environment_}});
-    launch(python, {QStringLiteral("-c"), QString::fromLatin1(kLauncher)}, init);
+    launchServer(python, {QStringLiteral("-c"), QString::fromLatin1(kLauncher)}, init);
 }
 
 QString LspClient::ruffBeside(const QString &python) {
@@ -140,20 +89,15 @@ void LspClient::startRuff(const QString &python, const QString &rootDir,
     // a Python that waits for it, and stopping that leaves ruff to notice.
     const QString ruff = ruffBeside(python);
     if (ruff.isEmpty())
-        launch(python, {QStringLiteral("-m"), QStringLiteral("ruff"), QStringLiteral("server")},
-               QJsonObject{{"settings", settings}});
+        launchServer(python,
+                     {QStringLiteral("-m"), QStringLiteral("ruff"), QStringLiteral("server")},
+                     QJsonObject{{"settings", settings}});
     else
-        launch(ruff, {QStringLiteral("server")}, QJsonObject{{"settings", settings}});
+        launchServer(ruff, {QStringLiteral("server")}, QJsonObject{{"settings", settings}});
 }
 
-void LspClient::launch(const QString &program, const QStringList &args,
-                       const QJsonObject &initOptions) {
-    setState(State::Starting);
-    process_.setWorkingDirectory(root_);
-    process_.setProgram(program);
-    process_.setArguments(args);
-    // initialize goes out once the process exists, as DebugSession's does;
-    // the server reads it when its Python is up, so a slow start is no race.
+void LspClient::launchServer(const QString &program, const QStringList &args,
+                             const QJsonObject &initOptions) {
     const QJsonObject caps{
         // utf-32 first: jedi-language-server hands Jedi's columns, which count
         // characters, straight through whatever was agreed. Under utf-8 every
@@ -184,158 +128,59 @@ void LspClient::launch(const QString &program, const QStringList &args,
         {"capabilities", caps},
     };
     params.insert("initializationOptions", initOptions);
-    const int id = nextId_++;
-    pending_.insert(id, [this](const QJsonValue &result, const QJsonObject &error) {
-        if (!error.isEmpty()) {
-            if (lastError_.isEmpty()) lastError_ = error.value("message").toString();
-            setState(State::Failed);
-            return;
-        }
-        const QJsonObject r = result.toObject();
-        capabilities_ = r.value("capabilities").toObject();
-        encoding_ = capabilities_.value("positionEncoding").toString(QStringLiteral("utf-16"));
-        serverName_ = r.value("serverInfo").toObject().value("name").toString();
-        send(QJsonObject{{"jsonrpc", "2.0"}, {"method", "initialized"}, {"params", QJsonObject{}}});
-        setState(State::Ready);
-    });
-    initMessage_ = QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", "initialize"},
-                               {"params", params}};
-    process_.start();
+    launch(program, args, root_, params);
 }
 
-void LspClient::stop() {
-    if (process_.state() == QProcess::NotRunning) {
-        failAll(tr("language server stopped"));
-        setState(State::Stopped);
-        return;
-    }
-    stopping_ = true;
-    if (state_ == State::Ready) {
-        const int id = nextId_++;
-        pending_.insert(id, [this](const QJsonValue &, const QJsonObject &) {
-            send(QJsonObject{{"jsonrpc", "2.0"}, {"method", "exit"}, {"params", QJsonObject{}}});
-            process_.closeWriteChannel();
-        });
-        send(QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", "shutdown"}});
-    }
-    QTimer::singleShot(2000, this, [this] {
-        if (stopping_ && process_.state() != QProcess::NotRunning) process_.kill();
-    });
+void LspClient::onInitialized(const QJsonObject &result) {
+    capabilities_ = result.value("capabilities").toObject();
+    encoding_ = capabilities_.value("positionEncoding").toString(QStringLiteral("utf-16"));
+    serverName_ = result.value("serverInfo").toObject().value("name").toString();
+    sendNotification(QStringLiteral("initialized"), {});
 }
 
-int LspClient::request(const QString &method, const QJsonObject &params, Callback callback) {
-    if (state_ != State::Ready) {
-        if (callback) callback(QJsonValue(), errorObject(-32002, tr("language server not ready")));
-        return 0;
-    }
-    const int id = nextId_++;
-    if (callback) pending_.insert(id, std::move(callback));
-    send(QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}});
-    return id;
+void LspClient::onNotification(const QString &method, const QJsonObject &params) {
+    if (method == QLatin1String("window/logMessage") ||
+        method == QLatin1String("window/showMessage"))
+        Q_EMIT logMessage(params.value("message").toString() + "\n");
 }
 
-void LspClient::notify(const QString &method, const QJsonObject &params) {
-    if (state_ != State::Ready) return;
-    send(QJsonObject{{"jsonrpc", "2.0"}, {"method", method}, {"params", params}});
-}
-
-void LspClient::send(const QJsonObject &message) {
-    Q_EMIT traffic(true, QJsonDocument(message).toJson(QJsonDocument::Compact));
-    process_.write(DapClient::frame(message));
-}
-
-void LspClient::onReadyRead() {
-    buffer_.append(process_.readAllStandardOutput());
-    for (;;) {
-        QByteArray body;
-        QString err;
-        if (!DapClient::takeMessage(buffer_, &body, &err)) {
-            if (!err.isEmpty()) {
-                Q_EMIT logMessage(tr("[pybenchide] bad message from the language server: %1\n")
-                                      .arg(err));
-                buffer_.clear();
-            }
-            return;
-        }
-        Q_EMIT traffic(false, body);
-        const QJsonDocument doc = QJsonDocument::fromJson(body);
-        if (doc.isObject()) handleMessage(doc.object());
-    }
-}
-
-void LspClient::handleMessage(const QJsonObject &msg) {
-    const bool hasId = msg.contains("id");
-    const bool hasMethod = msg.contains("method");
-    if (hasId && !hasMethod) {
-        const int id = msg.value("id").toInt();
-        const Callback cb = pending_.take(id);
-        if (cb) cb(msg.value("result"), msg.value("error").toObject());
-    } else if (hasId && hasMethod) {
-        answerServerRequest(msg);
-    } else if (hasMethod) {
-        const QString method = msg.value("method").toString();
-        const QJsonObject params = msg.value("params").toObject();
-        if (method == QLatin1String("window/logMessage") ||
-            method == QLatin1String("window/showMessage"))
-            Q_EMIT logMessage(params.value("message").toString() + "\n");
-        Q_EMIT notificationReceived(method, params);
-    }
-}
-
-void LspClient::answerServerRequest(const QJsonObject &msg) {
-    const QString method = msg.value("method").toString();
-    QJsonObject reply{{"jsonrpc", "2.0"}, {"id", msg.value("id")}};
+void LspClient::onRequest(const QJsonValue &id, const QString &method,
+                          const QJsonObject &params) {
     if (method == QLatin1String("workspace/configuration")) {
         // No settings of our own: one null per item asked for, which a server
         // reads as "use your defaults".
         QJsonArray nulls;
-        const QJsonArray items = msg.value("params").toObject().value("items").toArray();
+        const QJsonArray items = params.value("items").toArray();
         for (int i = 0; i < items.size(); ++i) nulls.append(QJsonValue());
-        reply.insert("result", nulls);
+        reply(id, nulls);
     } else if (method == QLatin1String("window/workDoneProgress/create") ||
                method == QLatin1String("client/registerCapability") ||
                method == QLatin1String("client/unregisterCapability") ||
                method == QLatin1String("window/showMessageRequest")) {
-        reply.insert("result", QJsonValue());
+        reply(id, QJsonValue());
     } else {
-        reply.insert("error", errorObject(-32601, QStringLiteral("not supported: ") + method));
+        JsonRpcProcess::onRequest(id, method, params);
     }
-    send(reply);
 }
 
-void LspClient::failAll(const QString &why) {
-    QHash<int, Callback> dead;
-    dead.swap(pending_);
-    for (auto it = dead.begin(); it != dead.end(); ++it)
-        if (it.value()) it.value()(QJsonValue(), errorObject(-32097, why));
+QString LspClient::peerName() const {
+    return ruff_ ? QStringLiteral("ruff") : tr("the language server");
 }
 
-void LspClient::onFinished(int exitCode, QProcess::ExitStatus status) {
-    const bool expected = stopping_;
-    stopping_ = false;
-    if (!expected) {
-        // The usual cause: the server's Python has no jedi-language-server.
-        const QString tail = QString::fromUtf8(stderrTail_);
-        if (tail.contains(QLatin1String("No module named 'jedi_language_server'")) ||
-            tail.contains(QLatin1String("No module named jedi_language_server")))
-            lastError_ = tr("jedi-language-server is not installed for %1 (use Help > Set Up "
-                            "Python Tools, or %2 -m pip install jedi-language-server)")
-                             .arg(python_, python_);
-        else if (ruff_ && tail.contains(QLatin1String("No module named")) &&
-                 tail.contains(QLatin1String("ruff")))
-            lastError_ = tr("ruff is not installed for %1, so undefined names and unused imports "
-                            "are not marked (use Help > Set Up Python Tools, or %1 -m pip "
-                            "install ruff)")
-                             .arg(python_);
-        else if (lastError_.isEmpty())
-            lastError_ = status == QProcess::CrashExit
-                             ? (ruff_ ? tr("ruff crashed") : tr("the language server crashed"))
-                             : (ruff_ ? tr("ruff exited (code %1)")
-                                         : tr("the language server exited (code %1)"))
-                                   .arg(exitCode);
-    }
-    failAll(lastError_.isEmpty() ? tr("language server stopped") : lastError_);
-    setState(expected ? State::Stopped : State::Failed);
+QString LspClient::exitHint(const QString &stderrTail) const {
+    // The usual cause: the server's Python has no jedi-language-server.
+    if (stderrTail.contains(QLatin1String("No module named 'jedi_language_server'")) ||
+        stderrTail.contains(QLatin1String("No module named jedi_language_server")))
+        return tr("jedi-language-server is not installed for %1 (use Help > Set Up "
+                  "Python Tools, or %2 -m pip install jedi-language-server)")
+            .arg(python_, python_);
+    if (ruff_ && stderrTail.contains(QLatin1String("No module named")) &&
+        stderrTail.contains(QLatin1String("ruff")))
+        return tr("ruff is not installed for %1, so undefined names and unused imports "
+                  "are not marked (use Help > Set Up Python Tools, or %1 -m pip "
+                  "install ruff)")
+            .arg(python_);
+    return QString();
 }
 
 QString LspClient::uriForPath(const QString &path) {
