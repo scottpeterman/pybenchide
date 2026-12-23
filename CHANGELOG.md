@@ -2,6 +2,21 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## Unreleased
+
+**New**
+
+- **Go to File** (Cmd+P on a Mac, Ctrl+Shift+N or Ctrl+P elsewhere): type part of a name, and `name:42` for a line.
+- **A menu on the tabs:** Close Others, Close to the Right, Close All, Copy Path and Reveal, and Reopen Closed Tab (Cmd/Ctrl+Shift+T).
+- **Binary files no longer open as text:** pybenchide asks, and offers the system's app or the file manager. Text files over 10 MB ask first.
+- **In the project tree:** Open with System App, and Duplicate.
+- **View → Word Wrap and Zoom.**
+
+**Fixed**
+
+- The test suite no longer writes to the user's own settings on Windows and macOS.
+- New Project remembers its last folder with the rest of the saved state. The folder it had is forgotten once.
+
 ## 0.7.0 (2026-12-22)
 
 **New**

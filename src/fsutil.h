@@ -12,6 +12,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <atomic>
+
 namespace fsutil {
 
 // Explorer's ordering (StrCmpLogicalW): runs of digits compare as numbers, so
@@ -23,6 +25,9 @@ int naturalCompare(const QString &a, const QString &b);
 // Shows path selected in Finder, Explorer, or the desktop's file manager.
 bool revealInFileManager(const QString &path);
 QString fileManagerName();  // "Finder", "Explorer", "Files"
+// Opens path as a double-click in the file manager would: LaunchServices,
+// ShellExecute or xdg-open. False if that could not be started.
+bool openWithSystem(const QString &path);
 
 // How paths and names compare on this platform: case-insensitive on macOS
 // and Windows, sensitive elsewhere.
@@ -60,5 +65,17 @@ constexpr int kBinarySniffBytes = 8192;
 // A NUL in the first kBinarySniffBytes: what both PyCharm and VS Code use to
 // call a file binary. UTF-16 text fails it too, as it does there.
 bool looksBinary(const QByteArray &head);
+// The file at path is binary: by its extension for the kinds that can go
+// 8 KB without a NUL (a PDF) or be empty, otherwise by its first bytes.
+bool isBinaryFile(const QString &path);
+// Opening it with the system runs it: .exe, .bat, .app and so on.
+bool isProgram(const QString &path);
+
+// Every file under root, folders first and naturally sorted, as the tree
+// lists them. Left out: names `exclude` matches, symlinked folders, and any
+// folder with a pyvenv.cfg, whatever its name. `only` keeps just the names it
+// matches, unless it is empty. For a worker thread; stops early on cancel.
+QStringList listFiles(const QString &root, const NameFilter &exclude, const NameFilter &only,
+                      const std::atomic<bool> &cancel);
 
 }  // namespace fsutil

@@ -641,6 +641,11 @@ QMenu *ProjectTree::buildContextMenu(QTreeWidgetItem *item) {
             }
             menu->addAction(tr("Open"), this, [this, path] { emit fileOpenRequested(path); })
                 ->setObjectName("treeOpen");
+            menu->addAction(tr("Open with System App"), this, [this, path] {
+                if (!fsutil::openWithSystem(path))
+                    emit errorOccurred(tr("no application opened %1")
+                                           .arg(QDir::toNativeSeparators(path)));
+            })->setObjectName("treeOpenSystem");
             menu->addSeparator();
         }
         // New goes into the folder clicked, or the folder of the file
@@ -692,6 +697,8 @@ QMenu *ProjectTree::buildContextMenu(QTreeWidgetItem *item) {
         menu->addSeparator();
         if (!many) {
             const QString one = movable.first();
+            menu->addAction(tr("Duplicate"), this, [this, one] { duplicatePath(one); })
+                ->setObjectName("treeDuplicate");
             QAction *ren = menu->addAction(tr("Rename..."), this, [this, one] { askRename(one); });
             ren->setObjectName("treeRename");
             ren->setShortcut(QKeySequence(Qt::Key_F2));
@@ -872,6 +879,14 @@ fileops::FileJob *ProjectTree::pasteTo(const QString &dir, const QString &newNam
                                      f.paths, dir, f.paths.size() == 1 ? newName : QString());
     if (job && f.cut) m_cutJobs.insert(job);
     return job;
+}
+
+fileops::FileJob *ProjectTree::duplicatePath(const QString &path) {
+    const QFileInfo fi(path);
+    if (samePath(clean(path), m_root) || !fileops::pathExists(path)) return nullptr;
+    const QString dir = fi.absolutePath();
+    return transfer(fileops::OpKind::Copy, {path}, dir,
+                    fileops::copyName(dir, fi.fileName(), fi.isDir()));
 }
 
 fileops::FileJob *ProjectTree::transfer(fileops::OpKind kind, const QStringList &sources,
