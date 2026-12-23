@@ -5,6 +5,7 @@
 // other file; MainWindow's interface is mainwindow.h.
 #pragma once
 
+#include "appstate.h"
 #include "mainwindow.h"
 
 #include <QAction>

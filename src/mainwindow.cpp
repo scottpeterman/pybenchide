@@ -396,7 +396,7 @@ void MainWindow::buildDocks() {
 }
 
 void MainWindow::loadSettings() {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     loadAppRunSettings();
     trafficAct_->setChecked(s.value("logTraffic", false).toBool());
     {
@@ -415,7 +415,7 @@ void MainWindow::loadSettings() {
 }
 
 void MainWindow::loadAppRunSettings() {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     restoring_ = true;
     pythonEdit_->setText(s.value("python").toString());
     argsEdit_->setText(s.value("args").toString());
@@ -428,7 +428,7 @@ void MainWindow::loadAppRunSettings() {
 
 void MainWindow::saveSettings() {
     if (restoring_) return;  // half-restored state is not worth keeping
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     s.setValue("logTraffic", trafficAct_->isChecked());
     s.setValue("runInTerminal", runInTermAct_->isChecked());
     s.setValue("stepIntoLibraries", stepIntoLibAct_->isChecked());
@@ -505,7 +505,7 @@ void MainWindow::closeEvent(QCloseEvent *e) {
     }
     stopAll();
     for (TerminalTab *t : terminals()) t->terminate();
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     s.setValue("geometry", saveGeometry());
     s.setValue("state", saveState());
     saveSettings();

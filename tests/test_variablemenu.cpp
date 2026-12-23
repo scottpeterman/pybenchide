@@ -8,10 +8,10 @@
 #include <QFile>
 #include <QLineEdit>
 #include <QPlainTextEdit>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 
+#include "appstate.h"
 #include "mainwindow.h"
 #include "testutil.h"
 
@@ -94,7 +94,7 @@ TEST(variables_items_know_the_expression_they_evaluate_to) {
     p.w->addWatch("len(big)");
     QTreeWidget *wt = p.w->watchTree();
     CHECK(p.w->expressionOf(wt->topLevelItem(wt->topLevelItemCount() - 1)) == "len(big)");
-    QSettings("pybenchide", "pybenchide").remove("watches");
+    appState().remove("watches");
 }
 
 TEST(evaluate_from_a_variable_opens_on_it_and_recentres_from_the_result) {

@@ -185,6 +185,7 @@ add_library(pybenchide_lib STATIC
     src/filewatch.h
     src/appearance.cpp
     src/appearance.h
+    src/appstate.h
     src/appsettings.cpp
     src/appsettings.h
     src/evaluatedialog.cpp
