@@ -9,9 +9,9 @@ A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser en
 ## What it does
 
 - **Debug:** breakpoints with conditions, hit counts and log messages, stepping (into libraries if you want), variables, watches, Evaluate Expression, and exception breakpoints. Child processes are debugged too.
-- **Run and Debug side by side:** any number of scripts at once, each in its own tab. Run has no debugger in it, so it costs no more than a shell.
+- **Run and Debug side by side:** any number of scripts at once, each in its own tab with clickable tracebacks. Run has no debugger in it, so it costs no more than a shell.
 - **Run configurations:** scripts or modules (`python -m`), with arguments, working directory, interpreter, environment variables and a `.env` file.
-- **Code intelligence:** completion, signature help, hover, Go to Definition, Find References and syntax errors, from your project's own venv.
+- **Code intelligence:** completion, signature help, hover, Go to Definition, Find References, Structure and syntax errors, from your project's own venv.
 - **Projects:** New Project with a venv, a project tree with full file management, Go to File, Find in Files, and an interpreter picker.
 - **Terminals:** local shells in the bottom panel with the venv activated, and Run in Terminal for `input()`, `getpass` and curses.
 - **Light and dark,** following the desktop or set by hand.
@@ -52,7 +52,7 @@ Or [build it from source](docs/BUILDING.md).
 
 ## Status
 
-Early, and in daily use on real network automation scripts. CI builds, tests and packages every release on Linux (x86_64 and 64-bit Raspberry Pi), macOS and Windows; Windows sees the least daily use. [Known gaps](docs/GUIDE.md#known-gaps) and the [roadmap](ROADMAP.md) say what is missing and what comes next.
+Early, and in daily use on real network automation scripts. CI builds, tests and packages every release on Linux (x86_64 and 64-bit Raspberry Pi) and Windows, and the macOS package is built by hand; Windows sees the least daily use. [Known gaps](docs/GUIDE.md#known-gaps) and the [roadmap](ROADMAP.md) say what is missing and what comes next.
 
 ## Documentation
 

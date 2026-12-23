@@ -9,6 +9,7 @@
 
 void MainWindow::applyAppSettings() {
     applyFonts();
+    applyFileTypes();
     // A new tools interpreter takes over the language server at once; the
     // debugger picks it up at the next run.
     if (settings_.toolsPython() != lspToolsPython_ && lang_.state() != LspClient::State::Stopped)

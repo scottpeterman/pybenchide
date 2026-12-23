@@ -182,6 +182,9 @@ RunInstance *MainWindow::createRun(const QString &key, const QString &title) {
     inst->console->setReadOnly(true);
     inst->console->setFont(mono);
     inst->console->setMaximumBlockCount(20000);
+    inst->links = new OutputLinks(inst->console);
+    inst->links->setDark(dark_);
+    connect(inst->links, &OutputLinks::activated, this, &MainWindow::openOutputLink);
     inst->repl = new QLineEdit(inst->box);
     inst->repl->setObjectName("repl");
     inst->repl->setFont(mono);
@@ -323,6 +326,7 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
                   false);
     for (const QString &w : t.envWarnings)
         appendRun(inst, tr("[pybenchide] env: skipped %1\n").arg(w), true);
+    inst->links->setBaseDir(t.cwd.isEmpty() ? QFileInfo(t.script).absolutePath() : t.cwd);
     if (t.module.isEmpty())
         inst->start(t.script, runargs::split(t.args), t.cwd);
     else

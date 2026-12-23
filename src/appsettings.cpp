@@ -148,6 +148,7 @@ bool AppSettings::load(QString *error) {
         toolsPython_.clear();
         toolsPythonRaw_.clear();
         splashSeconds_ = kSplashSeconds;
+        fileTypes_.clear();
         watch();
         return true;
     }
@@ -200,6 +201,23 @@ bool AppSettings::load(QString *error) {
             *error = QDir::toNativeSeparators(path_) + ": splash is not true, false or seconds";
         return false;
     }
+    filetypes::Map types;
+    const QJsonValue ft = doc.object().value("syntaxAssociations");
+    if (!ft.isUndefined() && !ft.isNull() && !ft.isObject()) {
+        if (error) *error = QDir::toNativeSeparators(path_) + ": syntaxAssociations is not an object";
+        return false;
+    }
+    const QJsonObject fto = ft.toObject();
+    for (auto it = fto.begin(); it != fto.end(); ++it) {
+        if (!it.value().isString()) {
+            if (error)
+                *error = QStringLiteral("%1: syntaxAssociations \"%2\" is not the name of a language")
+                             .arg(QDir::toNativeSeparators(path_), it.key());
+            return false;
+        }
+        types.insert(it.key(), it.value().toString().trimmed().toLower());
+    }
+    fileTypes_ = types;
     ui_ = ui;
     editor_ = editor;
     terminal_ = terminal;
@@ -222,8 +240,34 @@ AppSettings::Values AppSettings::values() const {
 
 bool AppSettings::write(const Values &v, QString *error) {
     if (v == values() && QFileInfo::exists(path_)) return true;
-    const QString shown = QDir::toNativeSeparators(path_);
     QJsonObject root;
+    if (!readRoot(&root, error)) return false;
+    QJsonObject fonts = root.value("fonts").toObject();
+    fonts.insert("ui", specJson(v.ui));
+    fonts.insert("editor", specJson(v.editor));
+    fonts.insert("terminal", specJson(v.terminal));
+    root.insert("fonts", fonts);
+    QJsonObject tools = root.value("tools").toObject();
+    tools.insert("python", v.toolsPython.trimmed());
+    root.insert("tools", tools);
+    // A number of seconds from before stays while the splash stays on.
+    if (v.splash != splash() || !root.contains("splash")) root.insert("splash", v.splash);
+
+    return saveRoot(root, error);
+}
+
+bool AppSettings::setFileType(const QString &pattern, const QString &mode, QString *error) {
+    QJsonObject root;
+    if (!readRoot(&root, error)) return false;
+    QJsonObject types = root.value("syntaxAssociations").toObject();
+    if (mode.isEmpty()) types.remove(pattern);
+    else types.insert(pattern, mode);
+    root.insert("syntaxAssociations", types);
+    return saveRoot(root, error);
+}
+
+bool AppSettings::readRoot(QJsonObject *root, QString *error) const {
+    const QString shown = QDir::toNativeSeparators(path_);
     if (QFileInfo::exists(path_)) {
         QFile in(path_);
         if (!in.open(QIODevice::ReadOnly)) {
@@ -241,19 +285,13 @@ bool AppSettings::write(const Values &v, QString *error) {
                              .arg(shown);
             return false;
         }
-        root = doc.object();
+        *root = doc.object();
     }
-    QJsonObject fonts = root.value("fonts").toObject();
-    fonts.insert("ui", specJson(v.ui));
-    fonts.insert("editor", specJson(v.editor));
-    fonts.insert("terminal", specJson(v.terminal));
-    root.insert("fonts", fonts);
-    QJsonObject tools = root.value("tools").toObject();
-    tools.insert("python", v.toolsPython.trimmed());
-    root.insert("tools", tools);
-    // A number of seconds from before stays while the splash stays on.
-    if (v.splash != splash() || !root.contains("splash")) root.insert("splash", v.splash);
+    return true;
+}
 
+bool AppSettings::saveRoot(const QJsonObject &root, QString *error) {
+    const QString shown = QDir::toNativeSeparators(path_);
     QDir().mkpath(QFileInfo(path_).absolutePath());
     const QByteArray out = QJsonDocument(root).toJson(QJsonDocument::Indented);
     QString why;
@@ -344,6 +382,7 @@ void AppSettings::onFileEvent() {
     if (!QFileInfo::exists(path_)) return;  // mid-rename, or deleted: keep what we have
     const FontSpec ui = ui_, editor = editor_, terminal = terminal_;
     const QString tools = toolsPython_;
+    const filetypes::Map types = fileTypes_;
     QString err;
     if (!load(&err)) {
         Q_EMIT loadFailed(err);
@@ -353,7 +392,7 @@ void AppSettings::onFileEvent() {
         return a.family == b.family && a.size == b.size;
     };
     if (same(ui, ui_) && same(editor, editor_) && same(terminal, terminal_) &&
-        tools == toolsPython_)
+        tools == toolsPython_ && types == fileTypes_)
         return;
     Q_EMIT changed();
 }

@@ -106,6 +106,7 @@ void LspClient::start(const QString &python, const QString &rootDir,
                            QJsonObject{{"snippetSupport", false},
                                        {"documentationFormat", QJsonArray{"plaintext", "markdown"}}}}}},
              {"signatureHelp", QJsonObject{}},
+             {"documentSymbol", QJsonObject{{"hierarchicalDocumentSymbolSupport", true}}},
          }},
         {"window", QJsonObject{{"workDoneProgress", false}}},
     };

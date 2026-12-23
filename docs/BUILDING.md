@@ -53,6 +53,16 @@ Python and debugpy are not in the bundle. Started from Finder or the Dock, the a
 
 Licence texts for everything the binary carries go into `Contents/Resources`; see `THIRD_PARTY_NOTICES.md`.
 
+CI does not build macOS, so for a release the zip is made on a Mac and added by hand. The bundle script does not run the tests; the first three lines do. The last one needs the release to exist, so wait for the tag's run to publish it (or drag both files onto the release page):
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=~/Qt/6.10.3/macos
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+./scripts/bundle-mac.sh --qt ~/Qt/6.10.3/macos --zip
+gh release upload v0.8.0 dist/pybenchide-0.8.0-macos-arm64.zip dist/pybenchide-0.8.0-macos-arm64.zip.sha256
+```
+
 ## Packaging (Windows)
 
 From an "x64 Native Tools Command Prompt for VS 2022" (it sets the variables that locate the MSVC runtime; a plain prompt with `cl.exe` on PATH builds, but the deployment then quietly leaves the runtime out):

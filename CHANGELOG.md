@@ -2,15 +2,27 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased
+## 0.8.0 (2026-12-23)
 
 **New**
 
+- **Structure** (View → Structure; Alt+7, Cmd+7 on a Mac): the current file's classes, functions and variables, nested as they are in it. Click one to go there. It selects the one the caret is in. Closed until you open it.
+- **Clickable tracebacks:** `File "x.py", line 42` in a run's output opens that line, and so does the `x.py:42:` that pytest and warnings print. Library code opens read-only.
+- **Line and column in the status bar,** with how much is selected. Click it for Go to Line.
+- **Language:** the status bar shows what a file is coloured as. Click it to choose another, for the tab or for every file of that kind (`syntaxAssociations` in `settings.json`: `*.cfg` as Cisco IOS, say). `.j2` files are now coloured as Jinja.
+- **Save As** (Ctrl+Shift+S, Cmd+Shift+S on a Mac) and **Save All** (Cmd+Option+S on a Mac).
 - **Run to Cursor** (Alt+F9, Option+F9 on a Mac), also on the editor's and the marker lane's right-click menus.
 - **Rerun** (Ctrl+Shift+F5, Cmd+Shift+F5 on a Mac) and a toolbar button: starts the selected run again without asking.
 - **Return values:** after stepping out of a call, or over one, Variables shows what it returned.
 - **Remove once hit,** in Edit Breakpoint.
 - **`~` in arguments** is your home folder, as in a shell: `~/.ssh/id_rsa` no longer reaches the script as typed.
+
+**Fixed**
+
+- **Memory corruption in terminal tabs:** a program that filled a line to the last column and then inserted or deleted characters could make the terminal write outside the line, and crash later. Fixed in anytermqt.
+- **Go to Line** counts characters, not bytes, so `42:7` is right on a line with accents or other non-ASCII text.
+
+Your settings and projects carry over from 0.7.0 unchanged.
 
 ## 0.7.0 (2026-12-23)
 

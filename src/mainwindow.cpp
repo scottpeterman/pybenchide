@@ -5,6 +5,8 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include "structureview.h"
+
 #include <QFontInfo>
 #include <QTabBar>
 
@@ -105,6 +107,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         updateActions();
         updateLibraryBar();
         updateDiskBar();
+        updateStatus();
+        structureTimer_.start(0);
         if (findBar_) {
             findBar_->setEditor(currentEditor());
             if (findBar_->isVisible()) findBar_->refresh();
@@ -156,12 +160,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 #endif
     if (!settingsOk)
         appendConsole(tr("[pybenchide] settings not applied: %1\n").arg(settingsError), true);
+    applyFileTypes();  // no tabs yet: says so if settings.json names no such language
 
     assist_ = new CodeAssist(&lang_, [this] { return session(); },
                              [this] { return currentFrameId_; }, this);
     lspLabel_ = new QLabel(this);
     lspLabel_->setObjectName("languageServerStatus");
     statusBar()->addPermanentWidget(lspLabel_);
+    buildStatus();
     stateLabel_ = new QLabel(tr("Idle"), this);
     statusBar()->addPermanentWidget(stateLabel_);
     // While Mute Breakpoints is on, so it is not forgotten.
@@ -173,6 +179,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     assist_->setLaneTip([this](EditorWidget *ed, int row) { return breakpointTip(ed, row); });
     connect(&lang_, &LanguageService::stateChanged, this, [this](LspClient::State s) {
         updateLanguageStatus();
+        structureTimer_.start(0);
         if (s == LspClient::State::Failed && !lang_.client()->lastError().isEmpty())
             appendConsole(tr("[pybenchide] language server: %1\n").arg(lang_.client()->lastError()),
                           true);
@@ -384,6 +391,7 @@ void MainWindow::buildDocks() {
     tree_ = new ProjectTree(this);
     treeDock_ = dock(tr("Project"), "projectDock", tree_, Qt::LeftDockWidgetArea);
     treeDock_->hide();  // until a project is open
+    buildStructure();
     // Full height on the left, as PyCharm's Project window: the console
     // stops at its edge instead of running underneath it.
     setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
@@ -630,6 +638,9 @@ void MainWindow::applyEditorColors(bool dark) {
     palette_ = dark ? acedqt::Palette::tomorrowNight() : acedqt::Palette::dayfold();
     for (EditorWidget *ed : std::as_const(editors_)) ed->setEditorPalette(palette_);
     for (TerminalTab *t : terminals()) applyTerminalColors(t);
+    for (RunInstance *inst : std::as_const(runs_))
+        if (inst->links) inst->links->setDark(dark);
+    if (structure_) structure_->setDark(dark);
     for (EditorWidget *ed : std::as_const(editors_)) showDiagnosticBands(ed);
     // The band behind the line the debugger stopped on is the palette's too.
     for (Decoration &d : decorations_) {

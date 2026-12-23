@@ -39,6 +39,16 @@ void MainWindow::buildActions() {
         if (EditorWidget *ed = currentEditor()) saveEditor(ed);
     });
     saveAct_->setShortcut(QKeySequence::Save);
+    saveAct_->setObjectName("save");
+    saveAsAct_ = file->addAction(tr("Save &As..."), this, [this] { saveAsDialog(); });
+    saveAsAct_->setObjectName("saveAs");
+    saveAsAct_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    saveAllAct_ = file->addAction(tr("Save A&ll"), this, [this] { saveAll(); });
+    saveAllAct_->setObjectName("saveAll");
+#ifdef Q_OS_MACOS
+    // Off the Mac, Ctrl+Alt+S is Settings, as in PyCharm.
+    saveAllAct_->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
+#endif
     file->addSeparator();
     // PyCharm's keys: Cmd+, on a Mac, where Qt moves it to the application
     // menu as Settings..., and Ctrl+Alt+S elsewhere.
@@ -315,6 +325,8 @@ void MainWindow::buildActions() {
         for (EditorWidget *ed : std::as_const(editors_)) ed->setSoftWrap(on);
         appState().setValue("wordWrap", on);
     });
+    languageAct_ = view->addAction(tr("&Language..."), this, [this] { languageDialog(); });
+    languageAct_->setObjectName("language");
     QAction *openSettings = view->addAction(tr("Open &Settings File"), this,
                                             [this] { openPath(settings_.path()); });
     openSettings->setObjectName("openSettings");
@@ -508,6 +520,12 @@ void MainWindow::updateActions() {
     closeProjectAct_->setEnabled(!any && project_);
     recentMenu_->setEnabled(!any);
     reopenTabAct_->setEnabled(!closedTabs_.isEmpty());
+    EditorWidget *ed = currentEditor();
+    saveAct_->setEnabled(ed != nullptr);
+    saveAsAct_->setEnabled(ed && !libraryEditors_.contains(ed));
+    languageAct_->setEnabled(ed != nullptr);
+    saveAllAct_->setEnabled(std::any_of(editors_.cbegin(), editors_.cend(),
+                                        [](EditorWidget *e) { return e->isModified(); }));
 }
 
 void MainWindow::updateTitle() {

@@ -158,27 +158,9 @@ void MainWindow::onPathRenamed(const QString &from, const QString &to) {
     for (auto it = editors_.cbegin(); it != editors_.cend(); ++it)
         if (it.key() == f || it.key().startsWith(prefix)) moved.append({it.key(), it.value()});
     for (const auto &m : moved) {
-        const QString newKey =
-            DebugSession::normalizePath(QDir::cleanPath(to) + m.first.mid(f.size()));
-        editors_.remove(m.first);
-        editors_.insert(newKey, m.second);
-        fileWatch_.unwatch(m.first);
-        fileWatch_.watch(newKey);
-        lang_.renameEditor(m.second, newKey);
-        // A new extension brings its highlighting (notes.txt -> notes.py),
-        // unless the tab's mode had been set by hand to something else.
-        const QString oldMode =
-            QString::fromStdString(aced::Grammar::modeForFilename(m.first.toStdString()));
-        const QString newMode =
-            QString::fromStdString(aced::Grammar::modeForFilename(newKey.toStdString()));
-        if (oldMode != newMode && m.second->mode() == oldMode) m.second->setMode(newMode);
-        for (DebugSession *d : liveDebugSessions()) d->setBreakpoints(m.first, {});
-        const int i = tabs_->indexOf(m.second);
-        if (i >= 0) tabs_->setTabToolTip(i, newKey);
-        updateTabLabel(m.second);
-        // Its breakpoints, under the new name.
-        bpDirty_.insert(m.second);
-        bpTimer_.start();
+        rekeyEditor(m.first,
+                    DebugSession::normalizePath(QDir::cleanPath(to) + m.first.mid(f.size())),
+                    m.second);
     }
     const bool configs = project_ && project_->renamePath(f, to);
     if (configs) rebuildRunCombo();
@@ -186,6 +168,25 @@ void MainWindow::onPathRenamed(const QString &from, const QString &to) {
         updateTitle();
         saveSettings();
     }
+}
+
+void MainWindow::rekeyEditor(const QString &oldKey, const QString &newKey, EditorWidget *ed) {
+    editors_.remove(oldKey);
+    editors_.insert(newKey, ed);
+    fileWatch_.unwatch(oldKey);
+    fileWatch_.watch(newKey);
+    lang_.renameEditor(ed, newKey);
+    // A new extension brings its highlighting (notes.txt -> notes.py),
+    // unless the tab's mode had been set by hand to something else.
+    const QString oldMode = modeForPath(oldKey), newMode = modeForPath(newKey);
+    if (oldMode != newMode && ed->mode() == oldMode && !handMode_.contains(ed)) ed->setMode(newMode);
+    for (DebugSession *d : liveDebugSessions()) d->setBreakpoints(oldKey, {});
+    const int i = tabs_->indexOf(ed);
+    if (i >= 0) tabs_->setTabToolTip(i, newKey);
+    updateTabLabel(ed);
+    // Its breakpoints, under the new name.
+    bpDirty_.insert(ed);
+    bpTimer_.start();
 }
 
 void MainWindow::onPathRemoved(const QString &path) {

@@ -24,6 +24,7 @@
 #include "runprocess.h"
 
 class QLineEdit;
+class OutputLinks;
 class QPlainTextEdit;
 class QWidget;
 class TerminalTab;
@@ -93,6 +94,7 @@ public:
     // The widgets, owned by the panel.
     QWidget *box = nullptr;              // the tab
     QPlainTextEdit *console = nullptr;   // output and the debugger's messages
+    OutputLinks *links = nullptr;        // the files its tracebacks name
     QLineEdit *repl = nullptr;           // evaluate in the paused frame; Debug only
     QPointer<TerminalTab> terminal;      // Run in Terminal's tab, if any
 

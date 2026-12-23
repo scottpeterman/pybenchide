@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.7.0 LANGUAGES C CXX)
+project(pybenchide VERSION 0.8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -75,14 +75,14 @@ set(PYBENCHIDE_GRAMMARS "${anyeditqt_SOURCE_DIR}/grammars/grammars.json")
 # and qtpyte/ is added by hand; qtpyte/ adds pyte/ itself.
 #
 # PINNED, and used unmodified: other projects depend on anytermqt, so nothing
-# here asks it to change. 34c21d5 is v0.2.5 plus anytermqt PR #7, a fix
-# anytermqt needed on its own: a child that closed the pty before exiting
-# had its exit code reported as 0 (the Setup tab's failures read as
-# success). No API changed from v0.2.3, the pin before it. If a change ever
+# here asks it to change. dd4b9e9 is v0.2.5 plus two fixes anytermqt needed
+# on its own: PR #7, a child that closed the pty before exiting had its exit
+# code reported as 0 (the Setup tab's failures read as success), and PR #8,
+# a heap overflow on CSI @ and CSI P after a full line. No API changed from v0.2.3, the pin before it. If a change ever
 # becomes unavoidable, vendor pyte/ and qtpyte/ into third_party/ instead.
 FetchContent_Declare(anytermqt
     GIT_REPOSITORY https://github.com/scottpeterman/anytermqt.git
-    GIT_TAG 34c21d5d9231d2653edc0c32b4408453410dddfd
+    GIT_TAG dd4b9e9f50d53e556844bff2f90f4e288ec67cc6
 )
 FetchContent_GetProperties(anytermqt)
 if(NOT anytermqt_POPULATED)
@@ -191,8 +191,17 @@ add_library(pybenchide_lib STATIC
     src/evaluatedialog.cpp
     src/runargs.cpp
     src/runargs.h
+    src/filetypes.cpp
+    src/filetypes.h
     src/gotofile.cpp
     src/gotofile.h
+    src/languagedialog.cpp
+    src/languagedialog.h
+    src/mainwindow_status.cpp
+    src/outputlinks.cpp
+    src/outputlinks.h
+    src/structureview.cpp
+    src/structureview.h
     src/evaluatedialog.h
     src/valueviewer.cpp
     src/lspclient.cpp
@@ -300,6 +309,9 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_gotofile.cpp
         tests/test_tabs.cpp
         tests/test_runtocursor.cpp
+        tests/test_status.cpp
+        tests/test_outputlinks.cpp
+        tests/test_structure.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE
