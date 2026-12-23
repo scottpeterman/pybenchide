@@ -94,6 +94,13 @@ void draw(QPainter &p, Kind k, bool dark, bool disabled) {
         p.setBrush(col(c.red));
         p.drawRoundedRect(QRectF(3, 3, 10, 10), 1.5, 1.5);
         break;
+    case Kind::Rerun: {
+        // Most of a circle, clockwise, its head at the top right.
+        stroke(col(c.green), 1.9);
+        p.drawArc(QRectF(3, 3.2, 10, 10), 60 * 16, 290 * 16);
+        arrowHead(QPointF(14.6, 6.4), QPointF(0.55, 0.835), col(c.green));
+        break;
+    }
     case Kind::StepOver: {
         // An arc from the left over the top, coming down on the right.
         stroke(col(c.blue));

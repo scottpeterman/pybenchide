@@ -45,7 +45,9 @@ Or [build it from source](docs/BUILDING.md).
 | Debug | Shift+F9 | Ctrl+D |
 | Resume, or debug if nothing is paused | F5 | F5 |
 | Step Over / Into / Out | F10 / F11 / Shift+F11 | F8 / F7 / Shift+F8 |
+| Run to Cursor | Alt+F9 | Option+F9 |
 | Stop | Shift+F5 | Shift+F5 |
+| Rerun | Ctrl+Shift+F5 | Cmd+Shift+F5 |
 | Toggle breakpoint | F9 | F9 |
 
 ## Status

@@ -20,6 +20,7 @@ enum class Kind {
     Continue,   // a bar then the triangle: PyCharm's Resume
     Pause,
     Stop,
+    Rerun,      // a circular arrow: PyCharm's Rerun
     StepOver,
     StepInto,
     StepOut,

@@ -422,6 +422,10 @@ QMenu *MainWindow::buildEditorMenu(EditorWidget *ed, const QPoint &viewportPos) 
         bp->setObjectName("menuLaneBreakpoint");
         bp->setIcon(toolicons::icon(toolicons::Kind::Breakpoint, dark_));
         addBreakpointEntries(menu, ed, laneRow);
+        QAction *to = menu->addAction(tr("Run to This Line"), this,
+                                      [this, ed, laneRow] { runToRow(ed, laneRow); });
+        to->setObjectName("menuLaneRunTo");
+        to->setEnabled(paused != nullptr);
         return menu;
     }
 
@@ -486,6 +490,11 @@ QMenu *MainWindow::buildEditorMenu(EditorWidget *ed, const QPoint &viewportPos) 
     bp->setShortcut(bpAct_->shortcut());
     bp->setIcon(toolicons::icon(toolicons::Kind::Breakpoint, dark_));
     addBreakpointEntries(menu, ed, row);
+
+    QAction *to = menu->addAction(runToAct_->text(), this, [this, ed, row] { runToRow(ed, row); });
+    to->setObjectName("menuRunToCursor");
+    to->setShortcut(runToAct_->shortcut());
+    to->setEnabled(paused != nullptr);
 
     // The expression these two act on, in their text, so it is clear what
     // was picked up; cut short when long.

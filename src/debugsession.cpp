@@ -323,6 +323,8 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
         {"console", runningInTerminal_ ? "integratedTerminal" : "internalConsole"},
         {"redirectOutput", !runningInTerminal_},
         {"justMyCode", justMyCode_},
+        // After a step out of or over a call, Locals has "(return) name".
+        {"showReturnValue", true},
         // debugpy's default is true; said either way so that off really is
         // off (children then get no debugpy at all).
         {"subProcess", subProcessThisRun_},
@@ -367,6 +369,8 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
     errDecoder_.resetState();
     stderrTail_.clear();
     lastFrames_.clear();
+    runToPath_.clear();
+    runToLine_ = 0;
     quietEnd_ = false;
     exitCode_ = 0;
     killed_ = false;
@@ -526,7 +530,25 @@ void DebugSession::onAdapterStarted() {
 }
 
 void DebugSession::sendBreakpoints(const QString &path) {
-    const QVector<SourceBreakpoint> list = breakpoints_.value(path);
+    QVector<SourceBreakpoint> list = breakpoints_.value(path);
+    // runTo()'s line goes with them. On a line that has a breakpoint it
+    // replaces it for now: that one may have a condition or only log. Its
+    // answer is left out of what breakpointsUpdated reports when it is not
+    // one of the user's.
+    int extra = -1;
+    if (runToLine_ > 0 && runToPath_ == path) {
+        const SourceBreakpoint here{runToLine_, {}, {}, {}};
+        const auto it = std::find_if(list.begin(), list.end(), [&](const SourceBreakpoint &b) {
+            return b.line == runToLine_;
+        });
+        if (it != list.end()) {
+            *it = here;
+        } else {
+            extra = int(list.size());
+            list << here;
+        }
+    }
+    const int runTo = runToPath_ == path ? runToLine_ : 0;
     QVector<int> lines;
     QJsonArray bps;
     for (const SourceBreakpoint &b : list) {
@@ -543,7 +565,7 @@ void DebugSession::sendBreakpoints(const QString &path) {
     const QJsonObject args{{"source", QJsonObject{{"path", path}}},
                            {"breakpoints", bps},
                            {"sourceModified", false}};
-    client_.request("setBreakpoints", args, [this, path, lines](const QJsonObject &r) {
+    client_.request("setBreakpoints", args, [this, path, lines, extra, runTo](const QJsonObject &r) {
         QVector<BreakpointResult> results;
         if (r.value("success").toBool()) {
             const QJsonArray arr = r.value("body").toObject().value("breakpoints").toArray();
@@ -561,7 +583,34 @@ void DebugSession::sendBreakpoints(const QString &path) {
         } else {
             for (int l : lines) results.push_back(BreakpointResult{false, l, failureText(r)});
         }
-        Q_EMIT breakpointsUpdated(path, lines, results);
+        // The answer runTo() is waiting for; not one a later stop, a new
+        // runTo() or the end of the run has overtaken.
+        if (runTo > 0 && runTo == runToLine_ && runToPath_ == path && state_ == State::Stopped &&
+            !finishing_) {
+            const BreakpointResult at = results.value(int(lines.indexOf(runTo)));
+            if (at.verified) {
+                stepCommand(QStringLiteral("continue"));
+            } else {
+                clearRunTo();
+                Q_EMIT errorOccurred(
+                    at.message.contains(QLatin1String("excluded"))
+                        ? tr("cannot run to line %1 of %2: it is library code. Turn on Debug, "
+                             "Step Into Library Code, and start again")
+                              .arg(runTo)
+                              .arg(QFileInfo(path).fileName())
+                        : tr("cannot run to line %1 of %2: %3")
+                              .arg(runTo)
+                              .arg(QFileInfo(path).fileName(),
+                                   at.message.isEmpty() ? tr("the debugger cannot stop there")
+                                                        : at.message.simplified()));
+            }
+        }
+        QVector<int> asked = lines;
+        if (extra >= 0) {
+            asked.removeAt(extra);
+            results.removeAt(extra);
+        }
+        Q_EMIT breakpointsUpdated(path, asked, results);
     });
 }
 
@@ -626,6 +675,7 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
         // the stepped worker's).
         const int tid = body.value("threadId").toInt(thread_);
         const QString reason = body.value("reason").toString();
+        clearRunTo();
         QString desc = body.value("description").toString();
         if (desc.isEmpty()) desc = body.value("text").toString();
         thread_ = tid;
@@ -723,6 +773,24 @@ void DebugSession::resume() { stepCommand("continue"); }
 void DebugSession::stepOver() { stepCommand("next"); }
 void DebugSession::stepInto() { stepCommand("stepIn"); }
 void DebugSession::stepOut() { stepCommand("stepOut"); }
+
+void DebugSession::runTo(const QString &path, int line) {
+    if (state_ != State::Stopped || finishing_ || line <= 0) return;
+    const QString key = normalizePath(path);
+    // Asked twice before the first was answered: the last one counts.
+    if (!runToPath_.isEmpty() && runToPath_ != key) clearRunTo();
+    runToPath_ = key;
+    runToLine_ = line;
+    sendBreakpoints(key);  // continues when it is answered
+}
+
+void DebugSession::clearRunTo() {
+    if (runToLine_ <= 0) return;
+    const QString path = runToPath_;
+    runToPath_.clear();
+    runToLine_ = 0;
+    if (configured_ && !finishing_ && client_.isConnected()) sendBreakpoints(path);
+}
 
 void DebugSession::pause() {
     if (state_ != State::Running || finishing_) return;

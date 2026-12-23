@@ -243,6 +243,12 @@ public:
     void stepOver();
     void stepInto();
     void stepOut();
+    // Continues until `line` (1-based) of `path`, or an earlier stop. DAP has
+    // no request for it: a temporary breakpoint, set in this process only and
+    // taken out at its next stop, wherever that is. It is asked for first,
+    // and the program continues only if debugpy can stop there; otherwise
+    // it stays paused and errorOccurred says why.
+    void runTo(const QString &path, int line);
     // Only meaningful while Running.
     void pause();
 
@@ -301,6 +307,7 @@ private:
     void onProcessFinished(int exitCode, QProcess::ExitStatus status);
     void sendBreakpoints(const QString &path);
     void stepCommand(const QString &command);
+    void clearRunTo();
     void finish();
     void sendDisconnect(bool terminateDebuggee);
     void killDebuggee();
@@ -316,6 +323,9 @@ private:
     QString python_;
     QStringList exceptionFilters_{"uncaught"};
     QHash<QString, QVector<SourceBreakpoint>> breakpoints_;
+    // runTo()'s line, not in breakpoints_: nobody else sees it.
+    QString runToPath_;
+    int runToLine_ = 0;
     State state_ = State::Idle;
     // The launch request, built in start() and sent once initialize answers.
     QJsonObject launchArgs_;

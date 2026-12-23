@@ -189,6 +189,8 @@ add_library(pybenchide_lib STATIC
     src/appsettings.cpp
     src/appsettings.h
     src/evaluatedialog.cpp
+    src/runargs.cpp
+    src/runargs.h
     src/gotofile.cpp
     src/gotofile.h
     src/evaluatedialog.h
@@ -297,6 +299,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_toolssetup.cpp
         tests/test_gotofile.cpp
         tests/test_tabs.cpp
+        tests/test_runtocursor.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE

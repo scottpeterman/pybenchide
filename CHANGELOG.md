@@ -6,6 +6,18 @@ Downloads for each version are on the [releases page](https://github.com/scottpe
 
 **New**
 
+- **Run to Cursor** (Alt+F9, Option+F9 on a Mac), also on the editor's and the marker lane's right-click menus.
+- **Rerun** (Ctrl+Shift+F5, Cmd+Shift+F5 on a Mac) and a toolbar button: starts the selected run again without asking.
+- **Return values:** after stepping out of a call, or over one, Variables shows what it returned.
+- **Remove once hit,** in Edit Breakpoint.
+- **`~` in arguments** is your home folder, as in a shell: `~/.ssh/id_rsa` no longer reaches the script as typed.
+
+## 0.7.0 (2026-12-23)
+
+**New**
+
+- **Set Up Python Tools:** the first time pybenchide starts, and from the Help menu, it lists the Pythons on the machine, makes `~/.pybenchide/tools` from the one you pick, installs debugpy and jedi-language-server there and sets it as the tools interpreter once both import. No more making that venv by hand.
+- **64-bit Raspberry Pi package:** every release now has a `linux-aarch64` package for a Pi 3, 4 or 5, built and tested by CI on Debian 12 and started on clean Debian 12 and 13. See [Raspberry Pi](docs/RASPBERRY-PI.md).
 - **Go to File** (Cmd+P on a Mac, Ctrl+Shift+N or Ctrl+P elsewhere): type part of a name, and `name:42` for a line.
 - **A menu on the tabs:** Close Others, Close to the Right, Close All, Copy Path and Reveal, and Reopen Closed Tab (Cmd/Ctrl+Shift+T).
 - **Binary files no longer open as text:** pybenchide asks, and offers the system's app or the file manager. Text files over 10 MB ask first.
@@ -14,20 +26,10 @@ Downloads for each version are on the [releases page](https://github.com/scottpe
 
 **Fixed**
 
-- The test suite no longer writes to the user's own settings on Windows and macOS.
-- New Project remembers its last folder with the rest of the saved state. The folder it had is forgotten once.
-
-## 0.7.0 (2026-12-22)
-
-**New**
-
-- **Set Up Python Tools:** the first time pybenchide starts, and from the Help menu, it lists the Pythons on the machine, makes `~/.pybenchide/tools` from the one you pick, installs debugpy and jedi-language-server there and sets it as the tools interpreter once both import. No more making that venv by hand.
-- **64-bit Raspberry Pi package:** every release now has a `linux-aarch64` package for a Pi 3, 4 or 5, built and tested by CI on Debian 12 and started on clean Debian 12 and 13. See [Raspberry Pi](docs/RASPBERRY-PI.md).
-
-**Fixed**
-
 - **A crash in the Breakpoints window:** ticking or unticking a breakpoint could crash pybenchide, most often on Windows. The list was rebuilt while Qt was still using the item that was clicked. In the Breakpoints window since 0.6.0.
 - **Empty Browse dialogs on Linux:** a package built on a KDE desktop carried KDE's file dialog without the plugins it needs, so every Browse showed an empty list. Packages now carry only Qt's own plugins.
+- The test suite no longer writes to the user's own settings on Windows and macOS.
+- New Project remembers its last folder with the rest of the saved state. The folder it had is forgotten once.
 
 The README is now a short introduction. The details are in [docs/](docs/), and the release history is in this file.
 

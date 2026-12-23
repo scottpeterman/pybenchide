@@ -17,6 +17,7 @@ QString BreakpointProps::summary() const {
     if (!hitCondition.trimmed().isEmpty())
         parts << QObject::tr("hit %1").arg(hitCondition.trimmed());
     if (!logMessage.isEmpty()) parts << QObject::tr("log \"%1\"").arg(logMessage);
+    if (removeOnHit) parts << QObject::tr("once");
     return parts.join(QStringLiteral(", "));
 }
 
@@ -65,6 +66,11 @@ BreakpointDialog::BreakpointDialog(const QString &location, bool exists, QWidget
     log_->setEnabled(false);
     outer->addWidget(log_);
 
+    once_ = new QCheckBox(tr("Remove &once hit"), this);
+    once_->setObjectName("bpOnce");
+    once_->setToolTip(tr("The breakpoint is removed the first time the program stops at it."));
+    outer->addWidget(once_);
+
     error_ = new QLabel(this);
     error_->setObjectName("bpError");
     error_->setStyleSheet(QStringLiteral("color: #c62828"));
@@ -87,6 +93,7 @@ BreakpointDialog::BreakpointDialog(const QString &location, bool exists, QWidget
 
     connect(logBox_, &QCheckBox::toggled, this, [this](bool on) {
         log_->setEnabled(on);
+        once_->setEnabled(!on);  // a logpoint never stops
         if (on) log_->setFocus();
         validate();
     });
@@ -103,6 +110,7 @@ void BreakpointDialog::setValues(bool enabled, const BreakpointProps &props) {
     hit_->setText(props.hitCondition);
     logBox_->setChecked(!props.logMessage.isEmpty());
     log_->setText(props.logMessage);
+    once_->setChecked(props.removeOnHit);
     validate();
 }
 
@@ -113,6 +121,7 @@ BreakpointProps BreakpointDialog::props() const {
     p.condition = condition_->text().trimmed();
     p.hitCondition = hit_->text().trimmed();
     if (logBox_->isChecked()) p.logMessage = log_->text();
+    else p.removeOnHit = once_->isChecked();
     return p;
 }
 

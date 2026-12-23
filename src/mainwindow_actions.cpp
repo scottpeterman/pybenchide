@@ -99,6 +99,9 @@ void MainWindow::buildActions() {
         [this] { if (DebugSession *d = current_ ? current_->debugSession() : nullptr) d->pause(); });
     add(&stopAct_, tr("S&top"), "stop", QKeySequence(Qt::SHIFT | Qt::Key_F5),
         [this] { stopDebugging(); });
+    // VS Code's Restart: Ctrl+Shift+F5, Cmd+Shift+F5 on a Mac.
+    add(&rerunAct_, tr("Reru&n"), "rerun", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5),
+        [this] { rerun(); });
     stopAllAct_ = debug->addAction(tr("Stop &All"), this, [this] { stopAll(); });
     stopAllAct_->setObjectName("stopAll");
     // The toolbar's Stop drops down to the runs that can be stopped.
@@ -120,6 +123,11 @@ void MainWindow::buildActions() {
         [this] { if (DebugSession *d = session()) d->stepInto(); });
     add(&outAct_, tr("Step O&ut"), "stepOut", outKey,
         [this] { if (DebugSession *d = session()) d->stepOut(); });
+    // PyCharm's Alt+F9, Option+F9 on a Mac.
+    add(&runToAct_, tr("Run to &Cursor"), "runToCursor", QKeySequence(Qt::ALT | Qt::Key_F9),
+        [this] {
+            if (EditorWidget *ed = currentEditor()) runToRow(ed, ed->cursor().row);
+        });
     debug->addSeparator();
     editRunAct_ = debug->addAction(tr("Edit &Run Configurations..."), this,
                                    [this] { editRunConfigs(); });
@@ -397,7 +405,7 @@ void MainWindow::buildActions() {
         }
         selectRunConfig(d == kCurrentFileItem ? QString() : d);
     });
-    for (QAction *a : {runAct_, debugAct_, resumeAct_, pauseAct_, stopAct_}) tb->addAction(a);
+    for (QAction *a : {runAct_, debugAct_, rerunAct_, resumeAct_, pauseAct_, stopAct_}) tb->addAction(a);
     if (auto *b = qobject_cast<QToolButton *>(tb->widgetForAction(stopAct_))) {
         b->setMenu(stopMenu_);
         b->setPopupMode(QToolButton::MenuButtonPopup);
@@ -423,6 +431,7 @@ void MainWindow::applyToolIcons() {
                  {startAct_, continues ? Kind::Continue : Kind::Debug},
                  {pauseAct_, Kind::Pause},
                  {stopAct_, Kind::Stop},
+                 {rerunAct_, Kind::Rerun},
                  {overAct_, Kind::StepOver},
                  {intoAct_, Kind::StepInto},
                  {outAct_, Kind::StepOut},
@@ -479,6 +488,8 @@ void MainWindow::updateActions() {
         pauseAct_->setEnabled(root && root->state() == DebugSession::State::Running);
     }
     for (QAction *a : {overAct_, intoAct_, outAct_, evalAct_}) a->setEnabled(paused);
+    runToAct_->setEnabled(paused && currentEditor());
+    rerunAct_->setEnabled(cur && !cur->closing);
     bpAct_->setEnabled(currentEditor() != nullptr);
     editBpAct_->setEnabled(currentEditor() != nullptr);
     // Read-only rather than disabled while their configuration runs.
