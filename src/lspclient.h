@@ -15,11 +15,13 @@
 // venv's site-packages. It has no __main__, so it is started through its CLI
 // function with -c rather than with -m.
 //
-// POSITIONS: initialize offers UTF-8 position encoding first (LSP 3.17).
-// aced counts columns in UTF-8 bytes, so with UTF-8 agreed a position goes
-// over the wire unchanged. jedi-language-server agrees. A server that only
-// speaks the default UTF-16 is reported by positionEncoding(); LanguageService
-// then falls back to sending whole documents.
+// A SECOND SERVER is ruff, for what jedi does not look for: startRuff() runs
+// `ruff server`, the ruff installed beside the same interpreter. One LspClient
+// is one server; LanguageService has one of each.
+//
+// POSITIONS: initialize offers UTF-32 first (LSP 3.17), which is what jedi
+// counts in. positionEncoding() is what the server chose (ruff: UTF-8), and
+// LanguageService converts.
 //
 // Requests the SERVER makes (workspace/configuration and the like) are
 // answered here, minimally, because a server waiting on an answer stalls.
@@ -55,6 +57,15 @@ public:
     // stateChanged.
     void start(const QString &python, const QString &rootDir,
                const QString &environment = QString());
+    // Starts `ruff server` for `rootDir`, reporting the rules in `select` and
+    // nothing else. A project's own ruff settings still count for what they
+    // leave out (builtins, per-file-ignores, exclude), not for the rules.
+    void startRuff(const QString &python, const QString &rootDir, const QStringList &select);
+    // The ruff that goes with an interpreter: in its bin (Scripts) folder.
+    // Empty when it is not there; it can still be importable (pip --user).
+    static QString ruffBeside(const QString &python);
+    QStringList ruffRules() const { return rules_; }
+
     // shutdown, then exit, then a kill if the process has not gone in two
     // seconds. Safe when nothing runs.
     void stop();
@@ -90,6 +101,8 @@ Q_SIGNALS:
 
 private:
     void setState(State s);
+    void prepare(const QString &python, const QString &rootDir);
+    void launch(const QString &program, const QStringList &args, const QJsonObject &initOptions);
     void send(const QJsonObject &message);
     void onReadyRead();
     void handleMessage(const QJsonObject &msg);
@@ -104,6 +117,8 @@ private:
     QString python_;
     QString environment_;  // empty: python_'s own
     QString root_;
+    QStringList rules_;  // ruff's; empty for jedi
+    bool ruff_ = false;
     QString lastError_;
     QString encoding_ = QStringLiteral("utf-16");
     QString serverName_;

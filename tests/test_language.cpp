@@ -302,7 +302,7 @@ TEST(a_syntax_error_gets_a_squiggle_under_it_and_loses_it_when_fixed) {
     aced::Document *doc = p.main->document();
     const int row = doc->lineCount() - 1;
     // A byte more than characters before the error.
-    doc->insert({row, doc->lineLength(row)}, "\ns = \"\xc3\xa9\"; foo bar");
+    doc->insert({row, doc->lineLength(row)}, "\ns = \"\xc3\xa9\"; int bar");
     CHECK(waitFor([&] { return p.w->squiggles(p.main).size() == 1; }, 15000));
     if (p.w->squiggles(p.main).size() != 1) return;
     const aced::Range r = p.w->squiggles(p.main).first();

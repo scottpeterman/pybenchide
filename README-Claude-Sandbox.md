@@ -7,7 +7,7 @@ Standing pybenchide up in a Claude sandbox from cold, so changes get built and t
 ```bash
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y cmake qt6-base-dev
-python3 -m pip install --break-system-packages debugpy jedi-language-server
+python3 -m pip install --break-system-packages debugpy jedi-language-server ruff
 ```
 
 `qt6-base-dev` includes QtNetwork and the offscreen platform plugin. If `apt-get update` reports a 403 from a third-party repo (nodesource on this image), ignore it. The Ubuntu archives are the ones that matter.

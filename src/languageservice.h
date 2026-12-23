@@ -14,6 +14,12 @@
 // text on screen. Columns are bytes in the editor and whatever was agreed at
 // initialize on the wire: characters, with jedi.
 //
+// THE LINTER is a second LanguageService over ruff that this one owns and
+// feeds: the same documents, kept in step the same way, but only its
+// diagnostics are used. They are merged here, so callers see one list per
+// file and one set of signals. It comes and goes on its own: without ruff,
+// everything else works as before.
+//
 // Python files only (.py, .pyw, .pyi).
 #pragma once
 
@@ -24,6 +30,7 @@
 #include <QTimer>
 #include <QVector>
 #include <functional>
+#include <memory>
 
 #include "aced/delta.h"
 #include "lspclient.h"
@@ -88,14 +95,25 @@ public:
     void start(const QString &python, const QString &rootDir,
                const QString &environment = QString());
     void stop();
+    // Both servers' processes are gone, as they have to be before their venv
+    // can be replaced.
+    bool isStopped() const;
+
+    // Starts ruff under `python` to report `rules` ("F821"). No rules stops
+    // it. Its failure is linterStateChanged's; nothing else is affected.
+    void startLinter(const QString &python, const QString &rootDir, const QStringList &rules);
+    LspClient *linterClient() const { return linter_ ? &linter_->client_ : nullptr; }
+
     LspClient *client() { return &client_; }
     LspClient::State state() const { return client_.state(); }
     bool isReady() const { return client_.state() == LspClient::State::Ready; }
 
     static bool isPythonPath(const QString &path);
 
-    // An editor showing `path`. Ignored for files that are not Python.
-    void addEditor(acedqt::EditorWidget *ed, const QString &path);
+    // An editor showing `path`. Ignored for files that are not Python. `lint`
+    // false keeps it from the linter: a library's unused imports are not the
+    // reader's to fix.
+    void addEditor(acedqt::EditorWidget *ed, const QString &path, bool lint = true);
     void removeEditor(acedqt::EditorWidget *ed);
     // After a rename: closed under the old URI, opened under the new.
     void renameEditor(acedqt::EditorWidget *ed, const QString &newPath);
@@ -127,11 +145,17 @@ public:
     void symbols(acedqt::EditorWidget *ed,
                  std::function<void(const QVector<Symbol> &, bool ok)> done);
 
-    QVector<Diagnostic> diagnostics(const QString &path) const { return diagnostics_.value(path); }
+    bool isLinted(acedqt::EditorWidget *ed) const { return linter_ && linter_->hasEditor(ed); }
+
+    // Both servers', jedi's first.
+    QVector<Diagnostic> diagnostics(const QString &path) const;
     QVector<Diagnostic> diagnosticsFor(acedqt::EditorWidget *ed) const {
         const auto it = docs_.constFind(ed);
-        return it == docs_.cend() ? QVector<Diagnostic>() : diagnostics_.value(it->path);
+        return it == docs_.cend() ? QVector<Diagnostic>() : diagnostics(it->path);
     }
+    // A ruff message as it is shown: without the help paragraph after it and
+    // the backticks.
+    static QString lintMessage(const QString &message);
     // What to underline for a problem jedi gives the range `r`: the bracket or
     // the string itself where jedi gives the line up to it, and the statement
     // for an indentation error. `line` is the text of r's first row.
@@ -146,6 +170,7 @@ public:
 Q_SIGNALS:
     void stateChanged(LspClient::State state);
     void diagnosticsChanged(const QString &path);
+    void linterStateChanged(LspClient::State state);
 
 private:
     struct Doc {
@@ -154,6 +179,7 @@ private:
         QString uri;
         int version = 0;
         int listener = -1;
+        bool lint = true;       // the linter gets it too
         bool opened = false;    // didOpen sent to the current server
         QJsonArray pending;     // contentChanges not yet sent
     };
@@ -169,6 +195,8 @@ private:
     Doc *readyDoc(acedqt::EditorWidget *ed);
 
     LspClient client_;
+    bool isLinter_ = false;  // this one is another's linter_
+    std::unique_ptr<LanguageService> linter_;
     QHash<acedqt::EditorWidget *, Doc> docs_;
     QHash<QString, QVector<Diagnostic>> diagnostics_;  // by path
     QTimer flushTimer_;

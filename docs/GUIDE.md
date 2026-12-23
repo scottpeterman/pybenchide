@@ -76,7 +76,12 @@ jedi-language-server runs under the tools interpreter (`tools.python` in `settin
 - **Completion:** opens after `.` or two letters of a name, or on Ctrl+Space (the Control key on a Mac too; Cmd+Space is Spotlight). Up/Down choose, Enter or Tab insert, Esc closes, and Cmd+Z takes an insertion back in one step.
 - **Signature help:** after `(` or `,`, the call's signature above the line, the current parameter in bold.
 - **Documentation:** hovering a name shows its signature and the first paragraph of its docstring. Navigate → Quick Documentation (F1) opens the whole docstring in a window, its hand-wrapped lines joined back into paragraphs.
-- **Problems:** syntax errors are listed in the Problems tab and underlined in the editor where the error is, with the message on hover. They appear once typing pauses, so a line is not flagged in the middle of typing `conn.`.
+- **Problems:** syntax errors, undefined names and unused imports are listed in the Problems tab and underlined in the editor where they are, with the message on hover: red for errors, amber for warnings. They appear once typing pauses, so a line is not flagged in the middle of typing `conn.`. While a file has a syntax error, only that is shown; Python stops at the first one.
+- **What ruff checks:** undefined names and unused imports come from ruff, running beside jedi-language-server. It leaves library code, files outside the project, and an `__init__.py`'s imports alone. A `# noqa` comment silences a line. A project's own ruff settings (`builtins`, `per-file-ignores`, `exclude`) are followed, except for which rules to report: that is `lint` in `settings.json`, which is `["F401", "F821", "F823"]` when it isn't there. Give it a list of [ruff rules](https://docs.astral.sh/ruff/rules/) to report others, or `false` to turn it off:
+
+  ```json
+  "lint": ["F", "E711"]
+  ```
 - **Structure:** View → Structure (Alt+7; Cmd+7 on a Mac, with the focus in the editor) lists the file's classes, functions and variables, nested as they are in it, without what it imports. Click one, or press Enter on it, to go there; Navigate → Back returns. The one the caret is in is selected as you move, and the list follows your edits once typing pauses. Closed until you open it, then remembered with the window's layout.
 - Navigate → Restart Language Server restarts it by hand; it also restarts when the Python box changes.
 
@@ -123,13 +128,13 @@ jedi-language-server runs under the tools interpreter (`tools.python` in `settin
   ```
 
 - **Splash:** the mountain lion at launch, with the version and what is loading. Once the window is up it stays in front of it until OK (or Enter, or Esc). Ticking "Don't show this at startup" writes `"splash": false` to the same file, changing only that value; set it back to `true` to see it again. `--no-splash` on the command line starts without it once. A number of seconds from an earlier version still reads, 0 as off and anything else as on.
-- **Tools interpreter:** `tools.python` in the same file is the Python that has debugpy and jedi-language-server (see [Interpreters](#interpreters)). Saving a new one restarts the language server under it; the debugger uses it from the next run.
+- **Tools interpreter:** `tools.python` in the same file is the Python that has debugpy, jedi-language-server and ruff (see [Interpreters](#interpreters)). Saving a new one restarts the language server under it; the debugger uses it from the next run.
 
   A file that doesn't parse is reported in Messages and left as it is; the fonts already in use stay.
 
 ## Interpreters
 
-pybenchide uses two: the project's, which runs your script, and the tools interpreter, which has debugpy and jedi-language-server.
+pybenchide uses two: the project's, which runs your script, and the tools interpreter, which has debugpy, jedi-language-server and ruff.
 
 pybenchide sets that venv up. The first time it starts, and from Help → Set Up Python Tools, it lists the Pythons on the machine, and Install makes `~/.pybenchide/tools` from the one picked, installs both packages there and sets it as the tools interpreter once both import. Python 3.10 or later is needed; 3.11 to 3.13 are what it has been tested with, and the list says so beside any other. On Debian, Ubuntu and Raspberry Pi OS, `python3-venv` has to be installed first.
 
@@ -137,10 +142,10 @@ To do it by hand instead:
 
 ```bash
 python3 -m venv ~/.pybenchide/tools
-~/.pybenchide/tools/bin/pip install debugpy jedi-language-server
+~/.pybenchide/tools/bin/pip install debugpy jedi-language-server ruff
 ```
 
-Then set it as the tools interpreter in File → Settings → Global (Browse to it; the line under the field should show debugpy ✓ and jedi-language-server ✓), or in `~/.pybenchide/settings.json` (View → Open Settings File):
+Then set it as the tools interpreter in File → Settings → Global (Browse to it; the line under the field should show ✓ for debugpy, jedi-language-server and ruff), or in `~/.pybenchide/settings.json` (View → Open Settings File):
 
 ```json
 "tools": { "python": "~/.pybenchide/tools/bin/python" }
@@ -150,7 +155,7 @@ Set the project's interpreter in the **Python** box on the toolbar. It defaults 
 
 The two are kept apart the way VS Code and PyCharm keep them: the script runs under the project's interpreter, and debugpy and the language server come from the tools venv, so a project's venv needs neither installed. debugpy's adapter runs under the tools interpreter and starts the script with its own copy of debugpy, by path; the language server reads the project's venv through Jedi. The project can be a different Python version from the tools, as long as debugpy supports it (3.8 and up for debugpy 1.8). debugpy's compiled speedups are built for the tools' Python version, so a project on another version runs under its pure-Python tracer, which can be slower in tight loops.
 
-With `tools.python` empty, both run under the project's interpreter as before, and then debugpy and jedi-language-server have to be installed in each project's venv.
+With `tools.python` empty, they run under the project's interpreter as before, and then have to be installed in each project's venv.
 
 ## Project settings
 
@@ -173,5 +178,4 @@ The plan, phase by phase, is in the [roadmap](../ROADMAP.md). The main gaps toda
 - **Breakpoint looks:** a conditional breakpoint and a logpoint are drawn as plain dots; the tooltip says which. A mark of their own needs new marker kinds in anyeditqt. Breakpoints are not saved with the project, and logpoint lines can interleave with the script's own output mid-line, since debugpy sends them separately.
 - **Remote attach:** you can't yet attach to a debugpy already listening on another host or in a container. `DapClient` keeps its TCP transport for this.
 - **Subprocesses:** children are shown in a process box, not yet a process / thread / frame tree, and Pause pauses the main process only.
-- **More linting:** jedi reports syntax errors only. Undefined names and unused imports need a second server such as `ruff server`.
 - **Platforms:** CI builds, tests and packages Linux (x86_64 and arm64) and Windows, the macOS package is built by hand, and it has been run by hand on all three, on a Raspberry Pi 3 under 32-bit Raspberry Pi OS, and on Debian Bookworm arm64 in a container (see [Raspberry Pi](RASPBERRY-PI.md)). Windows sees the least daily use; path comparison between the editor and debugpy's frames (drive-letter case) is the likeliest thing to need work there.

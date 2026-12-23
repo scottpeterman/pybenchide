@@ -1,5 +1,6 @@
 // src/breakpointdialog.cpp
 #include "breakpointdialog.h"
+#include "messagecolors.h"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
@@ -73,7 +74,7 @@ BreakpointDialog::BreakpointDialog(const QString &location, bool exists, QWidget
 
     error_ = new QLabel(this);
     error_->setObjectName("bpError");
-    error_->setStyleSheet(QStringLiteral("color: #c62828"));
+    error_->setStyleSheet(messagecolors::errorStyle(palette()));
     error_->setVisible(false);
     outer->addWidget(error_);
 

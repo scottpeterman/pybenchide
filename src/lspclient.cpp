@@ -13,7 +13,7 @@
 
 namespace {
 
-// jedi-language-server's CLI, run by the project's interpreter. Its package
+// jedi-language-server's CLI, run by the interpreter. Its package
 // has no __main__, so -m is not an option.
 const char *kLauncher =
     "import sys; from jedi_language_server.cli import cli; sys.exit(cli())";
@@ -39,7 +39,7 @@ LspClient::LspClient(QObject *parent) : QObject(parent) {
     });
     connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;
-        lastError_ = tr("could not start %1: %2").arg(python_, process_.errorString());
+        lastError_ = tr("could not start %1: %2").arg(process_.program(), process_.errorString());
         failAll(lastError_);
         setState(State::Failed);
     });
@@ -59,8 +59,7 @@ void LspClient::setState(State s) {
     Q_EMIT stateChanged(s);
 }
 
-void LspClient::start(const QString &python, const QString &rootDir,
-                      const QString &environment) {
+void LspClient::prepare(const QString &python, const QString &rootDir) {
     if (process_.state() != QProcess::NotRunning) {
         stopping_ = true;  // its end is expected, not a failure
         process_.kill();
@@ -68,7 +67,9 @@ void LspClient::start(const QString &python, const QString &rootDir,
     }
     failAll(tr("language server restarted"));
     python_ = python;
-    environment_ = environment == python ? QString() : environment;
+    environment_.clear();
+    rules_.clear();
+    ruff_ = false;
     root_ = rootDir;
     buffer_.clear();
     stderrTail_.clear();
@@ -76,6 +77,12 @@ void LspClient::start(const QString &python, const QString &rootDir,
     capabilities_ = {};
     encoding_ = QStringLiteral("utf-16");
     stopping_ = false;
+}
+
+void LspClient::start(const QString &python, const QString &rootDir,
+                      const QString &environment) {
+    prepare(python, rootDir);
+    environment_ = environment == python ? QString() : environment;
     // With a tools interpreter, a project interpreter that is not there does
     // not stop the server from starting: Jedi fails every request instead and
     // the status bar says "Python LS" over a server that answers nothing. Say
@@ -85,11 +92,66 @@ void LspClient::start(const QString &python, const QString &rootDir,
         setState(State::Failed);
         return;
     }
-    setState(State::Starting);
+    // jedi-language-server's own options: diagnostics as the file is edited,
+    // not only on save; and, under a tools interpreter, the project's
+    // environment for Jedi to read.
+    QJsonObject init{{"diagnostics", QJsonObject{{"enable", true},
+                                                 {"didOpen", true},
+                                                 {"didChange", true},
+                                                 {"didSave", true}}}};
+    if (!environment_.isEmpty())
+        init.insert("workspace", QJsonObject{{"environmentPath", environment_}});
+    launch(python, {QStringLiteral("-c"), QString::fromLatin1(kLauncher)}, init);
+}
 
-    process_.setWorkingDirectory(rootDir);
-    process_.setProgram(python);
-    process_.setArguments({QStringLiteral("-c"), QString::fromLatin1(kLauncher)});
+QString LspClient::ruffBeside(const QString &python) {
+    // Not the resolved path: a venv's python is a link to the one it was made
+    // from, and the venv's ruff is beside the link.
+    const QFileInfo fi(python);
+    if (!fi.isAbsolute()) return QString();
+#ifdef Q_OS_WIN
+    const QStringList names{QStringLiteral("ruff.exe"), QStringLiteral("Scripts/ruff.exe")};
+#else
+    const QStringList names{QStringLiteral("ruff")};
+#endif
+    for (const QString &n : names) {
+        const QFileInfo ruff(fi.absoluteDir().filePath(n));
+        if (ruff.isFile() && ruff.isExecutable()) return ruff.absoluteFilePath();
+    }
+    return QString();
+}
+
+void LspClient::startRuff(const QString &python, const QString &rootDir,
+                          const QStringList &select) {
+    prepare(python, rootDir);
+    ruff_ = true;
+    rules_ = select;
+    const QJsonObject settings{
+        // The rules are these whatever the project selects; the rest of its
+        // configuration still applies.
+        {"configurationPreference", "editorFirst"},
+        {"lint", QJsonObject{{"enable", true}, {"select", QJsonArray::fromStringList(select)}}},
+        // jedi reports those, and Python's wording is the one a run shows.
+        {"showSyntaxErrors", false},
+        {"organizeImports", false},
+        {"fixAll", false},
+    };
+    // The program itself where it can be found: `python -m ruff` on Windows is
+    // a Python that waits for it, and stopping that leaves ruff to notice.
+    const QString ruff = ruffBeside(python);
+    if (ruff.isEmpty())
+        launch(python, {QStringLiteral("-m"), QStringLiteral("ruff"), QStringLiteral("server")},
+               QJsonObject{{"settings", settings}});
+    else
+        launch(ruff, {QStringLiteral("server")}, QJsonObject{{"settings", settings}});
+}
+
+void LspClient::launch(const QString &program, const QStringList &args,
+                       const QJsonObject &initOptions) {
+    setState(State::Starting);
+    process_.setWorkingDirectory(root_);
+    process_.setProgram(program);
+    process_.setArguments(args);
     // initialize goes out once the process exists, as DebugSession's does;
     // the server reads it when its Python is up, so a slow start is no race.
     const QJsonObject caps{
@@ -116,21 +178,12 @@ void LspClient::start(const QString &python, const QString &rootDir,
     QJsonObject params{
         {"processId", static_cast<qint64>(QCoreApplication::applicationPid())},
         {"clientInfo", QJsonObject{{"name", "pybenchide"}}},
-        {"rootUri", uriForPath(rootDir)},
+        {"rootUri", uriForPath(root_)},
         {"workspaceFolders",
-         QJsonArray{QJsonObject{{"uri", uriForPath(rootDir)}, {"name", QDir(rootDir).dirName()}}}},
+         QJsonArray{QJsonObject{{"uri", uriForPath(root_)}, {"name", QDir(root_).dirName()}}}},
         {"capabilities", caps},
     };
-    // jedi-language-server's own options: diagnostics as the file is edited,
-    // not only on save; and, under a tools interpreter, the project's
-    // environment for Jedi to read.
-    QJsonObject init{{"diagnostics", QJsonObject{{"enable", true},
-                                                 {"didOpen", true},
-                                                 {"didChange", true},
-                                                 {"didSave", true}}}};
-    if (!environment_.isEmpty())
-        init.insert("workspace", QJsonObject{{"environmentPath", environment_}});
-    params.insert("initializationOptions", init);
+    params.insert("initializationOptions", initOptions);
     const int id = nextId_++;
     pending_.insert(id, [this](const QJsonValue &result, const QJsonObject &error) {
         if (!error.isEmpty()) {
@@ -268,10 +321,18 @@ void LspClient::onFinished(int exitCode, QProcess::ExitStatus status) {
             lastError_ = tr("jedi-language-server is not installed for %1 (use Help > Set Up "
                             "Python Tools, or %2 -m pip install jedi-language-server)")
                              .arg(python_, python_);
+        else if (ruff_ && tail.contains(QLatin1String("No module named")) &&
+                 tail.contains(QLatin1String("ruff")))
+            lastError_ = tr("ruff is not installed for %1, so undefined names and unused imports "
+                            "are not marked (use Help > Set Up Python Tools, or %1 -m pip "
+                            "install ruff)")
+                             .arg(python_);
         else if (lastError_.isEmpty())
             lastError_ = status == QProcess::CrashExit
-                             ? tr("the language server crashed")
-                             : tr("the language server exited (code %1)").arg(exitCode);
+                             ? (ruff_ ? tr("ruff crashed") : tr("the language server crashed"))
+                             : (ruff_ ? tr("ruff exited (code %1)")
+                                         : tr("the language server exited (code %1)"))
+                                   .arg(exitCode);
     }
     failAll(lastError_.isEmpty() ? tr("language server stopped") : lastError_);
     setState(expected ? State::Stopped : State::Failed);

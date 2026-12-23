@@ -2,8 +2,8 @@
 //
 // Set Up Python Tools: shown on the first run, and from the Help menu. Lists
 // the Pythons on this machine, makes the tools venv from the one picked and
-// installs debugpy and jedi-language-server in it, with the output in the
-// dialog. It is finished only when both import; a failure stays here with
+// installs debugpy, jedi-language-server and ruff in it, with the output in
+// the dialog. It is finished only when all import; a failure stays here with
 // its output, and nothing is written to settings.json.
 //
 // The window does what needs the window, through the two handlers.
@@ -35,7 +35,7 @@ public:
 
     // Before anything is touched. False, with the reason, to refuse.
     void setBeforeInstall(std::function<bool(QString *)> fn) { before_ = std::move(fn); }
-    // Both packages import under `python`: put it to use. False, with the
+    // The packages import under `python`: put it to use. False, with the
     // reason, if it cannot be saved.
     void setInstalled(std::function<bool(const QString &python, QString *)> fn) {
         installed_ = std::move(fn);

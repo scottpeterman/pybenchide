@@ -19,6 +19,7 @@
 
 #include "interpreterpicker.h"
 #include "interpreterprobe.h"
+#include "messagecolors.h"
 
 using namespace projectsetup;
 
@@ -139,7 +140,7 @@ NewProjectDialog::NewProjectDialog(Mode mode, const QString &folder, QWidget *pa
     outer->addWidget(note_);
     error_ = new QLabel(this);
     error_->setObjectName("npError");
-    error_->setStyleSheet(QStringLiteral("color: #c62828"));
+    error_->setStyleSheet(messagecolors::errorStyle(palette()));
     error_->setWordWrap(true);
     outer->addWidget(error_);
 

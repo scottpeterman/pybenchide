@@ -1,7 +1,7 @@
 // src/interpreterprobe.h
 //
 // Asks an interpreter what it is, without blocking the window: its version,
-// and whether debugpy and jedi-language-server import under it. The Settings
+// and whether debugpy, jedi-language-server and ruff import under it. The Settings
 // dialog shows the answer beside each interpreter field; Phase 11's picker
 // can list candidates with it.
 //
@@ -26,6 +26,7 @@ public:
         QString executable;  // sys.executable
         bool debugpy = false;
         bool jediLanguageServer = false;
+        bool ruff = false;
         QString error;     // why not, when !ok
     };
 
@@ -40,7 +41,7 @@ public:
     const Info &last() const { return last_; }
     void setTimeoutMs(int ms) { timeout_.setInterval(ms); }
 
-    // One line for a label: "Python 3.13.1 · debugpy ✓ · jedi-language-server ✗".
+    // One line for a label: "Python 3.13.1 · debugpy ✓ · jedi-language-server ✗ · ruff ✓".
     // With `needTools` false only the version is given.
     static QString describe(const Info &info, bool needTools);
 

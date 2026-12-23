@@ -23,7 +23,7 @@ src/appearance.*     View > Appearance: System, Light, Dark, taken from anyeditq
 src/terminaltab.*    a terminal tab: anytermqt's widget and pty session, unmodified
 src/appsettings.*    ~/.pybenchide/settings.json: fonts and the tools interpreter, reloaded on save
 src/settingsdialog.* File > Settings: the Global and Project tabs
-src/interpreterprobe.* what an interpreter is: its version, and whether debugpy and jedi-language-server import
+src/interpreterprobe.* what an interpreter is: its version, and whether debugpy, jedi-language-server and ruff import
 src/runconfigdialog.* Debug > Edit Run Configurations
 src/projectsetup.*   New Project's files and git init, project.json, the venv and install steps
 src/toolssetup.*     Set Up Python Tools: which Pythons will do, and the steps
@@ -38,7 +38,7 @@ src/splash.*         the launch splash; its image is resources/splash.png, compi
 src/launchenv.*      gives the packaged launcher's LD_LIBRARY_PATH and Qt variables back, for child processes
 src/evaluatedialog.* Debug > Evaluate Expression
 src/valueviewer.*    View Value, and the Quick Documentation window
-src/lspclient.*      LSP wire: jedi-language-server over stdio, JSON-RPC, initialize/shutdown
+src/lspclient.*      LSP wire: jedi-language-server or ruff over stdio, JSON-RPC, initialize/shutdown
 src/languageservice.* the editors' side of LSP: document sync, definition, references, diagnostics
 src/codeassist.*     completion, signature help and hover
 ```
@@ -49,6 +49,8 @@ debugpy differs from a plain reading of the DAP spec in one way, written up in `
 
 Stop runs in a fixed order: answers to requests already sent (for up to half a second; a request debugpy still holds when the disconnect arrives is answered with a `NoMoreMessages` traceback), then one `disconnect` with `terminateDebuggee`, then nothing else to the adapter; its answer (or the adapter exiting) before stdin is closed; and only after three seconds without a clean exit, a kill of what is still running: the script first, by the pid from debugpy's `process` event, then the adapter. Killing the adapter alone would orphan the script, which runs under debugpy's launcher. A request sent after the disconnect reaches an adapter whose server is gone, and debugpy prints a `NoMoreMessages` traceback for it, so requests made while the run is ending are answered empty without being sent.
 
-The language server is jedi-language-server, started with the tools interpreter, or the project's when none is set (`python -c "...cli()"`, since it has no `__main__`). Under the tools interpreter, `initialize` passes the project's interpreter as `workspace.environmentPath`, and Jedi reads that environment through a subprocess of it. It speaks LSP over stdin and stdout with the same Content-Length framing as DAP. UTF-8 positions are negotiated, so the editor's byte columns go over the wire unchanged, and every edit reaches it as an incremental change made straight from the editor's own change records.
+The language server is jedi-language-server, started with the tools interpreter, or the project's when none is set (`python -c "...cli()"`, since it has no `__main__`). Under the tools interpreter, `initialize` passes the project's interpreter as `workspace.environmentPath`, and Jedi reads that environment through a subprocess of it. It speaks LSP over stdin and stdout with the same Content-Length framing as DAP. Positions are negotiated in characters (UTF-32), which is what Jedi counts in, and converted from the editor's byte columns. Every edit reaches it as an incremental change made straight from the editor's own change records.
+
+ruff is a second server, `ruff server`, for undefined names and unused imports. `LanguageService` owns a second instance of itself for it, feeds it the same documents, and merges its diagnostics into its own, so the window sees one list per file. It fails on its own: without ruff, everything else works.
 
 The editor needed two additions to anyeditqt, both in its `EditorWidget`: the breakpoint, execution-arrow and line-band API (`addLineMarker`, `markerLaneClicked`, `lineMarkersChanged`, `addRowHighlight`), and `setReadOnly()` for library files. The language features use what it already offers: a `Document` listener, `positionForPoint()`, the caret rectangle, and its undo manager.

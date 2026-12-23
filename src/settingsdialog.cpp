@@ -134,7 +134,7 @@ QWidget *SettingsDialog::buildGlobal(const Global &g) {
     auto *toolsBox = new QVBoxLayout;
     toolsBox->addLayout(toolsRow);
     toolsBox->addWidget(toolsStatus_);
-    toolsBox->addWidget(hint(tr("Runs debugpy and jedi-language-server, so neither has to be "
+    toolsBox->addWidget(hint(tr("Runs debugpy, jedi-language-server and ruff, so none has to be "
                                 "installed in a project's venv. Scripts still run under the "
                                 "project's interpreter."),
                              py));

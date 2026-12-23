@@ -32,7 +32,7 @@ QString absolutePython() {
     return QFileInfo(p).isAbsolute() ? p : QStandardPaths::findExecutable(p);
 }
 
-// Two minimal wheels, and pip told to look nowhere else.
+// Three minimal wheels, and pip told to look nowhere else.
 struct OfflineWheels {
     QTemporaryDir dir;
     bool ok = false;
@@ -49,7 +49,8 @@ struct OfflineWheels {
             "        z.writestr(i + 'RECORD', ''.join(n + ',,\\n' for n in files))\n"
             "wheel('debugpy', {'debugpy/__init__.py': body})\n"
             "wheel('jedi_language_server', {'jedi_language_server/__init__.py': '',\n"
-            "                               'jedi_language_server/cli.py': ''})\n");
+            "                               'jedi_language_server/cli.py': ''})\n"
+            "wheel('ruff', {'ruff/__init__.py': ''})\n");
         QProcess p;
         p.start(absolutePython(),
                 {"-c", script, dir.path(), loadable ? "" : "raise ImportError('cannot load here')"});
@@ -111,7 +112,7 @@ TEST(tools_setup_steps_clear_only_a_venv) {
     CHECK_EQ(s.size(), 3);
     CHECK(s.value(0) == QStringList({"/usr/bin/python3.12", "-m", "venv", dir}));
     CHECK(s.value(1) ==
-          QStringList({vpy, "-m", "pip", "install", "debugpy", "jedi-language-server"}));
+          QStringList({vpy, "-m", "pip", "install", "debugpy", "jedi-language-server", "ruff"}));
     CHECK(s.value(2).value(0) == vpy);
     // Someone's own folder of that name: never emptied.
     QDir().mkpath(dir);

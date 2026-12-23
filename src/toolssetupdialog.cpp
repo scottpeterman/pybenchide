@@ -16,6 +16,7 @@
 #include <QVBoxLayout>
 
 #include "interpreterprobe.h"
+#include "messagecolors.h"
 #include "projectsetup.h"
 #include "terminaltab.h"
 #include "toolssetup.h"
@@ -34,8 +35,8 @@ ToolsSetupDialog::ToolsSetupDialog(const QString &venvDir, const InterpreterFind
     auto *outer = new QVBoxLayout(this);
 
     auto *intro = new QLabel(
-        tr("Debugging and code completion need two Python packages, debugpy and "
-           "jedi-language-server. Pick a Python and pybenchide installs them in an environment "
+        tr("Debugging, code completion and error checking need three Python packages: "
+           "debugpy, jedi-language-server and ruff. Pick a Python and pybenchide installs them in an environment "
            "of its own, once. Your projects keep their own Python and need nothing installed."),
         this);
     intro->setWordWrap(true);
@@ -144,10 +145,7 @@ ToolsSetupDialog::~ToolsSetupDialog() {
 void ToolsSetupDialog::setStatus(const QString &text, bool bad) {
     status_->setText(text);
     status_->setStyleSheet(
-        !bad ? QString()
-             : palette().color(QPalette::Window).lightness() < 128
-                   ? QStringLiteral("color: #ff6b6b;")
-                   : QStringLiteral("color: #c62828;"));
+        bad ? messagecolors::errorStyle(palette()) : QString());
     status_->setVisible(!text.isEmpty());
 }
 
@@ -255,7 +253,7 @@ void ToolsSetupDialog::install() {
     outputPage_->layout()->addWidget(term_);
     stack_->setCurrentWidget(outputPage_);
     installing_ = true;
-    setStatus(tr("Installing. This downloads a few MB and can take a minute."));
+    setStatus(tr("Installing. This downloads about 20 MB and can take a minute."));
     updateButtons();
     connect(term_, &TerminalTab::finished, this, &ToolsSetupDialog::finishInstall,
             Qt::QueuedConnection);
@@ -283,7 +281,7 @@ void ToolsSetupDialog::finishInstall(int code) {
              installed_(projectsetup::venvPython(fi.absolutePath(), fi.fileName()), &err);
         done_ = ok;
         if (ok)
-            setStatus(tr("Ready. Debugging and code completion are set up."));
+            setStatus(tr("Ready. Debugging, code completion and error checking are set up."));
         else
             setStatus(tr("Installed, but the setting could not be saved: %1").arg(err), true);
     } else {

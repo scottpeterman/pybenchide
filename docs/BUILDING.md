@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Raspberry Pi](RASPBERRY-PI.md) · [Internals](INTERNALS.md)
 
-You need Qt 6.2 or later (Core, Gui, Widgets, Network) and CMake 3.21 or later. To debug anything you also need debugpy and jedi-language-server, which Help → Set Up Python Tools installs (see [Interpreters](GUIDE.md#interpreters)).
+You need Qt 6.2 or later (Core, Gui, Widgets, Network) and CMake 3.21 or later. To debug anything you also need debugpy, jedi-language-server and ruff, which Help → Set Up Python Tools installs (see [Interpreters](GUIDE.md#interpreters)).
 
 ## Build
 
@@ -108,6 +108,6 @@ One binary holds every case, and prints how many ran:
 - Files changed on disk: the watcher ignoring its own saves and same-content rewrites, following replace-by-rename and delete-then-recreate, and a recheck finding what no event reported; the window reloading a clean tab with its caret and breakpoints, Reload and Keep Mine on a modified one, a deleted file's tab, and a tab renamed in the tree.
 - The language server against a real jedi-language-server: go to definition (into the standard library too), find references, incremental sync, diagnostics, and completion, signature help and hover typed with real key events.
 
-The tests run offscreen. They need `python3` with debugpy and jedi-language-server on PATH, or `PYBENCHIDE_PYTHON` set to an interpreter that has them. The tools-interpreter cases make their bare project venvs from the same one, or from `PYBENCHIDE_TARGET_PYTHON` to test a different Python version. With `PYBENCHIDE_SHOT=/tmp/shot`, the screenshot cases write the README's images; see [README-Claude-Sandbox.md](../README-Claude-Sandbox.md). `./build/pybenchide_tests <substring>` runs only the cases whose names contain that substring, and `PYBENCHIDE_TIMES=1` prints each case's time.
+The tests run offscreen. They need `python3` with debugpy, jedi-language-server and ruff on PATH, or `PYBENCHIDE_PYTHON` set to an interpreter that has them. The tools-interpreter cases make their bare project venvs from the same one, or from `PYBENCHIDE_TARGET_PYTHON` to test a different Python version. With `PYBENCHIDE_SHOT=/tmp/shot`, the screenshot cases write the README's images; see [README-Claude-Sandbox.md](../README-Claude-Sandbox.md). `./build/pybenchide_tests <substring>` runs only the cases whose names contain that substring, and `PYBENCHIDE_TIMES=1` prints each case's time.
 
 When the tests crash on Windows, they print the case that was running and a stack trace (`tests/crashtrace.h`), since ctest reports only "SegFault".

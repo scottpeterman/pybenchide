@@ -11,7 +11,7 @@ A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser en
 - **Debug:** breakpoints with conditions, hit counts and log messages, stepping (into libraries if you want), variables, watches, Evaluate Expression, and exception breakpoints. Child processes are debugged too.
 - **Run and Debug side by side:** any number of scripts at once, each in its own tab with clickable tracebacks. Run has no debugger in it, so it costs no more than a shell.
 - **Run configurations:** scripts or modules (`python -m`), with arguments, working directory, interpreter, environment variables and a `.env` file.
-- **Code intelligence:** completion, signature help, hover, Go to Definition, Find References, Structure and syntax errors, from your project's own venv.
+- **Code intelligence:** completion, signature help, hover, Go to Definition, Find References, Structure, and squiggles under syntax errors, undefined names and unused imports, from your project's own venv.
 - **Projects:** New Project with a venv, a project tree with full file management, Go to File, Find in Files, and an interpreter picker.
 - **Terminals:** local shells in the bottom panel with the venv activated, and Run in Terminal for `input()`, `getpass` and curses.
 - **Light and dark,** following the desktop or set by hand.
@@ -35,7 +35,7 @@ Or [build it from source](docs/BUILDING.md).
 
 ## First run
 
-1. **Set up the Python tools.** Python isn't in the package, so you need Python 3.10 or later on the machine. On first start pybenchide lists the ones it finds and installs debugpy and jedi-language-server into a venv of its own, `~/.pybenchide/tools`. Your projects need neither. On Debian, Ubuntu and Raspberry Pi OS, run `sudo apt install python3-venv` first.
+1. **Set up the Python tools.** Python isn't in the package, so you need Python 3.10 or later on the machine. On first start pybenchide lists the ones it finds and installs debugpy, jedi-language-server and ruff into a venv of its own, `~/.pybenchide/tools`. Your projects need none of them. On Debian, Ubuntu and Raspberry Pi OS, run `sudo apt install python3-venv` first.
 2. **Open a folder** with File → Open Folder, or start one with File → New Project. A `venv/` or `.venv/` in it is found by itself.
 3. **Click left of a line number** to set a breakpoint, then press Debug.
 
@@ -65,7 +65,7 @@ Early, and in daily use on real network automation scripts. CI builds, tests and
 
 ## Built on
 
-[debugpy](https://github.com/microsoft/debugpy), the debugger VS Code uses, over the [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/), and [jedi-language-server](https://github.com/pappasam/jedi-language-server) over the Language Server Protocol. The editor is [anyeditqt](https://github.com/scottpeterman/anyeditqt) and the terminals are [anytermqt](https://github.com/scottpeterman/anytermqt). PyCharm's debugger is the reference for how it should feel.
+[debugpy](https://github.com/microsoft/debugpy), the debugger VS Code uses, over the [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/), and [jedi-language-server](https://github.com/pappasam/jedi-language-server) and [ruff](https://github.com/astral-sh/ruff) over the Language Server Protocol. The editor is [anyeditqt](https://github.com/scottpeterman/anyeditqt) and the terminals are [anytermqt](https://github.com/scottpeterman/anytermqt). PyCharm's debugger is the reference for how it should feel.
 
 pybenchide was called anydebugqt before 0.5.0.
 

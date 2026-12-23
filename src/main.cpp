@@ -11,6 +11,7 @@
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QFileOpenEvent>
+#include <QIcon>
 #include <QLibraryInfo>
 #include <QScreen>
 #include <QTimer>
@@ -61,6 +62,16 @@ int main(int argc, char **argv) {
     // both "pybenchide" the debugpy logs landed in pybenchide/pybenchide/.
     // Settings are unaffected -- MainWindow names them explicitly.
     QApplication::setApplicationVersion(QStringLiteral(PYBENCHIDE_VERSION));
+#ifndef Q_OS_MACOS
+    // The Mac's is the bundle's, and setting one here would replace it in the
+    // Dock with a tile that has no margin.
+    QIcon icon;
+    for (const int n : {16, 24, 32, 48, 64, 128, 256})
+        icon.addFile(QStringLiteral(":/icon/pybenchide-%1.png").arg(n), QSize(n, n));
+    QApplication::setWindowIcon(icon);
+    // Wayland takes the window's icon from the desktop entry of this name.
+    QGuiApplication::setDesktopFileName(QStringLiteral("pybenchide"));
+#endif
     // Started by the packaged tree's launcher: give the desktop's
     // LD_LIBRARY_PATH, QT_PLUGIN_PATH and QT_QPA_PLATFORM back, so scripts,
     // terminals and the language server never see the bundled Qt. Qt has

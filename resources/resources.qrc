@@ -2,5 +2,12 @@
 <RCC version="1.0">
   <qresource prefix="/">
     <file>splash.png</file>
+    <file>icon/pybenchide-16.png</file>
+    <file>icon/pybenchide-24.png</file>
+    <file>icon/pybenchide-32.png</file>
+    <file>icon/pybenchide-48.png</file>
+    <file>icon/pybenchide-64.png</file>
+    <file>icon/pybenchide-128.png</file>
+    <file>icon/pybenchide-256.png</file>
   </qresource>
 </RCC>

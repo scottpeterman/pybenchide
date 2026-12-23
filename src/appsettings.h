@@ -75,6 +75,13 @@ public:
     // "syntaxAssociations": {"*.j2": "nunjucks", "running-config": "cisco_ios"}. The
     // languages are not checked here; the window knows the grammar's.
     filetypes::Map fileTypes() const { return fileTypes_; }
+    // "lint": the ruff rules to report. true, or not there, is
+    // defaultLintRules(); false is none; a list is those: ["F", "E711"].
+    QStringList lintRules() const { return lintRules_; }
+    static QStringList defaultLintRules();
+    // The fixed-width font used when the settings name none: the system's,
+    // except on Windows, where that is Courier New.
+    static QFont defaultFixedFont();
     // Adds or changes one, or removes it when `mode` is empty. The file is
     // rewritten as write() does, every other key kept.
     bool setFileType(const QString &pattern, const QString &mode, QString *error = nullptr);
@@ -141,6 +148,7 @@ private:
     QString toolsPythonRaw_;
     double splashSeconds_ = kSplashSeconds;
     filetypes::Map fileTypes_;
+    QStringList lintRules_ = defaultLintRules();
     QFileSystemWatcher watcher_;
     QTimer debounce_;
 };
