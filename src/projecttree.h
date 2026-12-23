@@ -94,6 +94,9 @@ public:
     // The clipboard's files into dir, without the dialog; newName for a
     // single item only. Null when there is nothing to paste.
     fileops::FileJob *pasteTo(const QString &dir, const QString &newName = QString());
+    // A copy beside the original, named as the file manager would ("x - Copy.py"),
+    // selected when it is done. Null for the root.
+    fileops::FileJob *duplicatePath(const QString &path);
     // Queues a copy or move into destDir. Null when it would do nothing
     // (isPointlessDrop) or there is no project.
     fileops::FileJob *transfer(fileops::OpKind kind, const QStringList &sources,

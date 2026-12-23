@@ -5,6 +5,17 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include <QAbstractButton>
+#include <QClipboard>
+
+#include "fsutil.h"
+
+namespace {
+// A text file above this is asked about: Find in Files' limit too.
+constexpr qint64 kAskAboveBytes = 10 * 1024 * 1024;
+constexpr int kClosedTabs = 30;
+}  // namespace
+
 EditorWidget *MainWindow::editorForPath(const QString &path) const {
     return editors_.value(DebugSession::normalizePath(path), nullptr);
 }
@@ -15,15 +26,66 @@ EditorWidget *MainWindow::currentEditor() const {
 
 QString MainWindow::pathOf(EditorWidget *ed) const { return editors_.key(ed); }
 
+MainWindow::OpenChoice MainWindow::askHowToOpen(const QString &path, bool binary) {
+    if (openQuestion_) return openQuestion_(path, binary);
+    const QFileInfo fi(path);
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(tr("Open File"));
+    QPushButton *system = nullptr, *reveal = nullptr;
+    if (binary) {
+        box.setText(tr("%1 is not a text file.").arg(fi.fileName()));
+        // Not for a program: that would run it.
+        if (!fsutil::isProgram(path))
+            system = box.addButton(tr("Open with System App"), QMessageBox::AcceptRole);
+        reveal = box.addButton(tr("Reveal in %1").arg(fsutil::fileManagerName()),
+                               QMessageBox::AcceptRole);
+    } else {
+        box.setText(tr("%1 is %2. Open it in the editor?")
+                        .arg(fi.fileName(), locale().formattedDataSize(fi.size())));
+    }
+    QPushButton *text = box.addButton(binary ? tr("Open as Text") : tr("Open"),
+                                      QMessageBox::AcceptRole);
+    box.setDefaultButton(system ? system : reveal ? reveal : text);
+    box.setEscapeButton(box.addButton(QMessageBox::Cancel));
+    box.exec();
+    QAbstractButton *b = box.clickedButton();
+    if (b == text) return OpenChoice::AsText;
+    if (system && b == system) return OpenChoice::System;
+    if (reveal && b == reveal) return OpenChoice::Reveal;
+    return OpenChoice::Cancel;
+}
+
 EditorWidget *MainWindow::openPath(const QString &path) {
     const QString key = DebugSession::normalizePath(path);
     if (EditorWidget *ed = editors_.value(key, nullptr)) {
         tabs_->setCurrentWidget(ed);
         return ed;
     }
+    // Every way in comes through here: the tree, Go to File, a result, the
+    // command line. A tab the last session had open is not asked about again,
+    // and a library frame only about not being text.
+    if (!restoring_ && QFileInfo(key).isFile()) {
+        const bool binary = fsutil::isBinaryFile(key);
+        const bool large = !openingLibrary_ && QFileInfo(key).size() > kAskAboveBytes;
+        if (binary || large) switch (askHowToOpen(key, binary)) {
+            case OpenChoice::AsText:
+                break;
+            case OpenChoice::System:
+                if (!fsutil::openWithSystem(key))
+                    appendConsole(tr("[pybenchide] no application opened %1\n").arg(path), true);
+                return nullptr;
+            case OpenChoice::Reveal:
+                fsutil::revealInFileManager(key);
+                return nullptr;
+            case OpenChoice::Cancel:
+                return nullptr;
+            }
+    }
     auto *ed = new EditorWidget(tabs_);
     ed->setEditorPalette(palette_);
     ed->setEditorFont(editorFont());
+    ed->setSoftWrap(wrapAct_ && wrapAct_->isChecked());
     if (grammar_) ed->setGrammar(grammar_.get());
     QString err;
     if (!ed->openFile(key, &err)) {
@@ -105,17 +167,89 @@ bool MainWindow::saveEditor(EditorWidget *ed) {
     return true;
 }
 
-void MainWindow::closeTab(int index) {
-    auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(index));
-    if (!ed) return;
-    if (ed->isModified()) {
-        const auto b = QMessageBox::question(
-            this, tr("Unsaved changes"),
-            tr("Discard unsaved changes to %1?").arg(tabs_->tabText(index)),
-            QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
-        if (b != QMessageBox::Discard) return;
+bool MainWindow::mayDiscard(const QList<EditorWidget *> &eds) {
+    QStringList dirty;
+    for (EditorWidget *ed : eds)
+        if (ed->isModified()) dirty << QFileInfo(pathOf(ed)).fileName();
+    if (dirty.isEmpty()) return true;
+    if (confirmDiscard_) return confirmDiscard_(dirty);
+    return QMessageBox::question(this, tr("Unsaved changes"),
+                                 tr("Discard unsaved changes to %1?").arg(dirty.join(", ")),
+                                 QMessageBox::Discard | QMessageBox::Cancel,
+                                 QMessageBox::Cancel) == QMessageBox::Discard;
+}
+
+void MainWindow::noteClosed(EditorWidget *ed) {
+    // A library tab is where a debug run went, read-only; reopened by hand it
+    // would be an ordinary one.
+    if (libraryEditors_.contains(ed)) return;
+    const QString path = pathOf(ed);
+    closedTabs_.removeIf([&](const NavPoint &p) { return p.path == path; });
+    closedTabs_.push_back({path, ed->cursor()});
+    if (closedTabs_.size() > kClosedTabs) closedTabs_.removeFirst();
+}
+
+bool MainWindow::closeTabs(const QList<EditorWidget *> &eds) {
+    if (eds.isEmpty()) return true;
+    if (!mayDiscard(eds)) return false;
+    for (EditorWidget *ed : eds) {
+        noteClosed(ed);
+        forceCloseEditor(ed);
     }
-    forceCloseEditor(ed);
+    updateActions();
+    return true;
+}
+
+void MainWindow::closeTab(int index) {
+    if (auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(index))) closeTabs({ed});
+}
+
+bool MainWindow::reopenClosedTab() {
+    EditorWidget *ed = nullptr;
+    while (!ed && !closedTabs_.isEmpty()) {
+        const NavPoint p = closedTabs_.takeLast();
+        // Gone since, or opened again some other way: the one before it.
+        if (!QFileInfo(p.path).isFile() || editorForPath(p.path)) continue;
+        ed = openPath(p.path);
+        if (ed) showPosition(ed, ed->document()->clamp(p.at));
+    }
+    updateActions();
+    return ed != nullptr;
+}
+
+QMenu *MainWindow::buildTabMenu(int index) {
+    auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(index));
+    if (!ed) return nullptr;
+    auto *menu = new QMenu(this);
+    menu->setObjectName("tabMenu");
+    QList<EditorWidget *> all, others, right;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        auto *e = qobject_cast<EditorWidget *>(tabs_->widget(i));
+        if (!e) continue;
+        all << e;
+        if (i != index) others << e;
+        if (i > index) right << e;
+    }
+    const auto add = [&](const QString &text, const char *name, const QList<EditorWidget *> &eds) {
+        QAction *a = menu->addAction(text, this, [this, eds] { closeTabs(eds); });
+        a->setObjectName(QString::fromLatin1(name));
+        a->setEnabled(!eds.isEmpty());
+    };
+    add(tr("Close"), "tabClose", {ed});
+    add(tr("Close Others"), "tabCloseOthers", others);
+    add(tr("Close to the Right"), "tabCloseRight", right);
+    add(tr("Close All"), "tabCloseAll", all);
+    menu->addAction(reopenTabAct_);
+    menu->addSeparator();
+    const QString path = pathOf(ed);
+    menu->addAction(tr("Copy Path"), this, [path] {
+        QApplication::clipboard()->setText(QDir::toNativeSeparators(path));
+    })->setObjectName("tabCopyPath");
+    menu->addAction(tr("Reveal in %1").arg(fsutil::fileManagerName()), this, [this, path] {
+        if (!fsutil::revealInFileManager(path))
+            statusBar()->showMessage(tr("could not open %1").arg(fsutil::fileManagerName()), 5000);
+    })->setObjectName("tabReveal");
+    return menu;
 }
 
 void MainWindow::forceCloseEditor(EditorWidget *ed) {
@@ -144,23 +278,16 @@ void MainWindow::forceCloseEditor(EditorWidget *ed) {
 }
 
 bool MainWindow::closeAllTabs() {
-    QStringList dirty;
-    for (int i = 0; i < tabs_->count(); ++i) {
-        auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(i));
-        if (ed && ed->isModified()) dirty << QFileInfo(pathOf(ed)).fileName();
-    }
-    if (!dirty.isEmpty()) {
-        const auto b = QMessageBox::question(
-            this, tr("Unsaved changes"),
-            tr("Discard unsaved changes to %1?").arg(dirty.join(", ")),
-            QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
-        if (b != QMessageBox::Discard) return false;
-    }
+    QList<EditorWidget *> all;
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(i))) all << ed;
+    if (!mayDiscard(all)) return false;
     while (tabs_->count() > 0)
         if (auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(0)))
             forceCloseEditor(ed);
         else
             tabs_->removeTab(0);
+    closedTabs_.clear();  // another project's, from here on
     return true;
 }
 

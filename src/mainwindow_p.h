@@ -58,6 +58,7 @@
 #include "aced/grammar.h"
 #include "editcommands.h"
 #include "findbar.h"
+#include "gotofile.h"
 #include "breakpointswindow.h"
 #include "interpreterpicker.h"
 #include "grammarpath.h"

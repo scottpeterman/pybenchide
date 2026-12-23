@@ -63,6 +63,7 @@ namespace projectsetup { struct Options; }
 class QLabel;
 class QPushButton;
 class FindBar;
+class GoToFile;
 class FindInFilesPanel;
 class QLineEdit;
 class QListWidget;
@@ -289,6 +290,28 @@ public:
     // Makes `inst` the one the debug panes and buttons follow, and brings its
     // tab forward.
     void selectRun(RunInstance *inst);
+    // What to do with a file that is not text, or is very large. Cancel is
+    // also a closed dialog.
+    enum class OpenChoice { Cancel, AsText, System, Reveal };
+    // Defaults to a message box; tests replace it.
+    void setOpenQuestion(std::function<OpenChoice(const QString &path, bool binary)> f) {
+        openQuestion_ = std::move(f);
+    }
+    // Asked once for every tab about to close with unsaved changes: true to
+    // discard them. Defaults to a message box; tests replace it.
+    void setDiscardConfirmation(std::function<bool(const QStringList &names)> f) {
+        confirmDiscard_ = std::move(f);
+    }
+    // The tab bar's right-click menu for tab `index`, not executed.
+    QMenu *buildTabMenu(int index);
+    // The tabs closed by hand, last first: file and caret. False when none
+    // is left to reopen.
+    bool reopenClosedTab();
+    // Points added to settings.json's editor font size, by View > Zoom.
+    int editorZoom() const { return editorZoom_; }
+    void setEditorZoom(int points);
+    void showGoToFile();
+    GoToFile *goToFile() const { return goToFile_; }
     // Asked before stopping a running configuration to start it again: true
     // to go ahead. Defaults to a message box; tests replace it.
     void setRerunConfirmation(std::function<bool(const QString &title)> f) {
@@ -425,6 +448,11 @@ private:
     void openFolderDialog();
     // Asks once about every modified tab; then closes them all.
     bool closeAllTabs();
+    // The same for some of them; by hand, so Reopen Closed Tab has them.
+    bool closeTabs(const QList<acedqt::EditorWidget *> &eds);
+    bool mayDiscard(const QList<acedqt::EditorWidget *> &eds);
+    void noteClosed(acedqt::EditorWidget *ed);
+    OpenChoice askHowToOpen(const QString &path, bool binary);
     void forceCloseEditor(acedqt::EditorWidget *ed);
     void onPathRenamed(const QString &from, const QString &to);
     void onPathRemoved(const QString &path);
@@ -702,6 +730,14 @@ private:
     // Set while this window itself rewrites markers in answer to the
     // adapter, so those edits are not sent straight back.
     bool syncingMarkers_ = false;
+
+    std::function<OpenChoice(const QString &, bool)> openQuestion_;
+    std::function<bool(const QStringList &)> confirmDiscard_;
+    QVector<NavPoint> closedTabs_;  // for Reopen Closed Tab, last at the end
+    QAction *reopenTabAct_ = nullptr;
+    QAction *wrapAct_ = nullptr;
+    int editorZoom_ = 0;
+    GoToFile *goToFile_ = nullptr;
 
     QMetaObject::Connection lspTrafficConn_;
     QAction *trafficAct_ = nullptr;

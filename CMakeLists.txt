@@ -189,6 +189,8 @@ add_library(pybenchide_lib STATIC
     src/appsettings.cpp
     src/appsettings.h
     src/evaluatedialog.cpp
+    src/gotofile.cpp
+    src/gotofile.h
     src/evaluatedialog.h
     src/valueviewer.cpp
     src/lspclient.cpp
@@ -293,6 +295,8 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_breakpoints.cpp
         tests/test_newproject.cpp
         tests/test_toolssetup.cpp
+        tests/test_gotofile.cpp
+        tests/test_tabs.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE

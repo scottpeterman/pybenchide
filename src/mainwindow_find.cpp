@@ -16,6 +16,39 @@ QString MainWindow::searchRoot() const {
     return QString();
 }
 
+void MainWindow::showGoToFile() {
+    const QString root = searchRoot();
+    if (root.isEmpty()) {
+        statusBar()->showMessage(tr("Open a project or a file first"), 4000);
+        return;
+    }
+    if (!goToFile_) {
+        goToFile_ = new GoToFile(this);
+        connect(goToFile_, &GoToFile::fileChosen, this,
+                [this](const QString &path, int row, int column) {
+                    // With a line it is a jump, which Back returns from.
+                    const EditorWidget *from = currentEditor();
+                    const NavPoint was{from ? pathOf(currentEditor()) : QString(),
+                                       from ? from->cursor() : aced::Position{}};
+                    EditorWidget *ed = openPath(path);
+                    if (!ed) return;
+                    ed->setFocus(Qt::OtherFocusReason);
+                    if (row < 0) return;
+                    if (from) back_.push_back(was);
+                    if (back_.size() > 100) back_.remove(0);
+                    showPosition(ed, ed->document()->clamp({row, column}));
+                });
+        connect(goToFile_, &GoToFile::dismissed, this, [this] {
+            if (EditorWidget *ed = currentEditor()) ed->setFocus(Qt::OtherFocusReason);
+        });
+    }
+    // The file in front is the one nobody is going to: the one before it first.
+    QStringList recent = recents::files();
+    if (EditorWidget *ed = currentEditor())
+        if (recent.removeAll(pathOf(ed)) > 0) recent << pathOf(ed);
+    goToFile_->open(root, project_ ? project_->exclude : Project::defaultExcludes(), recent);
+}
+
 void MainWindow::showFindInFiles() {
     if (!findFiles_) {
         findFiles_ = new FindInFilesPanel(this);

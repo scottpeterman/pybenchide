@@ -63,40 +63,6 @@ QString shownLine(const std::string &raw, int column) {
     return cut.trimmed();
 }
 
-struct Walker {
-    const fsutil::NameFilter &exclude;
-    const fsutil::NameFilter &mask;
-    bool haveMask;
-    const std::atomic<bool> &cancel;
-    QStringList files;
-
-    void walk(const QString &dir) {
-        if (cancel.load()) return;
-        QDir d(dir);
-        // A venv by its marker, whatever the folder is called.
-        if (d.exists(QStringLiteral("pyvenv.cfg"))) return;
-        const QFileInfoList entries = d.entryInfoList(
-            QDir::Files | QDir::Dirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
-        QFileInfoList folders, plain;
-        for (const QFileInfo &fi : entries) {
-            if (exclude.matches(fi.fileName())) continue;
-            if (fi.isDir()) {
-                if (!fi.isSymLink()) folders << fi;
-            } else if (fi.isFile()) {
-                if (!haveMask || mask.matches(fi.fileName())) plain << fi;
-            }
-        }
-        const auto byName = [](const QFileInfo &a, const QFileInfo &b) {
-            return fsutil::naturalCompare(a.fileName(), b.fileName()) < 0;
-        };
-        std::sort(folders.begin(), folders.end(), byName);
-        std::sort(plain.begin(), plain.end(), byName);
-        // Folders first, as the tree lists them.
-        for (const QFileInfo &fi : std::as_const(folders)) walk(fi.absoluteFilePath());
-        for (const QFileInfo &fi : std::as_const(plain)) files << fi.absoluteFilePath();
-    }
-};
-
 }  // namespace
 
 QString check(const Query &q) {
@@ -120,11 +86,11 @@ Result search(const QString &root, const QStringList &exclude, const Query &q,
     const fsutil::NameFilter ex(exclude);
     const QStringList maskList = maskPatterns(q.mask);
     const fsutil::NameFilter mask(maskList);
-    Walker w{ex, mask, !maskList.isEmpty(), cancel, {}};
     // Canonical, as the editor's tab paths are, so an open tab is found by
     // its path even when the project was opened through a link.
     const QString canon = QFileInfo(root).canonicalFilePath();
-    w.walk(canon.isEmpty() ? QDir::cleanPath(root) : canon);
+    const QStringList files =
+        fsutil::listFiles(canon.isEmpty() ? QDir::cleanPath(root) : canon, ex, mask, cancel);
     if (cancel.load()) {
         r.cancelled = true;
         return r;
@@ -137,7 +103,7 @@ Result search(const QString &root, const QStringList &exclude, const Query &q,
         open.insert(QDir::cleanPath(QDir::fromNativeSeparators(it.key())), it.value());
 
     const aced::Search finder(q.text.toStdString(), optionsOf(q));
-    for (const QString &path : std::as_const(w.files)) {
+    for (const QString &path : files) {
         if (cancel.load()) {
             r.cancelled = true;
             return r;

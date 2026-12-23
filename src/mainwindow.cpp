@@ -5,7 +5,15 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include <QFontInfo>
+#include <QTabBar>
+
 #include "findinfiles.h"
+
+namespace {
+constexpr double kMinEditorPoints = 6;
+constexpr double kMaxEditorPoints = 72;
+}  // namespace
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setObjectName("pybenchide");
@@ -85,6 +93,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     });
     setCentralWidget(central);
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
+    tabs_->tabBar()->setObjectName("editorTabBar");
+    tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, [this](const QPoint &p) {
+        // On the tab clicked, which need not be the one in front.
+        const std::unique_ptr<QMenu> menu(buildTabMenu(tabs_->tabBar()->tabAt(p)));
+        if (menu) menu->exec(tabs_->tabBar()->mapToGlobal(p));
+    });
     connect(tabs_, &QTabWidget::currentChanged, this, [this] {
         updateTitle();
         updateActions();
@@ -132,6 +147,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     buildActions();
     buildDocks();
+#ifndef Q_OS_MACOS
+    for (QWidget *w : {static_cast<QWidget *>(tabs_), static_cast<QWidget *>(tree_)}) {
+        auto *sc = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_P), w);
+        sc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(sc, &QShortcut::activated, this, [this] { showGoToFile(); });
+    }
+#endif
     if (!settingsOk)
         appendConsole(tr("[pybenchide] settings not applied: %1\n").arg(settingsError), true);
 
@@ -186,7 +208,8 @@ MainWindow::~MainWindow() {
     // editor map. The same for the project tree's signals.
     for (QObject *o : {static_cast<QObject *>(pythonEdit_), static_cast<QObject *>(argsEdit_),
                        static_cast<QObject *>(tree_), static_cast<QObject *>(tabs_),
-                       static_cast<QObject *>(panel_), static_cast<QObject *>(&lang_)})
+                       static_cast<QObject *>(panel_), static_cast<QObject *>(&lang_),
+                       static_cast<QObject *>(goToFile_)})
         if (o) o->disconnect(this);
 }
 
@@ -406,7 +429,10 @@ void MainWindow::loadSettings() {
         stepIntoLibAct_->setChecked(s.value("stepIntoLibraries", false).toBool());
         const QSignalBlocker block3(subProcAct_);
         subProcAct_->setChecked(s.value("attachSubprocesses", true).toBool());
+        const QSignalBlocker block4(wrapAct_);
+        wrapAct_->setChecked(s.value("wordWrap", false).toBool());
     }
+    editorZoom_ = s.value("editorZoom", 0).toInt();
     if (s.contains("geometry")) restoreGeometry(s.value("geometry").toByteArray());
     if (s.contains("state")) restoreState(s.value("state").toByteArray());
     // The saved dock layout may show the Project dock; with no project yet,
@@ -515,8 +541,30 @@ void MainWindow::closeEvent(QCloseEvent *e) {
 // --- files -----------------------------------------------------------------
 
 QFont MainWindow::editorFont() const {
-    return AppSettings::resolve(settings_.editorFontSpec(),
-                                QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    QFont f = AppSettings::resolve(settings_.editorFontSpec(),
+                                   QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    if (editorZoom_ != 0)
+        f.setPointSizeF(std::clamp(QFontInfo(f).pointSizeF() + editorZoom_, kMinEditorPoints,
+                                   kMaxEditorPoints));
+    return f;
+}
+
+void MainWindow::setEditorZoom(int points) {
+    // The settings' own size is the one Actual Size goes back to. Stopped at
+    // the limits, so that zooming back starts at once.
+    const double base = QFontInfo(AppSettings::resolve(
+                                      settings_.editorFontSpec(),
+                                      QFontDatabase::systemFont(QFontDatabase::FixedFont)))
+                            .pointSizeF();
+    points = std::clamp(points, std::min(0, int(kMinEditorPoints - base)),
+                        std::max(0, int(kMaxEditorPoints - base)));
+    if (points != editorZoom_) {
+        editorZoom_ = points;
+        appState().setValue("editorZoom", points);
+        const QFont f = editorFont();
+        for (EditorWidget *e : std::as_const(editors_)) e->setEditorFont(f);
+    }
+    statusBar()->showMessage(tr("Editor font: %1 pt").arg(editorFont().pointSizeF()), 3000);
 }
 
 QFont MainWindow::terminalFont() const {

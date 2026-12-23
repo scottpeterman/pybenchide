@@ -15,6 +15,10 @@ void MainWindow::buildActions() {
     openFolderAct_ = file->addAction(tr("Open &Folder..."), this, &MainWindow::openFolderDialog);
     openFolderAct_->setObjectName("openFolder");
     openFolderAct_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+    reopenTabAct_ = file->addAction(tr("Reopen Closed &Tab"), this, [this] { reopenClosedTab(); });
+    reopenTabAct_->setObjectName("reopenClosedTab");
+    reopenTabAct_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
+    reopenTabAct_->setEnabled(false);
     recentMenu_ = file->addMenu(tr("Open &Recent"));
     recentMenu_->setObjectName("recentMenu");
     connect(recentMenu_, &QMenu::aboutToShow, this, &MainWindow::rebuildRecentMenu);
@@ -213,6 +217,16 @@ void MainWindow::buildActions() {
 
     QMenu *nav = menuBar()->addMenu(tr("&Navigate"));
     nav->setObjectName("navigateMenu");
+    QAction *goFile = nav->addAction(tr("Go to &File..."), this, [this] { showGoToFile(); });
+    goFile->setObjectName("goToFileAction");
+#ifdef Q_OS_MACOS
+    goFile->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));  // Cmd+P, VS Code's
+#else
+    // PyCharm's key works everywhere; VS Code's Ctrl+P only from the editor
+    // and the tree, because in a terminal it is the shell's previous command.
+    // Bound in the constructor, once the tree exists.
+    goFile->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+#endif
     gotoDefAct_ = nav->addAction(tr("Go to &Definition"), this, [this] {
         if (EditorWidget *ed = currentEditor()) goToDefinition(ed, ed->cursor());
     });
@@ -268,6 +282,31 @@ void MainWindow::buildActions() {
         const appearance::Mode mode = m.mode;
         connect(a, &QAction::triggered, this, [this, mode] { setAppearance(mode); });
     }
+    // Bound to the editor tabs only: Ctrl+- in a terminal is the shell's undo.
+    QMenu *zoom = view->addMenu(tr("&Zoom"));
+    const auto zoomAction = [&](const QString &text, const char *name,
+                                const QList<QKeySequence> &keys, auto fn) {
+        QAction *a = zoom->addAction(text, this, fn);
+        a->setObjectName(QString::fromLatin1(name));
+        a->setShortcuts(keys);
+        a->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        tabs_->addAction(a);
+    };
+    // + is Shift+= on a US keyboard, so both.
+    zoomAction(tr("Zoom &In"), "zoomIn",
+               {QKeySequence(Qt::CTRL | Qt::Key_Equal), QKeySequence(Qt::CTRL | Qt::Key_Plus)},
+               [this] { setEditorZoom(editorZoom_ + 1); });
+    zoomAction(tr("Zoom &Out"), "zoomOut", {QKeySequence(Qt::CTRL | Qt::Key_Minus)},
+               [this] { setEditorZoom(editorZoom_ - 1); });
+    zoomAction(tr("&Actual Size"), "zoomReset", {QKeySequence(Qt::CTRL | Qt::Key_0)},
+               [this] { setEditorZoom(0); });
+    wrapAct_ = view->addAction(tr("&Word Wrap"));
+    wrapAct_->setObjectName("wordWrap");
+    wrapAct_->setCheckable(true);
+    connect(wrapAct_, &QAction::toggled, this, [this](bool on) {
+        for (EditorWidget *ed : std::as_const(editors_)) ed->setSoftWrap(on);
+        appState().setValue("wordWrap", on);
+    });
     QAction *openSettings = view->addAction(tr("Open &Settings File"), this,
                                             [this] { openPath(settings_.path()); });
     openSettings->setObjectName("openSettings");
@@ -457,6 +496,7 @@ void MainWindow::updateActions() {
     openFolderAct_->setEnabled(!any);
     closeProjectAct_->setEnabled(!any && project_);
     recentMenu_->setEnabled(!any);
+    reopenTabAct_->setEnabled(!closedTabs_.isEmpty());
 }
 
 void MainWindow::updateTitle() {

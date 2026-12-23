@@ -3,12 +3,15 @@
 
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QSaveFile>
 #include <QThread>
 #include <QStandardPaths>
 #include <QUrl>
+
+#include <algorithm>
 
 namespace fsutil {
 
@@ -56,6 +59,67 @@ bool saveFileAtomically(const QString &path, const QByteArray &bytes, QString *e
 
 bool looksBinary(const QByteArray &head) {
     return head.left(kBinarySniffBytes).contains('\0');
+}
+
+bool isBinaryFile(const QString &path) {
+    static const QStringList kinds{
+        "pdf",  "png",  "jpg",  "jpeg",  "gif",    "webp",    "bmp",  "tif",  "tiff", "ico",
+        "icns", "zip",  "gz",   "tgz",   "bz2",    "xz",      "7z",   "zst",  "whl",  "jar",
+        "pyc",  "pyo",  "pyd",  "so",    "dll",    "dylib",   "exe",  "o",    "a",    "lib",
+        "obj",  "db",   "sqlite", "sqlite3", "docx", "xlsx",  "pptx", "odt",  "ods",  "mp3",
+        "mp4",  "wav",  "ogg",  "mov",   "ttf",    "otf",     "woff", "woff2", "pcap", "pcapng",
+        "pkl",  "pickle", "npy", "npz"};
+    if (kinds.contains(QFileInfo(path).suffix().toLower())) return true;
+    QFile f(path);
+    return QFileInfo(path).isFile() && f.open(QIODevice::ReadOnly) &&
+           looksBinary(f.read(kBinarySniffBytes));
+}
+
+bool isProgram(const QString &path) {
+    static const QStringList kinds{"exe", "com", "bat", "cmd", "msi", "scr", "ps1", "vbs",
+                                   "lnk", "app", "command", "desktop", "appimage", "dmg", "pkg"};
+    const QFileInfo fi(path);
+    // An extension-less file with the execute bit is a program too; one with
+    // an extension (a .png off a USB stick) often has the bit for no reason.
+    return kinds.contains(fi.suffix().toLower()) || (fi.suffix().isEmpty() && fi.isExecutable());
+}
+
+namespace {
+
+void walk(const QString &dir, const NameFilter &exclude, const NameFilter &only,
+          const std::atomic<bool> &cancel, QStringList *files) {
+    if (cancel.load()) return;
+    const QDir d(dir);
+    // A venv by its marker, whatever the folder is called.
+    if (d.exists(QStringLiteral("pyvenv.cfg"))) return;
+    const QFileInfoList entries = d.entryInfoList(QDir::Files | QDir::Dirs | QDir::Hidden |
+                                                  QDir::System | QDir::NoDotAndDotDot);
+    QFileInfoList folders, plain;
+    for (const QFileInfo &fi : entries) {
+        if (exclude.matches(fi.fileName())) continue;
+        if (fi.isDir()) {
+            if (!fi.isSymLink()) folders << fi;
+        } else if (fi.isFile()) {
+            if (only.isEmpty() || only.matches(fi.fileName())) plain << fi;
+        }
+    }
+    const auto byName = [](const QFileInfo &a, const QFileInfo &b) {
+        return naturalCompare(a.fileName(), b.fileName()) < 0;
+    };
+    std::sort(folders.begin(), folders.end(), byName);
+    std::sort(plain.begin(), plain.end(), byName);
+    for (const QFileInfo &fi : std::as_const(folders))
+        walk(fi.absoluteFilePath(), exclude, only, cancel, files);
+    for (const QFileInfo &fi : std::as_const(plain)) *files << fi.absoluteFilePath();
+}
+
+}  // namespace
+
+QStringList listFiles(const QString &root, const NameFilter &exclude, const NameFilter &only,
+                      const std::atomic<bool> &cancel) {
+    QStringList files;
+    walk(root, exclude, only, cancel, &files);
+    return files;
 }
 
 int naturalCompare(const QString &a, const QString &b) {
@@ -138,6 +202,10 @@ bool revealInFileManager(const QString &path) {
     }
     return QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 #endif
+}
+
+bool openWithSystem(const QString &path) {
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 
 }  // namespace fsutil
