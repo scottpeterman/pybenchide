@@ -93,6 +93,7 @@ EditorWidget *MainWindow::openPath(const QString &path) {
         appendConsole(tr("[pybenchide] cannot open %1: %2\n").arg(path, err), true);
         return nullptr;
     }
+    if (const QString mode = modeForPath(key); ed->mode() != mode) ed->setMode(mode);
     ed->setMarkerLaneVisible(true);
     editors_.insert(key, ed);
     fileWatch_.watch(key);
@@ -109,7 +110,13 @@ EditorWidget *MainWindow::openPath(const QString &path) {
     tabs_->setCurrentIndex(idx);
 
     // Typing pushes back diagnostics that are waiting to be shown.
+    const auto moved = [this, ed] {
+        if (ed == currentEditor() && !statusTimer_.isActive()) statusTimer_.start();
+    };
+    connect(ed, &EditorWidget::cursorMoved, this, moved);
+    connect(ed, &EditorWidget::selectionChanged, this, moved);
     connect(ed, &EditorWidget::textChanged, this, [this, ed] {
+        if (ed == currentEditor()) structureTimer_.start(700);
         if (diagTimer_.isActive()) diagTimer_.start();
         // The bar's matches are ranges into text that just changed.
         // Scheduled, not immediate: a replace-all is one signal per match,
@@ -128,6 +135,7 @@ EditorWidget *MainWindow::openPath(const QString &path) {
     connect(ed, &EditorWidget::modifiedChanged, this, [this, ed](bool) {
         updateTabLabel(ed);
         updateTitle();
+        updateActions();
     });
     updateActions();
     return ed;
@@ -165,6 +173,64 @@ bool MainWindow::saveEditor(EditorWidget *ed) {
     updateDiskBar();
     lang_.editorSaved(ed);
     return true;
+}
+
+bool MainWindow::saveEditorAs(EditorWidget *ed, const QString &path) {
+    if (!ed || path.isEmpty() || libraryEditors_.contains(ed)) return false;
+    EditorWidget *other = editorForPath(path);
+    if (other == ed) return saveEditor(ed);
+    const QString shown = QDir::toNativeSeparators(path);
+    if (other) {
+        appendConsole(tr("[pybenchide] not saved: %1 is open in another tab\n").arg(shown), true);
+        statusBar()->showMessage(
+            tr("%1 is open in another tab").arg(QFileInfo(path).fileName()), 5000);
+        return false;
+    }
+    QString err;
+    if (!ed->saveFile(path, &err)) {
+        appendConsole(tr("[pybenchide] save failed: %1\n").arg(err), true);
+        statusBar()->showMessage(tr("Not saved: %1").arg(err), 5000);
+        return false;
+    }
+    // Its name only now: until the file exists a folder that is a link (/tmp
+    // on a Mac) is not resolved, and the debugger speaks resolved paths.
+    const QString key = DebugSession::normalizePath(path);
+    diskConflict_.remove(ed);
+    diskDeleted_.remove(ed);
+    diskDeletedKept_.remove(ed);
+    rekeyEditor(pathOf(ed), key, ed);
+    fileWatch_.noteSaved(key);
+    lang_.editorSaved(ed);
+    if (LanguageService::isPythonPath(key) && lang_.state() == LspClient::State::Stopped)
+        restartLanguageServer();
+    recents::addFile(key);
+    updateTitle();
+    updateDiskBar();
+    updateActions();
+    updateStatus();
+    saveSettings();
+    return true;
+}
+
+void MainWindow::saveAsDialog() {
+    EditorWidget *ed = currentEditor();
+    if (!ed) return;
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save As"), pathOf(ed));
+    if (!path.isEmpty()) saveEditorAs(ed, path);
+}
+
+bool MainWindow::saveAll() {
+    int saved = 0, failed = 0;
+    // In tab order, so the questions come in the order they are seen.
+    for (int i = 0; i < tabs_->count(); ++i) {
+        auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(i));
+        if (!ed || !ed->isModified()) continue;
+        if (saveEditor(ed)) ++saved;
+        else ++failed;
+    }
+    const QString done = saved == 1 ? tr("Saved 1 file") : tr("Saved %1 files").arg(saved);
+    statusBar()->showMessage(failed ? tr("%1, %2 not saved").arg(done).arg(failed) : done, 4000);
+    return failed == 0;
 }
 
 bool MainWindow::mayDiscard(const QList<EditorWidget *> &eds) {
@@ -258,6 +324,7 @@ void MainWindow::forceCloseEditor(EditorWidget *ed) {
     bpDirty_.remove(ed);
     if (findBar_ && findBar_->editor() == ed) findBar_->setEditor(nullptr);
     libraryEditors_.remove(ed);
+    handMode_.remove(ed);
     diskConflict_.remove(ed);
     diskDeleted_.remove(ed);
     diskDeletedKept_.remove(ed);
@@ -530,7 +597,16 @@ bool MainWindow::goToLine(EditorWidget *ed, const QString &spec) {
     // A jump, so Navigate → Back returns from it.
     back_.push_back({pathOf(ed), ed->cursor()});
     if (back_.size() > 100) back_.remove(0);
-    showPosition(ed, ed->document()->clamp({std::min(row, ed->document()->lineCount() - 1), column}));
+    row = std::min(row, ed->document()->lineCount() - 1);
+    // In characters, as the status bar counts them; the editor counts bytes.
+    const std::string line = ed->document()->line(row);
+    const QList<uint> chars = QString::fromStdString(line).toUcs4();
+    if (column < chars.size())
+        column = int(QString::fromUcs4(reinterpret_cast<const char32_t *>(chars.constData()), column)
+                         .toUtf8().size());
+    else
+        column = int(line.size());
+    showPosition(ed, ed->document()->clamp({row, column}));
     return true;
 }
 
@@ -538,7 +614,9 @@ void MainWindow::goToLineDialog() {
     EditorWidget *ed = currentEditor();
     if (!ed) return;
     const aced::Position c = ed->cursor();
-    const QString current = QStringLiteral("%1:%2").arg(c.row + 1).arg(c.column + 1);
+    const auto before = QString::fromStdString(ed->document()->line(c.row).substr(0, c.column));
+    const QString current =
+        QStringLiteral("%1:%2").arg(c.row + 1).arg(before.toUcs4().size() + 1);
     bool ok = false;
     const QString spec = QInputDialog::getText(
         this, tr("Go to Line"),

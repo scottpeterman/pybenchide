@@ -415,6 +415,61 @@ void LanguageService::signatureHelp(EditorWidget *ed, aced::Position at,
     });
 }
 
+void LanguageService::symbols(EditorWidget *ed,
+                              std::function<void(const QVector<Symbol> &, bool)> done) {
+    Doc *d = readyDoc(ed);
+    if (!d) {
+        done({}, false);
+        return;
+    }
+    const bool utf8 = client_.positionEncoding() == QLatin1String("utf-8");
+    client_.request("textDocument/documentSymbol",
+                    QJsonObject{{"textDocument", QJsonObject{{"uri", d->uri}}}},
+                    [done, utf8, ed = d->editor](const QJsonValue &result, const QJsonObject &error) {
+        if (!error.isEmpty() || !ed) {
+            done({}, false);
+            return;
+        }
+        const auto line = [&](int row) {
+            return row >= 0 && row < ed->document()->lineCount() ? ed->document()->line(row)
+                                                                 : std::string();
+        };
+        const std::function<QVector<Symbol>(const QJsonArray &)> read = [&](const QJsonArray &a) {
+            QVector<Symbol> out;
+            for (const QJsonValue &v : a) {
+                const QJsonObject o = v.toObject();
+                // DocumentSymbol, or the older flat SymbolInformation.
+                const QJsonObject whole = o.contains("range")
+                                              ? o.value("range").toObject()
+                                              : o.value("location").toObject().value("range").toObject();
+                const QJsonObject name =
+                    o.contains("selectionRange") ? o.value("selectionRange").toObject() : whole;
+                const auto position = [&](const QJsonObject &range, const char *end) {
+                    const QJsonObject p = range.value(QLatin1String(end)).toObject();
+                    aced::Position at{p.value("line").toInt(), p.value("character").toInt()};
+                    if (!utf8) at.column = bytesFromUtf16(line(at.row), at.column);
+                    return at;
+                };
+                const aced::Position start = position(whole, "start");
+                const std::string text = line(start.row);
+                const std::string statement =
+                    text.substr(std::min(text.size(), static_cast<size_t>(std::max(0, start.column))));
+                if (statement.rfind("import ", 0) == 0 || statement.rfind("from ", 0) == 0) continue;
+                Symbol s;
+                s.name = o.value("name").toString();
+                s.kind = o.value("kind").toInt();
+                s.at = position(name, "start");
+                s.firstRow = start.row;
+                s.lastRow = position(whole, "end").row;
+                s.children = read(o.value("children").toArray());
+                out.push_back(s);
+            }
+            return out;
+        };
+        done(read(result.toArray()), true);
+    });
+}
+
 QStringList LanguageService::pathsWithDiagnostics() const {
     QStringList out;
     for (auto it = diagnostics_.cbegin(); it != diagnostics_.cend(); ++it)

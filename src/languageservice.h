@@ -63,6 +63,21 @@ public:
         QString code;
     };
 
+    // A class, function or variable the file defines, and what is inside it.
+    struct Symbol {
+        QString name;
+        int kind = 0;          // LSP SymbolKind
+        aced::Position at;     // the name
+        int firstRow = 0;      // the whole definition
+        int lastRow = 0;
+        QVector<Symbol> children;
+        bool operator==(const Symbol &o) const {
+            return name == o.name && kind == o.kind && at.row == o.at.row &&
+                   at.column == o.at.column && firstRow == o.firstRow && lastRow == o.lastRow &&
+                   children == o.children;
+        }
+    };
+
     explicit LanguageService(QObject *parent = nullptr);
     ~LanguageService() override;
 
@@ -106,6 +121,12 @@ public:
     // when the caret is not inside a call.
     void signatureHelp(acedqt::EditorWidget *ed, aced::Position at,
                        std::function<void(const Signature &)> done);
+
+    // textDocument/documentSymbol, without the names the file only imports:
+    // jedi lists those as if they were defined there. `ok` is false when
+    // there was no answer to give.
+    void symbols(acedqt::EditorWidget *ed,
+                 std::function<void(const QVector<Symbol> &, bool ok)> done);
 
     QVector<Diagnostic> diagnostics(const QString &path) const { return diagnostics_.value(path); }
     QVector<Diagnostic> diagnosticsFor(acedqt::EditorWidget *ed) const {

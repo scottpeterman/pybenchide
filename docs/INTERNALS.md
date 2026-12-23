@@ -10,7 +10,7 @@ src/runinstance.*    a run configuration's tab and whichever of the two runs it
 src/mainwindow.*     editor tabs and the docks; turns the runs' signals into UI. One class,
                      its implementation split by area: mainwindow_{actions,breakpoints,debug,
                      editors,find,language,newproject,panel,project,runs,
-                     settings}.cpp, with mainwindow_p.h shared
+                     settings,status}.cpp, with mainwindow_p.h shared
 src/project.*        a folder as the project: .pybenchide/project.json and workspace.json
 src/projecttree.*    the Project tree, adapted from anyfileqt's navigation pane
 src/recents.*        File > Open Recent, in QSettings

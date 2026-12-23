@@ -65,6 +65,9 @@ class QPushButton;
 class FindBar;
 class GoToFile;
 class FindInFilesPanel;
+class LanguageDialog;
+class QToolButton;
+class StructureView;
 class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
@@ -113,6 +116,31 @@ public:
     // Throws away the tab's text for what is on disk, keeping caret, scroll
     // and breakpoints by line.
     bool reloadFromDisk(acedqt::EditorWidget *ed);
+
+    // File → Save As without its dialog: the tab is `path` from here on, and
+    // the file it was stays as it was last saved. False when it cannot be
+    // written, or another tab has it open.
+    bool saveEditorAs(acedqt::EditorWidget *ed, const QString &path);
+    // File → Save All: every tab with unsaved changes. One changed on disk is
+    // still asked about. False if any was not saved.
+    bool saveAll();
+
+    // The language `ed` is coloured as, chosen by hand: kept until the tab
+    // closes. With `forAll`, for every file of its kind, in settings.json.
+    void setLanguage(acedqt::EditorWidget *ed, const QString &mode, bool forAll);
+    void languageDialog();
+    // For tests: stands in for the dialog's exec().
+    void setLanguageDialogHandler(std::function<bool(LanguageDialog *)> f) {
+        languageHandler_ = std::move(f);
+    }
+
+    // View → Structure.
+    StructureView *structureView() const { return structure_; }
+    QDockWidget *structureDock() const { return structureDock_; }
+
+    // A traceback's line in a run's output: opens it, library code read-only
+    // as the debugger does. Back returns.
+    void openOutputLink(const QString &path, int row);
 
     // Edit → Go to Line, without its dialog: "42" or "42:7", 1-based. False
     // for text that is not a line number.
@@ -610,6 +638,28 @@ private:
     QPlainTextEdit *console_ = nullptr;  // Messages
     QTabWidget *panel_ = nullptr;
     QPlainTextEdit *debugLog_ = nullptr;
+    // mainwindow_status.cpp: the caret's place, the language and Structure.
+    void buildStatus();
+    void buildStructure();
+    void updateStatus();        // the caret, coalesced
+    void refreshStructure();    // asks the language server
+    QString modeForPath(const QString &path) const;
+    void applyFileTypes();      // to the open tabs, after settings.json changed
+    // The tab under `oldKey` is `newKey`'s now: everything kept by path.
+    void rekeyEditor(const QString &oldKey, const QString &newKey, acedqt::EditorWidget *ed);
+    void saveAsDialog();
+    QToolButton *positionBtn_ = nullptr;
+    QToolButton *languageBtn_ = nullptr;
+    QTimer statusTimer_;
+    StructureView *structure_ = nullptr;
+    QDockWidget *structureDock_ = nullptr;
+    QTimer structureTimer_;
+    int structureGen_ = 0;
+    QSet<acedqt::EditorWidget *> handMode_;  // language chosen for the tab
+    std::function<bool(LanguageDialog *)> languageHandler_;
+    QAction *saveAsAct_ = nullptr;
+    QAction *saveAllAct_ = nullptr;
+    QAction *languageAct_ = nullptr;
     QSet<acedqt::EditorWidget *> libraryEditors_;
     QWidget *libraryBar_ = nullptr;
     QLabel *libraryBarText_ = nullptr;

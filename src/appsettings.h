@@ -41,6 +41,10 @@
 #include <QString>
 #include <QTimer>
 
+#include "filetypes.h"
+
+class QJsonObject;
+
 class AppSettings : public QObject {
     Q_OBJECT
 
@@ -67,6 +71,13 @@ public:
     QString toolsPython() const { return toolsPython_; }
     // tools.python exactly as written, ~/ and all: what the dialog shows.
     QString toolsPythonAsWritten() const { return toolsPythonRaw_; }
+
+    // "syntaxAssociations": {"*.j2": "nunjucks", "running-config": "cisco_ios"}. The
+    // languages are not checked here; the window knows the grammar's.
+    filetypes::Map fileTypes() const { return fileTypes_; }
+    // Adds or changes one, or removes it when `mode` is empty. The file is
+    // rewritten as write() does, every other key kept.
+    bool setFileType(const QString &pattern, const QString &mode, QString *error = nullptr);
 
     // Everything the Settings dialog edits, in one piece.
     struct Values {
@@ -116,6 +127,11 @@ Q_SIGNALS:
 private:
     void watch();
     void onFileEvent();
+    // The file as it is, for a rewrite. False when it cannot be read or does
+    // not parse, with why; no file is an empty object.
+    bool readRoot(QJsonObject *root, QString *error) const;
+    // Writes it and loads it back.
+    bool saveRoot(const QJsonObject &root, QString *error);
 
     QString path_;
     FontSpec ui_;
@@ -124,6 +140,7 @@ private:
     QString toolsPython_;
     QString toolsPythonRaw_;
     double splashSeconds_ = kSplashSeconds;
+    filetypes::Map fileTypes_;
     QFileSystemWatcher watcher_;
     QTimer debounce_;
 };

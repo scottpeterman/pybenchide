@@ -59,6 +59,7 @@
 #include "editcommands.h"
 #include "findbar.h"
 #include "gotofile.h"
+#include "outputlinks.h"
 #include "breakpointswindow.h"
 #include "interpreterpicker.h"
 #include "grammarpath.h"
