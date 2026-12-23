@@ -2,6 +2,35 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## 0.8.2 (2026-12-23)
+
+**New**
+
+- **Undefined names and unused imports** are underlined and listed in Problems, checked by [ruff](https://github.com/astral-sh/ruff). A typo like `prnt(x)` is red, an unused import amber. `# noqa` works, and so do a project's own ruff settings for builtins and ignored files. `"lint"` in `settings.json` chooses other rules or turns it off.
+- **An app icon,** in the title bar, the task bar, the Dock and the applications menu.
+
+**Changed**
+
+- On Windows the editor, output and terminal tabs use Consolas instead of Courier New, unless you have set a font.
+
+**Fixed**
+
+- Error messages on hover and in dialogs were dark red on the dark theme, and hard to read.
+
+**Updating from 0.8.1:** ruff is a new package in the tools environment. Run Help → Set Up Python Tools again, or install it there yourself and use Navigate → Restart Language Server:
+
+```bash
+~/.pybenchide/tools/bin/python -m pip install ruff
+```
+
+On Windows, in PowerShell:
+
+```powershell
+& "$HOME\.pybenchide\tools\Scripts\python.exe" -m pip install ruff
+```
+
+Until then everything else works as before, and Messages says ruff is missing.
+
 ## 0.8.1 (2026-12-23)
 
 **New**

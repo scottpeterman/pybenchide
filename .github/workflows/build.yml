@@ -120,13 +120,13 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Install debugpy and jedi-language-server
+      - name: Install debugpy, jedi-language-server and ruff
         shell: bash
         env:
           PY: ${{ steps.py.outputs.python-path }}
         run: |
           "$PY" -m pip install --upgrade pip
-          "$PY" -m pip install debugpy jedi-language-server
+          "$PY" -m pip install debugpy jedi-language-server ruff
           "$PY" -c "import debugpy, jedi_language_server, sys; print(sys.executable, 'debugpy', debugpy.__version__)"
           echo "PYBENCHIDE_PYTHON=$PY" >> "$GITHUB_ENV"
 

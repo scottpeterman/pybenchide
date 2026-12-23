@@ -16,7 +16,8 @@ const char *kScript =
     "print(sys.version.split()[0])\n"
     "print(sys.executable)\n"
     "print(int(u.find_spec('debugpy') is not None))\n"
-    "print(int(u.find_spec('jedi_language_server') is not None))\n";
+    "print(int(u.find_spec('jedi_language_server') is not None))\n"
+    "print(int(u.find_spec('ruff') is not None))\n";
 
 }  // namespace
 
@@ -75,7 +76,7 @@ void InterpreterProbe::probe(const QString &interpreter, const QString &baseDir)
         const QStringList lines =
             QString::fromUtf8(process_.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
         process_.disconnect(this);
-        if (st != QProcess::NormalExit || code != 0 || lines.size() < 4) {
+        if (st != QProcess::NormalExit || code != 0 || lines.size() < 5) {
             const QString err = QString::fromUtf8(process_.readAllStandardError()).trimmed();
             r.error = err.isEmpty() ? tr("is not a working Python") : err.section('\n', -1);
             done(r);
@@ -86,6 +87,7 @@ void InterpreterProbe::probe(const QString &interpreter, const QString &baseDir)
         r.executable = lines.at(1).trimmed();
         r.debugpy = lines.at(2).trimmed() == QLatin1String("1");
         r.jediLanguageServer = lines.at(3).trimmed() == QLatin1String("1");
+        r.ruff = lines.at(4).trimmed() == QLatin1String("1");
         done(r);
     });
     process_.setProgram(i.resolved);
@@ -106,8 +108,8 @@ QString InterpreterProbe::describe(const Info &info, bool needTools) {
     QString s = tr("Python %1").arg(info.version);
     if (needTools) {
         const auto mark = [](bool b) { return b ? QStringLiteral("\u2713") : QStringLiteral("\u2717"); };
-        s += QStringLiteral(" \u00b7 debugpy %1 \u00b7 jedi-language-server %2")
-                 .arg(mark(info.debugpy), mark(info.jediLanguageServer));
+        s += QStringLiteral(" \u00b7 debugpy %1 \u00b7 jedi-language-server %2 \u00b7 ruff %3")
+                 .arg(mark(info.debugpy), mark(info.jediLanguageServer), mark(info.ruff));
     }
     return s;
 }

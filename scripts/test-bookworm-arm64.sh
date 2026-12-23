@@ -39,7 +39,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends build-essential cmake git ca-certificates qt6-base-dev qt6-wayland libgl-dev libxcb-cursor0 fonts-dejavu-core python3 python3-venv
 python3 -m venv /opt/venv
-/opt/venv/bin/pip install debugpy jedi-language-server
+/opt/venv/bin/pip install debugpy jedi-language-server ruff
 cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release
 cmake --build /build -j"$(nproc)"
 (cd /build && QT_QPA_PLATFORM=offscreen PYBENCHIDE_PYTHON=/opt/venv/bin/python timeout 1200 ./pybenchide_tests)

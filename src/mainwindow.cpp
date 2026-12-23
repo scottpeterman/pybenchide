@@ -5,6 +5,7 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include "messagecolors.h"
 #include "structureview.h"
 
 #include <QFontInfo>
@@ -173,7 +174,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     // While Mute Breakpoints is on, so it is not forgotten.
     muteLabel_ = new QLabel(tr("Breakpoints muted"), this);
     muteLabel_->setObjectName("breakpointsMutedLabel");
-    muteLabel_->setStyleSheet(QStringLiteral("color: #c62828"));
+    muteLabel_->setStyleSheet(messagecolors::errorStyle(palette()));
     muteLabel_->setVisible(muteAct_ && muteAct_->isChecked());
     statusBar()->addPermanentWidget(muteLabel_);
     assist_->setLaneTip([this](EditorWidget *ed, int row) { return breakpointTip(ed, row); });
@@ -190,6 +191,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         refreshProblems();
         for (EditorWidget *ed : std::as_const(editors_)) showSquiggles(ed);
         updateLanguageStatus();
+    });
+    connect(&lang_, &LanguageService::linterStateChanged, this, [this](LspClient::State s) {
+        updateLanguageStatus();
+        if (s != LspClient::State::Failed) return;
+        // Once each: the server restarts with every project, and without ruff
+        // all that is missing is its warnings.
+        const QString why = lang_.linterClient()->lastError();
+        if (why.isEmpty() || linterErrors_.contains(why)) return;
+        linterErrors_.insert(why);
+        appendConsole(tr("[pybenchide] %1\n").arg(why), false);
     });
     connect(&lang_, &LanguageService::diagnosticsChanged, this, [this] { diagTimer_.start(); });
     if (!grammar_) statusBar()->showMessage(tr("No grammar corpus found: no syntax colouring"));
@@ -550,7 +561,7 @@ void MainWindow::closeEvent(QCloseEvent *e) {
 
 QFont MainWindow::editorFont() const {
     QFont f = AppSettings::resolve(settings_.editorFontSpec(),
-                                   QFontDatabase::systemFont(QFontDatabase::FixedFont));
+                                   AppSettings::defaultFixedFont());
     if (editorZoom_ != 0)
         f.setPointSizeF(std::clamp(QFontInfo(f).pointSizeF() + editorZoom_, kMinEditorPoints,
                                    kMaxEditorPoints));
@@ -562,7 +573,7 @@ void MainWindow::setEditorZoom(int points) {
     // the limits, so that zooming back starts at once.
     const double base = QFontInfo(AppSettings::resolve(
                                       settings_.editorFontSpec(),
-                                      QFontDatabase::systemFont(QFontDatabase::FixedFont)))
+                                      AppSettings::defaultFixedFont()))
                             .pointSizeF();
     points = std::clamp(points, std::min(0, int(kMinEditorPoints - base)),
                         std::max(0, int(kMaxEditorPoints - base)));
@@ -577,7 +588,7 @@ void MainWindow::setEditorZoom(int points) {
 
 QFont MainWindow::terminalFont() const {
     return AppSettings::resolve(settings_.terminalFontSpec(),
-                                QFontDatabase::systemFont(QFontDatabase::FixedFont));
+                                AppSettings::defaultFixedFont());
 }
 
 void MainWindow::applyFonts() {
@@ -641,6 +652,8 @@ void MainWindow::applyEditorColors(bool dark) {
     for (RunInstance *inst : std::as_const(runs_))
         if (inst->links) inst->links->setDark(dark);
     if (structure_) structure_->setDark(dark);
+    if (muteLabel_)
+        muteLabel_->setStyleSheet(QStringLiteral("color: %1").arg(messagecolors::error(dark).name()));
     for (EditorWidget *ed : std::as_const(editors_)) showSquiggles(ed);
     // The band behind the line the debugger stopped on is the palette's too.
     for (Decoration &d : decorations_) {

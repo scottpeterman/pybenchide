@@ -1,6 +1,8 @@
 // src/codeassist.cpp
 #include "codeassist.h"
 
+#include "messagecolors.h"
+
 #include <QApplication>
 #include <QFontMetrics>
 #include <QHeaderView>
@@ -559,12 +561,15 @@ void CodeAssist::hoverAt(EditorWidget *ed, const QPoint &viewportPos, const QPoi
     // A diagnostic on the row comes first, whatever else there is.
     QStringList diagHtml, diagPlain;
     const auto docs = lang_->diagnosticsFor(ed);
+    const bool dark =
+        messagecolors::isDark(QToolTip::palette().color(QPalette::Active, QPalette::ToolTipBase));
     for (const auto &d : docs)
         if (d.range.start.row <= p.row && p.row <= d.range.end.row && d.severity <= 2) {
             const QString t = (d.severity == 1 ? tr("Error: %1") : tr("Warning: %1")).arg(d.message);
             diagPlain << t;
             diagHtml << QStringLiteral("<p style='color:%1'>%2</p>")
-                            .arg(d.severity == 1 ? "#c62828" : "#9a6a00", t.toHtmlEscaped());
+                            .arg((d.severity == 1 ? messagecolors::error(dark) : messagecolors::warning(dark)).name(),
+                                 t.toHtmlEscaped());
         }
     QPointer<EditorWidget> guard(ed);
     const auto finish = [this, gen, guard, globalPos, diagHtml, diagPlain](const QString &html,

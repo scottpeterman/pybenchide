@@ -1,8 +1,11 @@
 // src/runconfigdialog.cpp
 #include "runconfigdialog.h"
 
+#include "appsettings.h"
+
 #include "interpreterpicker.h"
 #include "envvars.h"
+#include "messagecolors.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -109,7 +112,7 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
     env_->setTabChangesFocus(true);
     env_->setLineWrapMode(QPlainTextEdit::NoWrap);
     env_->setFixedHeight(env_->fontMetrics().lineSpacing() * 5 + 12);
-    env_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    env_->setFont(AppSettings::defaultFixedFont());
     form->addRow(tr("Environment:"), env_);
     envFile_ = new QLineEdit(form_);
     envFile_->setObjectName("runEnvFile");
@@ -128,7 +131,7 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
 
     error_ = new QLabel(this);
     error_->setObjectName("runConfigError");
-    error_->setStyleSheet(QStringLiteral("color: #c62828"));
+    error_->setStyleSheet(messagecolors::errorStyle(palette()));
     error_->hide();
     buttons_ = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
 

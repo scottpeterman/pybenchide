@@ -32,7 +32,7 @@ ToolsSetupDialog *MainWindow::openToolsSetup() {
         lang_.stop();
         QElapsedTimer t;
         t.start();
-        while (lang_.state() != LspClient::State::Stopped && t.elapsed() < 4000)
+        while (!lang_.isStopped() && t.elapsed() < 4000)
             QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
         updateLanguageStatus();
         return true;

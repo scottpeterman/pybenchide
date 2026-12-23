@@ -99,7 +99,7 @@ EditorWidget *MainWindow::openPath(const QString &path) {
     fileWatch_.watch(key);
     // Cmd+click and diagnostic tooltips are read off the viewport.
     ed->viewport()->installEventFilter(this);
-    lang_.addEditor(ed, key);
+    lang_.addEditor(ed, key, !openingLibrary_ && !isLibraryPath(key));
     assist_->attach(ed);
     if (LanguageService::isPythonPath(key) && (lang_.state() == LspClient::State::Stopped))
         restartLanguageServer();

@@ -30,7 +30,7 @@ On the Pi's 7-inch touchscreen, at its native 800x480: paused in a small project
 ```bash
 sudo apt install build-essential cmake git qt6-base-dev qt6-wayland libxcb-cursor0 libgl-dev python3-venv
 python3 -m venv ~/.venvs/pybenchide
-~/.venvs/pybenchide/bin/pip install debugpy jedi-language-server
+~/.venvs/pybenchide/bin/pip install debugpy jedi-language-server ruff
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j1 --target pybenchide
 ./build/pybenchide

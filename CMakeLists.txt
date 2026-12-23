@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.8.1 LANGUAGES C CXX)
+project(pybenchide VERSION 0.8.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -198,6 +198,7 @@ add_library(pybenchide_lib STATIC
     src/gotofile.h
     src/languagedialog.cpp
     src/languagedialog.h
+    src/messagecolors.h
     src/mainwindow_status.cpp
     src/outputlinks.cpp
     src/outputlinks.h
@@ -227,6 +228,16 @@ else()
 endif()
 
 add_executable(pybenchide src/main.cpp)
+# resources/icon is made by scripts/make-icons.py. Windows takes the .exe's
+# icon from a resource script, the Mac the bundle's from Resources; the window
+# icon main.cpp sets comes from resources.qrc.
+if(WIN32)
+    target_sources(pybenchide PRIVATE resources/pybenchide.rc)
+elseif(APPLE)
+    target_sources(pybenchide PRIVATE resources/icon/pybenchide.icns)
+    set_source_files_properties(resources/icon/pybenchide.icns PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources)
+endif()
 target_link_libraries(pybenchide PRIVATE pybenchide_lib)
 target_compile_definitions(pybenchide PRIVATE PYBENCHIDE_VERSION="${PROJECT_VERSION}")
 # Read by src/Info.plist.in. CMAKE_OSX_DEPLOYMENT_TARGET is usually unset, and
@@ -244,6 +255,7 @@ set_target_properties(pybenchide PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_BUNDLE_NAME "PyBenchIDE"
+    MACOSX_BUNDLE_ICON_FILE "pybenchide.icns"
     MACOSX_BUNDLE_GUI_IDENTIFIER "org.anyeditqt.pybenchide"
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
@@ -313,6 +325,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_status.cpp
         tests/test_outputlinks.cpp
         tests/test_structure.cpp
+        tests/test_lint.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE

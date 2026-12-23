@@ -84,12 +84,13 @@ QVector<QStringList> steps(const QString &python, const QString &dir) {
     return {
         make,
         {py, QStringLiteral("-m"), QStringLiteral("pip"), QStringLiteral("install"),
-         QStringLiteral("debugpy"), QStringLiteral("jedi-language-server")},
+         QStringLiteral("debugpy"), QStringLiteral("jedi-language-server"),
+         QStringLiteral("ruff")},
         // A real import, not find_spec: a package that installed but cannot
         // load on this Python has to fail here, not at the first Debug.
         {py, QStringLiteral("-c"),
-         QStringLiteral("import debugpy, jedi_language_server.cli; print('debugpy and "
-                        "jedi-language-server are ready')")},
+         QStringLiteral("import debugpy, jedi_language_server.cli, ruff; print('debugpy, "
+                        "jedi-language-server and ruff are ready')")},
     };
 }
 

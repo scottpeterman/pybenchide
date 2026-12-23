@@ -12,7 +12,7 @@
 # anyeditqt's bundle-linux.sh, made for pybenchide: every guard is there for
 # the reason given in its comments, kept here. The differences are the target,
 # the grammar corpus (copied beside the binary by the build's POST_BUILD, as on
-# the Mac), a desktop entry written here (there is no icon set yet), and the
+# the Mac), a desktop entry written here with its icons, and the
 # two install options.
 #
 # TO BUILD on Ubuntu or Debian:
@@ -412,11 +412,14 @@ fi
 # --- desktop entry ---------------------------------------------------------
 #
 # Staged so install.sh (and anyone unpacking the tarball) has it, NOT installed
-# into the system from here. There is no icon set yet, so it names a themed
-# one every desktop has; a real one goes in share/icons/hicolor when it exists.
+# into the system from here. Its icon is staged the same way.
 
 say "staging the desktop entry"
 mkdir -p "${STAGE}/share/applications"
+for n in 16 24 32 48 64 128 256; do
+    mkdir -p "${STAGE}/share/icons/hicolor/${n}x${n}/apps"
+    cp "resources/icon/pybenchide-${n}.png" "${STAGE}/share/icons/hicolor/${n}x${n}/apps/pybenchide.png"
+done
 cat > "${STAGE}/share/applications/pybenchide.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
@@ -424,7 +427,7 @@ Name=PyBenchIDE
 GenericName=Python Debugger
 Comment=Debug Python with debugpy
 Exec=pybenchide %F
-Icon=applications-development
+Icon=pybenchide
 Terminal=false
 Categories=Development;Debugger;IDE;Qt;
 MimeType=text/x-python;text/x-python3;inode/directory;
@@ -488,6 +491,11 @@ if [[ -f "${HERE}/share/applications/pybenchide.desktop" ]]; then
     sed "s|^Exec=pybenchide |Exec=${HERE}/bin/pybenchide |" \
         "${HERE}/share/applications/pybenchide.desktop" > "${APPS}/pybenchide.desktop"
 fi
+ICONS="${XDG_DATA_HOME:-$HOME/.local/share}/icons"
+if [[ -d "${HERE}/share/icons/hicolor" ]]; then
+    mkdir -p "${ICONS}"
+    cp -R "${HERE}/share/icons/hicolor" "${ICONS}/"
+fi
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "${APPS}" || true
 
 echo "installed:"
@@ -514,7 +522,7 @@ if [[ "${1:-}" == "--tools" ]]; then
             exit 1
         }
     fi
-    "${TOOLS}/bin/python" -m pip install --quiet --upgrade debugpy jedi-language-server
+    "${TOOLS}/bin/python" -m pip install --quiet --upgrade debugpy jedi-language-server ruff
     "${TOOLS}/bin/python" -c "import debugpy, jedi_language_server; print('    debugpy', debugpy.__version__)"
     # settings.json: set tools.python, keeping everything else in the file.
     # A file that does not parse is left alone, as the app itself does.

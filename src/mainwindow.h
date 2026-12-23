@@ -622,6 +622,8 @@ private:
     QVector<NavPoint> back_;
     QFont baseUiFont_;  // the platform's, before settings.json changed it
     std::unique_ptr<Project> project_;
+    QSet<QString> linterErrors_;  // already said in Messages
+    QStringList lspLintRules_;    // and the rules ruff was
     QString lspToolsPython_;  // tools.python the language server was started with
     QString defaultPython_;  // a session's own default, before any setPython()
     bool restoring_ = false; // a project's state is being put back: don't save

@@ -30,10 +30,14 @@ void MainWindow::restartLanguageServer() {
     if (python.isEmpty()) python = defaultPython_;
     const QString project = DebugSession::interpreterPath(python);
     lspToolsPython_ = settings_.toolsPython();
+    lspLintRules_ = settings_.lintRules();
     if (lspToolsPython_.isEmpty())
         lang_.start(project, root);
     else
         lang_.start(DebugSession::interpreterPath(lspToolsPython_), root, project);
+    lang_.startLinter(lspToolsPython_.isEmpty() ? project
+                                                : DebugSession::interpreterPath(lspToolsPython_),
+                      root, lspLintRules_);
     updateLanguageStatus();
 }
 
@@ -75,6 +79,14 @@ void MainWindow::updateLanguageStatus() {
                               : tr("jedi-language-server under %1\nfor %2\nin %3")
                                     .arg(c->python(), c->environment(),
                                          QDir::toNativeSeparators(c->rootDir())));
+    if (const LspClient *ruff = lang_.linterClient(); ruff && c->state() != LspClient::State::Failed) {
+        QString line;
+        if (ruff->state() == LspClient::State::Ready)
+            line = tr("ruff: %1").arg(ruff->ruffRules().join(QLatin1String(", ")));
+        else if (ruff->state() == LspClient::State::Failed)
+            line = ruff->lastError();
+        if (!line.isEmpty()) lspLabel_->setToolTip(lspLabel_->toolTip() + QLatin1Char('\n') + line);
+    }
     const int total = errors + warnings;
     const int i = panel_->indexOf(problems_);
     if (i >= 0)

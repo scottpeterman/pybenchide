@@ -100,14 +100,61 @@ void LanguageService::start(const QString &python, const QString &rootDir,
     client_.start(python, rootDir, environment);
 }
 
-void LanguageService::stop() { client_.stop(); }
+void LanguageService::stop() {
+    client_.stop();
+    if (linter_) linter_->client_.stop();
+}
 
-void LanguageService::addEditor(EditorWidget *ed, const QString &path) {
+bool LanguageService::isStopped() const {
+    const auto gone = [](const LspClient &c) {
+        return c.state() == LspClient::State::Stopped || c.state() == LspClient::State::Failed;
+    };
+    return gone(client_) && (!linter_ || gone(linter_->client_));
+}
+
+void LanguageService::startLinter(const QString &python, const QString &rootDir,
+                                  const QStringList &rules) {
+    if (!linter_) {
+        if (rules.isEmpty()) return;
+        linter_ = std::make_unique<LanguageService>();
+        linter_->isLinter_ = true;
+        connect(linter_.get(), &LanguageService::diagnosticsChanged, this,
+                &LanguageService::diagnosticsChanged);
+        connect(linter_.get(), &LanguageService::stateChanged, this,
+                &LanguageService::linterStateChanged);
+        for (const Doc &d : std::as_const(docs_))
+            if (d.lint && d.editor) linter_->addEditor(d.editor, d.path);
+    }
+    LspClient &c = linter_->client_;
+    if (rules.isEmpty()) {
+        c.stop();
+        return;
+    }
+    if (c.python() == python && c.rootDir() == rootDir && c.ruffRules() == rules &&
+        (c.state() == LspClient::State::Ready || c.state() == LspClient::State::Starting))
+        return;
+    c.startRuff(python, rootDir, rules);
+}
+
+QVector<LanguageService::Diagnostic> LanguageService::diagnostics(const QString &path) const {
+    QVector<Diagnostic> all = diagnostics_.value(path);
+    if (linter_) all += linter_->diagnostics_.value(path);
+    return all;
+}
+
+QString LanguageService::lintMessage(const QString &message) {
+    return message.section(QLatin1String("\n\n"), 0, 0)
+        .replace(QLatin1Char('\n'), QLatin1Char(' '))
+        .replace(QLatin1Char('`'), QLatin1Char('\''));
+}
+
+void LanguageService::addEditor(EditorWidget *ed, const QString &path, bool lint) {
     if (!ed || docs_.contains(ed) || !isPythonPath(path)) return;
     Doc d;
     d.editor = ed;
     d.path = normal(path);
     d.uri = LspClient::uriForPath(d.path);
+    d.lint = lint;
     d.listener = ed->document()->addListener(
         [this, ed](const aced::Delta &delta) { onDelta(ed, delta); });
     connect(ed, &QObject::destroyed, this, [this, ed] {
@@ -120,9 +167,11 @@ void LanguageService::addEditor(EditorWidget *ed, const QString &path) {
     });
     auto it = docs_.insert(ed, d);
     openOnServer(*it);
+    if (linter_ && lint) linter_->addEditor(ed, path);
 }
 
 void LanguageService::removeEditor(EditorWidget *ed) {
+    if (linter_) linter_->removeEditor(ed);
     auto it = docs_.find(ed);
     if (it == docs_.end()) return;
     if (it->editor && it->listener >= 0) it->editor->document()->removeListener(it->listener);
@@ -140,6 +189,7 @@ void LanguageService::renameEditor(EditorWidget *ed, const QString &newPath) {
         addEditor(ed, newPath);
         return;
     }
+    if (linter_ && it->lint) linter_->renameEditor(ed, newPath);
     const QString old = it->path;
     closeOnServer(*it);
     if (diagnostics_.remove(old)) Q_EMIT diagnosticsChanged(old);
@@ -486,11 +536,12 @@ void LanguageService::symbols(EditorWidget *ed,
 }
 
 QStringList LanguageService::pathsWithDiagnostics() const {
-    QStringList out;
-    for (auto it = diagnostics_.cbegin(); it != diagnostics_.cend(); ++it)
-        if (!it.value().isEmpty()) out << it.key();
-    out.sort();
-    return out;
+    QStringList paths = diagnostics_.keys();
+    if (linter_)
+        for (auto it = linter_->diagnostics_.cbegin(); it != linter_->diagnostics_.cend(); ++it)
+            if (!diagnostics_.contains(it.key())) paths << it.key();
+    std::sort(paths.begin(), paths.end());
+    return paths;
 }
 
 aced::Range LanguageService::problemRange(aced::Range r, const QString &message,
@@ -573,12 +624,20 @@ void LanguageService::onNotification(const QString &method, const QJsonObject &p
         diag.severity = o.value("severity").toInt(1);
         diag.message = o.value("message").toString();
         diag.source = o.value("source").toString();
-        if (doc && doc->editor && diag.range.start.row >= 0 &&
+        if (isLinter_) {
+            diag.message = lintMessage(diag.message);
+            diag.source = QStringLiteral("ruff");
+        }
+        if (!isLinter_ && doc && doc->editor && diag.range.start.row >= 0 &&
             diag.range.start.row < doc->editor->document()->lineCount())
             diag.range = problemRange(diag.range, diag.message,
                                       doc->editor->document()->line(diag.range.start.row));
         const QJsonValue code = o.value("code");
         diag.code = code.isDouble() ? QString::number(code.toInt()) : code.toString();
+        // A package's __init__.py imports names for others to import from it.
+        if (isLinter_ && diag.code == QLatin1String("F401") &&
+            QFileInfo(path).fileName().startsWith(QLatin1String("__init__.")))
+            continue;
         list.push_back(diag);
     }
     if (list.isEmpty()) diagnostics_.remove(path);

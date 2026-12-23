@@ -4,6 +4,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -128,6 +130,21 @@ AppSettings::AppSettings(QObject *parent) : QObject(parent) {
     connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this] { debounce_.start(); });
 }
 
+QStringList AppSettings::defaultLintRules() {
+    // Unused import; undefined name; local used before it is assigned.
+    return {QStringLiteral("F401"), QStringLiteral("F821"), QStringLiteral("F823")};
+}
+
+QFont AppSettings::defaultFixedFont() {
+    QFont f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+#ifdef Q_OS_WIN
+    // On every Windows since Vista, and hinted for small sizes.
+    const QString consolas = QStringLiteral("Consolas");
+    if (QFontDatabase::families().contains(consolas)) f.setFamilies({consolas});
+#endif
+    return f;
+}
+
 QString AppSettings::defaultPath() {
     return QDir::homePath() + QStringLiteral("/.pybenchide/settings.json");
 }
@@ -149,6 +166,7 @@ bool AppSettings::load(QString *error) {
         toolsPythonRaw_.clear();
         splashSeconds_ = kSplashSeconds;
         fileTypes_.clear();
+        lintRules_ = defaultLintRules();
         watch();
         return true;
     }
@@ -217,6 +235,29 @@ bool AppSettings::load(QString *error) {
         }
         types.insert(it.key(), it.value().toString().trimmed().toLower());
     }
+    QStringList rules = defaultLintRules();
+    const QJsonValue lint = doc.object().value("lint");
+    static const QRegularExpression rule(QStringLiteral("^[A-Z]+[0-9]*$"));
+    bool lintOk = true;
+    if (lint.isBool()) {
+        if (!lint.toBool()) rules.clear();
+    } else if (lint.isArray()) {
+        rules.clear();
+        for (const QJsonValue &v : lint.toArray()) {
+            const QString r = v.toString().trimmed().toUpper();
+            lintOk = lintOk && rule.match(r).hasMatch();
+            rules << r;
+        }
+    } else {
+        lintOk = lint.isUndefined() || lint.isNull();
+    }
+    if (!lintOk) {
+        if (error)
+            *error = QDir::toNativeSeparators(path_) +
+                     ": lint is not true, false or a list of ruff rules like [\"F401\", \"F821\"]";
+        return false;
+    }
+    lintRules_ = rules;
     fileTypes_ = types;
     ui_ = ui;
     editor_ = editor;
@@ -383,6 +424,7 @@ void AppSettings::onFileEvent() {
     const FontSpec ui = ui_, editor = editor_, terminal = terminal_;
     const QString tools = toolsPython_;
     const filetypes::Map types = fileTypes_;
+    const QStringList lint = lintRules_;
     QString err;
     if (!load(&err)) {
         Q_EMIT loadFailed(err);
@@ -392,7 +434,8 @@ void AppSettings::onFileEvent() {
         return a.family == b.family && a.size == b.size;
     };
     if (same(ui, ui_) && same(editor, editor_) && same(terminal, terminal_) &&
-        tools == toolsPython_ && types == fileTypes_)
+        tools == toolsPython_ && types == fileTypes_ &&
+        lint == lintRules_)
         return;
     Q_EMIT changed();
 }

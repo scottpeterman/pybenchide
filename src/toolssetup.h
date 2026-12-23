@@ -32,7 +32,7 @@ QString venvDir(const QString &settingsPath);
 // `path` as tools.python has it: with ~/ when it is in the home folder.
 QString homeRelative(const QString &path);
 
-// Make the venv, install debugpy and jedi-language-server, import both. An
+// Make the venv, install debugpy, jedi-language-server and ruff, import them. An
 // existing venv there is emptied first (--clear); a folder that is not a
 // venv is never emptied.
 QVector<QStringList> steps(const QString &python, const QString &venvDir);
