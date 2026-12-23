@@ -7,12 +7,12 @@
 #include <QComboBox>
 #include <QFile>
 #include <QLineEdit>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 
 #include <ostream>
 
+#include "appstate.h"
 #include "aced/document.h"
 #include "mainwindow.h"
 #include "testutil.h"
@@ -48,7 +48,7 @@ struct PausedSample {
     EditorWidget *ed = nullptr;
     bool ok = false;
     PausedSample() {
-        QSettings("pybenchide", "pybenchide").remove("evaluateHistory");
+        appState().remove("evaluateHistory");
         const QString path = dir.filePath("sample.py");
         QFile::copy(fixture("sample.py"), path);
         QFile(path).setPermissions(QFile::ReadOwner | QFile::WriteOwner);
@@ -139,7 +139,7 @@ TEST(evaluate_shows_the_result_with_children_errors_and_history) {
     const QStringList h = p.w->evaluateDialog()->history();
     CHECK(h.size() >= 4 && h.first() == "s + 1" && h.contains("data"));
     CHECK_EQ(h.count("data"), 1);
-    CHECK(QSettings("pybenchide", "pybenchide").value("evaluateHistory").toStringList() == h);
+    CHECK(appState().value("evaluateHistory").toStringList() == h);
 }
 
 TEST(evaluate_add_to_watches_and_stepping_clears_the_result) {
@@ -161,7 +161,7 @@ TEST(evaluate_add_to_watches_and_stepping_clears_the_result) {
     action(p.w, "stepOver")->trigger();
     CHECK(waitFor([&] { return d->resultTree()->topLevelItemCount() == 0; }, 10000));
     CHECK(d->isVisible());  // stays open across steps, as PyCharm's
-    QSettings("pybenchide", "pybenchide").remove("watches");  // not left for later cases
+    appState().remove("watches");  // not left for later cases
 }
 
 // PYBENCHIDE_SHOT=/tmp/shot writes /tmp/shot-evaluate.png: the dialog with a

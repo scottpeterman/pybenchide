@@ -20,10 +20,10 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QScreen>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 
+#include "appstate.h"
 #include "aced/document.h"
 #include "mainwindow.h"
 #include "runconfigdialog.h"
@@ -243,5 +243,5 @@ TEST(readme_feature_screenshots) {
         shoot(&w, shot + "-runconfigs.png", QRect(0, 0, 1400, 860));
     }
     w.setAppearance(appearance::Mode::System);
-    QSettings("pybenchide", "pybenchide").remove("watches");
+    appState().remove("watches");
 }

@@ -20,13 +20,13 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QSettings>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 
 #include <ostream>
 
+#include "appstate.h"
 #include "appsettings.h"
 #include "interpreterprobe.h"
 #include "mainwindow.h"
@@ -60,8 +60,8 @@ void put(const QString &path, const QByteArray &bytes) {
 
 // The app-wide Python box value, put back after a case that changes it.
 struct KeepPythonSetting {
-    QVariant was = QSettings("pybenchide", "pybenchide").value("python");
-    ~KeepPythonSetting() { QSettings("pybenchide", "pybenchide").setValue("python", was); }
+    QVariant was = appState().value("python");
+    ~KeepPythonSetting() { appState().setValue("python", was); }
 };
 
 QString tabText(SettingsDialog *d, int i) { return d->tabs()->tabText(i); }
@@ -280,7 +280,7 @@ TEST(settings_dialog_without_a_project_sets_the_python_box) {
     d->noProjectField()->setText(testPython());
     CHECK(d->apply());
     CHECK_EQ(w.pythonField()->text(), testPython());
-    CHECK_EQ(QSettings("pybenchide", "pybenchide").value("python").toString(), testPython());
+    CHECK_EQ(appState().value("python").toString(), testPython());
     d->reject();
 }
 

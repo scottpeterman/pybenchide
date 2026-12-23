@@ -1,8 +1,8 @@
 // src/appearance.cpp
 #include "appearance.h"
+#include "appstate.h"
 
 #include <QApplication>
-#include <QSettings>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleHints>
@@ -52,12 +52,12 @@ Mode fromString(const QString &s) {
 }
 
 Mode saved() {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     return fromString(s.value("appearance").toString());
 }
 
 void save(Mode m) {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     s.setValue("appearance", toString(m));
 }
 

@@ -25,7 +25,7 @@ SettingsDialog *MainWindow::openSettingsDialog(int tab) {
     SettingsDialog::Global g;
     g.values = settings_.values();
     g.appearance = appearance_;
-    g.noProjectPython = project_ ? QSettings("pybenchide", "pybenchide").value("python").toString()
+    g.noProjectPython = project_ ? appState().value("python").toString()
                                  : pythonEdit_->text().trimmed();
     g.settingsPath = settings_.path();
     g.defaultPython = defaultPython_;
@@ -70,7 +70,7 @@ bool MainWindow::applySettings(SettingsDialog *d, QString *error) {
     // The interpreter for loose files lives in QSettings, where the Python
     // box keeps it without a project.
     {
-        QSettings s("pybenchide", "pybenchide");
+        QSettings s = appState();
         if (s.value("python").toString() != g.noProjectPython) s.setValue("python", g.noProjectPython);
     }
     if (!project_ && pythonEdit_->text().trimmed() != g.noProjectPython) {

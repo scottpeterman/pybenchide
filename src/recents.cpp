@@ -2,16 +2,16 @@
 #include "recents.h"
 
 #include <QFileInfo>
-#include <QSettings>
 
 #include "debugsession.h"
+#include "appstate.h"
 
 namespace recents {
 
 namespace {
 
 QStringList read(const char *key, bool dirs) {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     const QStringList stored = s.value(key).toStringList();
     QStringList out;
     for (const QString &p : stored) {
@@ -25,7 +25,7 @@ QStringList read(const char *key, bool dirs) {
 void push(const char *key, const QString &path) {
     const QString p = DebugSession::normalizePath(path);
     if (p.isEmpty()) return;
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     QStringList l = s.value(key).toStringList();
     l.removeAll(p);
     l.prepend(p);
@@ -41,18 +41,18 @@ void addFile(const QString &path) { push("recentFiles", path); }
 void addProject(const QString &path) { push("recentProjects", path); }
 
 void clear() {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     s.remove("recentFiles");
     s.remove("recentProjects");
 }
 
 QString lastProject() {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     return s.value("lastProject").toString();
 }
 
 void setLastProject(const QString &path) {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     if (path.isEmpty())
         s.remove("lastProject");
     else
@@ -60,12 +60,12 @@ void setLastProject(const QString &path) {
 }
 
 bool reopenLastProject() {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     return s.value("reopenLastProject", true).toBool();
 }
 
 void setReopenLastProject(bool on) {
-    QSettings s("pybenchide", "pybenchide");
+    QSettings s = appState();
     s.setValue("reopenLastProject", on);
 }
 

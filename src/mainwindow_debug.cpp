@@ -295,7 +295,7 @@ EvaluateDialog *MainWindow::openEvaluate(const QString &expression) {
     }
     if (!evalDialog_) {
         evalDialog_ = new EvaluateDialog(this);
-        evalDialog_->setHistory(QSettings("pybenchide", "pybenchide")
+        evalDialog_->setHistory(appState()
                                     .value("evaluateHistory").toStringList());
         QTreeWidget *rt = evalDialog_->resultTree();
         connect(rt, &QTreeWidget::itemExpanded, this, &MainWindow::fillChildren);
@@ -340,7 +340,7 @@ void MainWindow::evaluateInDialog(const QString &expression) {
     const QString e = expression.trimmed();
     if (e.isEmpty()) return;
     evalDialog_->remember(e);
-    QSettings("pybenchide", "pybenchide").setValue("evaluateHistory", evalDialog_->history());
+    appState().setValue("evaluateHistory", evalDialog_->history());
     QTreeWidget *tree = evalDialog_->resultTree();
     ++evalGen_;
     tree->clear();

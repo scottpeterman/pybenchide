@@ -490,7 +490,6 @@ TEST(subprocess_window_attach_to_subprocesses_off_runs_the_pool_without_stopping
     CHECK(win.out().contains("exited with code 0"));
     CHECK(!win.out().contains("Paused"));
     CHECK(!w->processBox()->isVisibleTo(w));
-    // Saved in QSettings, which on Windows and macOS is the user's own (setPath
-    // does not move the native format there): left off, the next run fails.
+    // Saved: not left off for later cases.
     win.action("attachSubprocesses")->setChecked(true);
 }

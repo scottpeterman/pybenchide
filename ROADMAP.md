@@ -74,18 +74,20 @@ Tests: the panel's tabs (Console can't be closed, the log tab follows the option
 
 `~/.pybenchide/settings.json` holds app-wide settings a person edits; machine-local state (window layout, recents) stays in QSettings. To start, three fonts: `ui` (the app's widgets), `editor`, and `terminal` (terminals, Console, Debugger Log, REPL line), each a `family` and a `size` in points, empty or 0 for the system's. Written with the defaults on first launch, opened in a tab by View → Open Settings File, watched and applied on save. A file that doesn't parse is reported and never overwritten. A settings dialog comes later; it will write this file rather than replace it.
 
-## Phase 3: Evaluate and variables
+## Phase 3: Evaluate and variables (done)
+
+The rows marked dropped were decided against: the three-column Variables view and the separate Watch line stay as they are.
 
 | Feature | PyCharm | DAP | Notes |
 |---|---|---|---|
 | Evaluate Expression dialog (done) | Option+F8 opens a modal with an expression field, a result tree and history | `evaluate` (context `repl`) | The result tree reuses the variables model, expanding lazily. Keep a history of expressions, and support Add to Watches (Shift+Cmd+Enter in PyCharm). Built non-modal, as PyCharm's actually is: stepping works with it open, and a step clears the result, whose references end with the pause. History: 50 entries, app-wide. |
 | Evaluate selected text (done) | Selecting text in the editor and pressing Option+F8 pre-fills the dialog | `evaluate` | Use the editor selection, or the word under the caret if nothing is selected. The word is the dotted name the caret is in or just after: `self.conn.host` from a caret on `host`. |
-| Variables context menu (mostly done) | Right-click: Evaluate Expression, Set Value, Copy Value, Copy Name, Add to Watches, Inspect | `evaluate`, `setVariable`, `evaluate` (context `clipboard`) | Evaluate pre-fills the dialog with the item's `evaluateName`. Copy Value uses the `clipboard` context, which debugpy supports, so long values are copied whole rather than cut short. Built: Evaluate Expression (evaluated at once; Evaluate Here inside the dialog re-centres it), View Value, Copy Value, Copy Name, Add to Watches, in Variables, Watch and the dialog's result. Left: Set Value. debugpy's `clipboard` context still shortens containers, so View Value builds its text in Python instead (below). |
-| Set Value | F2 on a variable, edited in place | `setVariable` (or `setExpression` for a watch) | After setting, refresh the scope, since other values may depend on the one changed. |
-| Evaluate / add watch bar | A field above Variables: Enter evaluates, Shift+Cmd+Enter adds a watch | `evaluate` | Replaces the separate Watch input line. |
-| Type shown with the name | `name = {type} value`, type greyed | already in `variables` | Layout only: PyCharm's single-column form instead of three columns. |
-| Hover values | Hovering a name while paused shows its value, expandable | `evaluate` (context `hover`) | Needs the hover signal on anyeditqt's `EditorWidget`, item 4 left out of PR #3. |
-| Inline values | `app: <PyQt6...QApplication object>` written after the line in the editor | `variables` of the current frame | Needs end-of-line decorations in `EditorWidget`. This is the larger anyeditqt change. |
+| Variables context menu (done) | Right-click: Evaluate Expression, Set Value, Copy Value, Copy Name, Add to Watches, Inspect | `evaluate`, `setVariable`, `evaluate` (context `clipboard`) | Evaluate pre-fills the dialog with the item's `evaluateName`. Copy Value uses the `clipboard` context, which debugpy supports, so long values are copied whole rather than cut short. Built: Evaluate Expression (evaluated at once; Evaluate Here inside the dialog re-centres it), View Value, Copy Value, Copy Name, Add to Watches, in Variables, Watch and the dialog's result. debugpy's `clipboard` context still shortens containers, so View Value builds its text in Python instead (below). |
+| Set Value (dropped) | F2 on a variable, edited in place | `setVariable` (or `setExpression` for a watch) | After setting, refresh the scope, since other values may depend on the one changed. |
+| Evaluate / add watch bar (dropped) | A field above Variables: Enter evaluates, Shift+Cmd+Enter adds a watch | `evaluate` | Replaces the separate Watch input line. |
+| Type shown with the name (dropped) | `name = {type} value`, type greyed | already in `variables` | Layout only: PyCharm's single-column form instead of three columns. |
+| Hover values (done) | Hovering a name while paused shows its value, expandable | `evaluate` (context `hover`) | Built in Phase 4's `src/codeassist.*`. Not expandable. |
+| Inline values (dropped) | `app: <PyQt6...QApplication object>` written after the line in the editor | `variables` of the current frame | Needs end-of-line decorations in `EditorWidget`. This is the larger anyeditqt change. |
 | View long values (done) | "View as..." opens a long string or repr in its own window | `evaluate` (context `clipboard`) | Right-click → View Value. The text is built by Python and returned as base64, because the variables view and debugpy's `clipboard` context both shorten (`58, ...]`): a str as text and as its repr, anything else `pprint.pformat` (to the window's width, `compact=True`) and as its repr. Capped at 2,000,000 characters. Wrapped, scrollable, Copy; one window per value, not modal. |
 
 ## Phase 4: Language server (in progress)
@@ -115,7 +117,7 @@ Originally listed as needed in anyeditqt's `EditorWidget`: a completion popup an
 |---|---|---|---|
 | Breakpoint properties (done) | Right-click the dot: condition, Suspend on/off, log message, Remove once hit | `setBreakpoints` with `condition`, `hitCondition`, `logMessage` | Built: `src/breakpointdialog.*`, from the dot's menu, the editor menu and Debug → Edit Breakpoint (Add Conditional Breakpoint on a line without one). Enabled, a condition, a hit count (debugpy's `5`, `==5`, `>=5`, `%3`, checked as typed) and a log message, which is a logpoint: printed, never stopping. Kept in `MainWindow` by marker id (`src/mainwindow_breakpoints.cpp`), carried through an adapter move and a reload from disk, and sent only when set. The dot's tooltip names them. Still to do: their own marker looks (a dot with a `?`, a diamond for a logpoint), which need new `LineMarker` kinds in anyeditqt, and Remove once hit. |
 | Enable / disable (done) | The Enabled checkbox in the popup | not sent | anyeditqt's `DisabledBreakpoint` marker: kept, drawn in the gutter's text colour, left out of `setBreakpoints`. From the menus, the dialog and the Breakpoints window. |
-| Breakpoints window (done) | Cmd+Shift+F8: every breakpoint, with enable/disable and its properties | n/a, client side | Built: `src/breakpointswindow.*`, Debug → View Breakpoints on Ctrl+Shift+F8 (Cmd+Shift+F8 on a Mac). Grouped by file, a checkbox each, double-click to go there, Edit, Remove, Remove All, rebuilt on `breakpointsChanged`. Open files only, since breakpoints are not saved (Phase 12 could save them in `workspace.json`). |
+| Breakpoints window (done) | Cmd+Shift+F8: every breakpoint, with enable/disable and its properties | n/a, client side | Built: `src/breakpointswindow.*`, Debug → View Breakpoints on Ctrl+Shift+F8 (Cmd+Shift+F8 on a Mac). Grouped by file, a checkbox each, double-click to go there, Edit, Remove, Remove All, rebuilt on `breakpointsChanged`. Open files only: breakpoints are not saved, by choice. |
 | Mute breakpoints (done) | One toggle disables them all | `setBreakpoints` with empty lists | Debug → Mute Breakpoints: the markers stay and every run gets empty lists; a red "Breakpoints muted" in the status bar while on. |
 | Exception breakpoints (done, fixed list) | Configured in the breakpoints window | `setExceptionBreakpoints`, `exceptionOptions` | Raised (also Debug → Break on Raised Exceptions), uncaught (on by default) and userUnhandled, in the Breakpoints window, to every run. The list is debugpy's three, not read from `exceptionBreakpointFilters`. Later: per-exception-type filters. |
 | Function breakpoints | Break on a function by name | `setFunctionBreakpoints` | Low priority. |
@@ -172,12 +174,11 @@ Tests: `tests/test_runs.cpp` -- a Run with no debugger loaded and stdin closed, 
 | Attach to process | Attach to Process by PID | attach `processId` | debugpy injects itself into the process; on macOS that is subject to SIP. |
 | Remote attach | Remote debug server configuration | attach with `connect: {host, port}` | `DapClient`'s TCP transport is kept for this. For example, a debugpy listening inside a container on the jump host. |
 
-## Phase 9: Packaging and release
+## Phase 9: Packaging and release (done)
 
-- `scripts/bundle-linux.sh` and `scripts/bundle-windows.bat`, from anyfileqt's.
-- GitHub Actions: build and test on Linux, with debugpy installed in the runner. Package on all three platforms, following the anyfileqt and anyeditqt workflows.
-- App icon.
-- 0.2.0 when Phases 1 to 3 are in. Notarization if the app is distributed beyond your own machines.
+- `scripts/bundle-linux.sh`, `bundle-mac.sh` and `bundle-windows.bat`, each smoke-testing what it made.
+- GitHub Actions builds, tests and packages Linux (x86_64 and arm64), macOS and Windows, and publishes the release from a `v*` tag. The 32-bit Raspberry Pi package is built by hand.
+- Left: macOS notarization, if it is worth a Developer ID.
 
 ## Phase 10: Editor basics
 

@@ -16,7 +16,7 @@
 namespace {
 // Where File > New Project starts: the parent of the last one made, else home.
 QString newProjectParent() {
-    QSettings s;
+    QSettings s = appState();
     const QString last = s.value("newProject/parent").toString();
     return !last.isEmpty() && QFileInfo(last).isDir() ? last : QDir::homePath();
 }
@@ -40,7 +40,7 @@ void MainWindow::newProject() {
         QMessageBox::warning(this, tr("New Project"), err);
         return;
     }
-    QSettings().setValue("newProject/parent", QFileInfo(o.folder).absolutePath());
+    appState().setValue("newProject/parent", QFileInfo(o.folder).absolutePath());
     if (!openProject(o.folder)) return;
     const QString main = QDir(o.folder).filePath("main.py");
     if (o.mainPy && QFileInfo::exists(main) && !editorForPath(main)) openPath(main);
