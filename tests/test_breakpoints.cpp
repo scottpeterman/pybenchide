@@ -455,8 +455,16 @@ TEST(bp_breakpoints_window_lists_toggles_and_removes) {
     CHECK(file->child(1)->text(1).contains("if i == 2"));
     CHECK(file->child(1)->text(1).contains("hit >=1"));
 
-    // Unchecking disables it in the editor; the list is rebuilt.
+    // Unchecking disables it in the editor. The list is rebuilt, but not
+    // before setCheckState() returns: Qt still uses the item after
+    // itemChanged, and deleting it there crashed on Windows now and then.
+    bool rebuiltInside = false;
+    const auto conn = QObject::connect(t->model(), &QAbstractItemModel::modelReset, t,
+                                       [&] { rebuiltInside = true; });
     file->child(0)->setCheckState(0, Qt::Unchecked);
+    CHECK(!rebuiltInside);
+    CHECK(waitFor([&] { return rebuiltInside; }, 5000));
+    QObject::disconnect(conn);
     CHECK(rowHas(ed, LM::DisabledBreakpoint, 1));
     CHECK(t->topLevelItem(0)->child(0)->checkState(0) == Qt::Unchecked);
 
