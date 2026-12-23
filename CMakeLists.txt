@@ -206,6 +206,8 @@ add_library(pybenchide_lib STATIC
     src/structureview.h
     src/evaluatedialog.h
     src/valueviewer.cpp
+    src/jsonrpcprocess.cpp
+    src/jsonrpcprocess.h
     src/lspclient.cpp
     src/lspclient.h
     src/languageservice.cpp
@@ -326,6 +328,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_outputlinks.cpp
         tests/test_structure.cpp
         tests/test_lint.cpp
+        tests/test_jsonrpc.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE

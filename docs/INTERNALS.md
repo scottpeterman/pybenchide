@@ -38,7 +38,8 @@ src/splash.*         the launch splash; its image is resources/splash.png, compi
 src/launchenv.*      gives the packaged launcher's LD_LIBRARY_PATH and Qt variables back, for child processes
 src/evaluatedialog.* Debug > Evaluate Expression
 src/valueviewer.*    View Value, and the Quick Documentation window
-src/lspclient.*      LSP wire: jedi-language-server or ruff over stdio, JSON-RPC, initialize/shutdown
+src/jsonrpcprocess.* a child process spoken to in JSON-RPC over stdio: handshake, requests, cancelling, shutdown
+src/lspclient.*      LSP on top of it: starting jedi-language-server or ruff, and what initialize offers
 src/languageservice.* the editors' side of LSP: document sync, definition, references, diagnostics
 src/codeassist.*     completion, signature help and hover
 ```
