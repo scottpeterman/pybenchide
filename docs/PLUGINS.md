@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Internals](INTERNALS.md) · [Roadmap](../ROADMAP.md)
 
-**Status: a proposal. Nothing here is built.** Names, messages and the Python API can all change until protocol 1 is frozen (step 4 of the [build order](#build-order)).
+**Status: the design is agreed. Nothing here is built.** Names, messages and the Python API can all change until protocol 1 is frozen (step 4 of the [build order](#build-order)).
 
 ## Why
 
@@ -298,9 +298,11 @@ If step 1 feels wrong, stopping there costs one plugin and one refactor that was
 
 **Testing.** The C++ side gets a scripted plugin that misbehaves on request: it hangs at start, dies in the middle of a message, sends nonsense, or floods the terminal. The Python side gets a fake app that needs no Qt, so a plugin can be tested by itself with pytest.
 
-## Still to decide
+## Settled questions
 
-1. **Where do the reference plugins live?** Proposed: in this repo until protocol 1 is frozen, because every change to one changes the other. Then in repos of their own.
-2. **Are they included in the download?** Proposed: no. Each release attaches them as zips, so adding one goes the way anyone else's would.
-3. **One process per tab, or one per plugin?** Proposed: per tab. Ten SSH tabs are then ten Pythons, which a Pi would notice. One per plugin would save that, but then one hang takes all ten.
-4. **Can the debugger attach to a plugin?** Writing plugins in the IDE that runs them is the obvious thing to want. It needs attaching to a running process (Phase 8), so not in the first steps.
+Agreed on 2026-12-23:
+
+1. **The reference plugins live in this repo** until protocol 1 is frozen, because every change to one changes the other. Then they move to repos of their own.
+2. **They are not in the download.** Each release attaches them as zips, so adding one goes the way anyone else's would.
+3. **One process per tab,** not one per plugin. Ten SSH tabs are then ten Pythons, which a Pi will notice, but a hang takes down one tab and not all ten.
+4. **Debugging a plugin in pybenchide comes later.** It needs attaching to a running process (Phase 8), so it is not in the first steps.
