@@ -138,7 +138,7 @@ PluginTab *MainWindow::openPlugin(const QString &id) {
     const QString data = QFileInfo(settings_.path()).absolutePath() + "/plugins/" + m.id + "/data";
     auto *tab = new PluginTab({m, DebugSession::interpreterPath(python), data,
                                project_ ? project_->root() : QString()},
-                              {grammar_.get(), palette_, editorFont(), dark_}, tabs_);
+                              {grammar_.get(), palette_, editorFont(), terminalFont(), dark_}, tabs_);
     connect(tab, &PluginTab::titleChanged, this, [this, tab] { updatePluginTab(tab); });
     connect(tab, &PluginTab::busyChanged, this, [this, tab] { updatePluginTab(tab); });
     connect(tab, &PluginTab::trafficText, this, &MainWindow::appendLog);
@@ -155,6 +155,7 @@ PluginTab *MainWindow::openPlugin(const QString &id) {
     const int index = tabs_->addTab(tab, literal(tab->title()));
     updatePluginTab(tab);
     tabs_->setCurrentIndex(index);
+    tab->setFocus(Qt::OtherFocusReason);  // for the part its plugin gives it to
     tab->start();
     return tab;
 }

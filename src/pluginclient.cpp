@@ -179,10 +179,13 @@ void PluginClient::onBadFrame(const QString &error) {
 QByteArray PluginClient::trafficText(bool, const QJsonObject &message,
                                      const QByteArray &raw) const {
     const QString method = message.value("method").toString();
-    if (method == QLatin1String("terminal/input")) {
-        // Passwords are typed there too.
+    if (method == QLatin1String("terminal/input") || method == QLatin1String("terminal/output")) {
+        // Passwords are typed there too, and a device's configuration shown.
         QJsonObject params = message.value("params").toObject();
-        params.insert("data", QStringLiteral("***"));
+        params.insert("data", method == QLatin1String("terminal/input")
+                                  ? QStringLiteral("***")
+                                  : tr("(%1 characters of base64)")
+                                        .arg(params.value("data").toString().size()));
         QJsonObject out = message;
         out.insert("params", params);
         return QJsonDocument(out).toJson(QJsonDocument::Compact);

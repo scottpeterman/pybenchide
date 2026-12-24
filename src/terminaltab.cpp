@@ -9,6 +9,7 @@
 #include "qtpyte/palette.h"
 #include "qtpyte/ptysession.h"
 #include "qtpyte/terminalwidget.h"
+#include "terminalkeys.h"
 
 namespace {
 
@@ -28,6 +29,7 @@ TerminalTab::TerminalTab(QWidget *parent) : QWidget(parent) {
     term_ = new qtpyte::TerminalWidget(this);
     term_->setObjectName("terminal");
     term_->setScrollbackSize(5000);
+    new TerminalKeys(term_);
     l->addWidget(term_);
     setFocusProxy(term_);
 }
@@ -87,7 +89,9 @@ void TerminalTab::terminate() {
 
 bool TerminalTab::running() const { return session_ && started_ && !exited_; }
 
-void TerminalTab::setColors(const acedqt::Palette &p, bool dark) {
+void TerminalTab::setColors(const acedqt::Palette &p, bool dark) { applyColors(term_, p, dark); }
+
+void TerminalTab::applyColors(qtpyte::TerminalWidget *term, const acedqt::Palette &p, bool dark) {
     qtpyte::Palette tp;
     tp.set_foreground(p.foreground());
     tp.set_background(p.background());
@@ -98,7 +102,7 @@ void TerminalTab::setColors(const acedqt::Palette &p, bool dark) {
         tp.set_ansi(11, QColor(0xa8, 0x7b, 0x00));  // bright yellow
         tp.set_ansi(15, QColor(0x2e, 0x2e, 0x2e));  // bright white
     }
-    term_->setTerminalPalette(tp);
+    term->setTerminalPalette(tp);
 }
 
 void TerminalTab::setTerminalFont(const QFont &font) { term_->setTerminalFont(font); }

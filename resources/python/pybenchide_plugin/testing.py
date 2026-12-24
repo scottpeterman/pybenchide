@@ -9,6 +9,7 @@
 
 An error the plugin answers with is raised as RpcError.
 """
+import base64
 import os
 import pathlib
 import subprocess
@@ -44,6 +45,8 @@ class FakeApp:
         self.root = None    # the last ui/set
         self.parts = {}     # id -> its properties, updates applied
         self.tab = {}       # title, status, error, busy
+        self.output = {}    # id -> bytes a terminal was sent
+        self.show_output = True  # False: a terminal too busy to show any more
         self.asked = []     # (method, params) of each host/ request
         # What the "user" answers. A value, or a function of the params.
         self.answers = {"host/message": None, "host/confirm": True, "host/pickFile": None,
@@ -99,6 +102,18 @@ class FakeApp:
         """The whole value, as opening the cell shows it."""
         return self.request("table/cell", {"id": id, "version": self.parts[id].get("version"),
                                            "row": row, "column": column}).wait()["text"]
+
+    def type(self, id, text):
+        """Types (or pastes) into a terminal."""
+        data = text.encode("utf-8") if isinstance(text, str) else text
+        self.notify("terminal/input", {"id": id, "data": base64.b64encode(data).decode("ascii")})
+
+    def resize(self, id, cols, rows):
+        self.notify("terminal/resize", {"id": id, "cols": cols, "rows": rows})
+
+    def wait_output(self, id, text, timeout=30):
+        data = text.encode("utf-8") if isinstance(text, str) else text
+        self.wait(lambda: data in self.output.get(id, b""), timeout, f"{text!r} in {id}")
 
     # --- underneath ---
 
@@ -177,10 +192,18 @@ class FakeApp:
             self.root = params["root"]
             self.parts = {}
             self._collect(self.root)
+            for id, part in self.parts.items():
+                if part["type"] == "terminal":
+                    self.resize(id, 80, 24)
         elif method == "ui/update":
             if params["id"] not in self.parts:
                 raise ValueError(f"ui/update for {params['id']!r}, which is not on the screen")
             self.parts[params["id"]].update(params)
+        elif method == "terminal/output":
+            data = base64.b64decode(params["data"])
+            self.output[params["id"]] = self.output.get(params["id"], b"") + data
+            if self.show_output:
+                self.notify("terminal/ack", {"id": params["id"], "bytes": len(data)})
         elif method == "tab/update":
             self.tab.update(params)
         elif method in self.answers:

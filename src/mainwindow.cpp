@@ -613,6 +613,7 @@ void MainWindow::applyFonts() {
         if (inst->repl) inst->repl->setFont(term);
     }
     for (TerminalTab *t : terminals()) t->setTerminalFont(term);
+    for (PluginTab *t : pluginTabs()) t->setTerminalFont(term);
     if (findFiles_) findFiles_->setResultFont(term);
 }
 
@@ -662,7 +663,7 @@ void MainWindow::applyEditorColors(bool dark) {
     for (RunInstance *inst : std::as_const(runs_))
         if (inst->links) inst->links->setDark(dark);
     if (structure_) structure_->setDark(dark);
-    for (PluginTab *t : pluginTabs()) t->setLook({grammar_.get(), palette_, editorFont(), dark});
+    for (PluginTab *t : pluginTabs()) t->setLook({grammar_.get(), palette_, editorFont(), terminalFont(), dark});
     if (muteLabel_)
         muteLabel_->setStyleSheet(QStringLiteral("color: %1").arg(messagecolors::error(dark).name()));
     for (EditorWidget *ed : std::as_const(editors_)) showSquiggles(ed);
