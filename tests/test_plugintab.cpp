@@ -174,7 +174,10 @@ TEST(plugintab_sql_bench_browses_and_queries) {
     CHECK(!t.tab->status().contains("no such column"));
 
     // The tree keeps what was open over a reload.
-    t.tab->client()->sendEvent("schema", "menu", {{"node", QJsonArray{sampleDb()}}, {"item", "Make Read-Only"}}, {});
+    // The item's own key: on Windows its path has backslashes.
+    const QJsonValue key = tree->topLevelItem(0)->data(0, Qt::UserRole + 1).toJsonValue();
+    CHECK(key.isArray());
+    t.tab->client()->sendEvent("schema", "menu", {{"node", key}, {"item", "Make Read-Only"}}, {});
     pump(300);
     CHECK(waitFor([&] { return tree->topLevelItemCount() == 1 && tree->topLevelItem(0)->isExpanded() &&
                                tree->topLevelItem(0)->childCount() == 2; }, 10000));
