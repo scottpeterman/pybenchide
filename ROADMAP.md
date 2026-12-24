@@ -261,6 +261,7 @@ Things that are useful beside a Python IDE but not part of one, starting with a 
 | 1. Prove it: SQL Bench with SQLite, from a linked folder | Built: View → Plugins → Link Folder, plugin tabs, SQL Bench with SQLite. In use before step 2 starts. |
 | 2. Manage it: adding from zips and folders, venvs, removing | Built: View → Plugins → Manage Plugins. To be tried on Windows. |
 | 3. SSH: the `terminal` part and the SSH plugin | Built, ahead of step 2. To be used on real devices, old ones included. |
+| SFTP, a third plugin | Built on protocol 1 as it was: a second plugin that needs the SSH plugin's connection code, and trees that change under the user. |
 | 4. Freeze protocol 1 | Ends the roadmap freeze. |
 
 ## Known issues

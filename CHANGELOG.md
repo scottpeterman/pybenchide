@@ -2,6 +2,16 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## Unreleased
+
+**New plugin: SFTP 0.1.0**
+
+- Your files on one side and the server's on the other. Files and folders are copied either way, one selected at a time, with progress, Stop the Copy, and a question before anything is replaced.
+- It logs in as the SSH plugin does: keys, passwords, jump hosts, old ciphers and host keys. It uses the SSH plugin's session file and Defaults if that is installed.
+- A copy is written beside the file it replaces and takes its place only when it is whole.
+
+**SSH plugin 0.2.1:** no changes to how it works. Its connection code is now shared with SFTP.
+
 ## 0.9.1 (2026-12-24)
 
 **SSH plugin 0.2.0**

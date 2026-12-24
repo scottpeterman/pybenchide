@@ -20,8 +20,12 @@ but only if nothing the user typed had been sent: that is never sent twice.
 HOST KEYS are checked before anything else is said.
 
 NEVER THE AGENT: paramiko's Transport, used directly here, knows nothing of it.
+
+The SFTP plugin has a copy of this file: see FILES in tests/python/test_sftp_plugin.py.
 """
+import dataclasses
 import errno
+import getpass
 import os
 import pathlib
 import select
@@ -34,6 +38,7 @@ from paramiko.ssh_exception import (AuthenticationException, BadAuthenticationTy
 
 import algorithms
 import hostkeys
+import sessions
 
 CONNECT_TIMEOUT = 20
 NEGOTIATE_TIMEOUT = 30  # an emulated router takes seconds over the arithmetic
@@ -41,6 +46,7 @@ KEEPALIVE = 30
 LAST_WORD = 0.5  # how long after a refusal a device may take to hang up
 PASSWORD_TRIES = 3
 DEFAULT_KEYS = ("~/.ssh/id_ed25519", "~/.ssh/id_ecdsa", "~/.ssh/id_rsa")
+PASSWORD = "Password"  # what Defaults calls a login without keys
 _IN_PROGRESS = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
                 getattr(errno, "WSAEWOULDBLOCK", -1)}
 
@@ -63,6 +69,28 @@ class _Without(Exception):
     def __init__(self, method, why):
         super().__init__(why)
         self.method = method
+
+
+def settle(target, settings):
+    """(target, key files): what the session leaves open filled in from Defaults."""
+    user = settings.get("user") or getpass.getuser()
+    jump = target.jump
+    if jump is None and not target.direct:
+        jump = sessions.parse_jump(settings.get("jump", ""))[0]
+
+    def named(hop):
+        return hop if hop is None or hop.user else dataclasses.replace(hop, user=user)
+    where = dataclasses.replace(
+        target, hop=named(target.hop), jump=named(jump),
+        legacy=bool(settings.get("legacy")) if target.legacy is None else target.legacy)
+    key = target.key_file or settings.get("key")
+    password_only = target.password_only
+    if password_only is None:
+        password_only = settings.get("login") == PASSWORD and not target.key_file
+    if password_only:
+        return where, []
+    return where, [key] if key else [k for k in DEFAULT_KEYS
+                                     if pathlib.Path(k).expanduser().is_file()]
 
 
 class Connection:
@@ -99,8 +127,8 @@ class Connection:
 
     # --- connecting ---
 
-    def open(self, size, term="xterm-256color"):
-        """Connects, logs in and starts a shell. Returns its channel."""
+    def connect(self):
+        """Connects and logs in. Returns the transport."""
         jump = self._target.jump
         through = None
         if jump is not None:
@@ -109,6 +137,12 @@ class Connection:
         transport = self._log_in(self._target.hop, through)
         self.weak = algorithms.weak(transport)
         transport.set_keepalive(KEEPALIVE)
+        self._check()
+        return transport
+
+    def open(self, size, term="xterm-256color"):
+        """connect(), and a shell. Returns its channel."""
+        transport = self.connect()
         self.channel = transport.open_session(timeout=CONNECT_TIMEOUT)
         self.channel.get_pty(term, *size)
         self.channel.invoke_shell()
@@ -140,12 +174,12 @@ class Connection:
                 self._ui.say(f"{e}. Connecting again without that.")
             except (SSHException, EOFError) as e:
                 self._check()
-                raise Refused(f"{hop.host}: {self._ended(transport, str(e))}") from e
+                raise Refused(f"{hop.host}: {self.ended(transport, str(e))}") from e
             transport.close()
             self._check()
 
     @staticmethod
-    def _ended(transport, problem="the connection was closed"):
+    def ended(transport, problem="the connection was closed"):
         problem = problem or "the connection was closed"
         if transport.goodbye:
             problem += f'. It said: "{transport.goodbye}"'
@@ -193,7 +227,7 @@ class Connection:
                 continue
             if why or old_first or not self.legacy:
                 if not why:
-                    problem = self._ended(transport, problem)
+                    problem = self.ended(transport, problem)
                     if not self.legacy:
                         problem += ("\nIf it is an old device, check Allow legacy ciphers "
                                     "and try again.")
@@ -290,7 +324,7 @@ class Connection:
                 self._check()
                 if transport.is_active():
                     raise
-                raise _Without("none", self._ended(
+                raise _Without("none", self.ended(
                     transport, f"{hop.host} hung up when asked how to log in")) from None
         offered = [a for a in allowed if a != "publickey"]
         if "publickey" in allowed and self._keys and "publickey" not in without:
@@ -330,7 +364,7 @@ class Connection:
                 self._still_there(transport)
                 interactive = "keyboard-interactive" in allowed
                 if interactive and not asked and not transport.is_active():
-                    raise _Without("keyboard-interactive", self._ended(
+                    raise _Without("keyboard-interactive", self.ended(
                         transport, f"{hop.host} hung up instead of asking for a password")) from None
                 if interactive and not asked:
                     # Offered, and refused without a question: not set up
@@ -344,7 +378,7 @@ class Connection:
                 how = "keyboard-interactive" if interactive else "password"
                 if not transport.auth_handler.refused:
                     # Not known to be wrong, then: say what is known.
-                    raise Refused(self._ended(
+                    raise Refused(self.ended(
                         transport, f"{hop.host} hung up during the {how} login for {user}")) from None
                 # It ends the connection itself after its own limit.
                 if tries >= PASSWORD_TRIES or not transport.is_active():
@@ -390,7 +424,7 @@ class Connection:
         return transport.is_active()
 
     def _keys_done(self, transport, hop, path, allowed):
-        why = self._ended(transport, f"{hop.host} hung up after the key {path}")
+        why = self.ended(transport, f"{hop.host} hung up after the key {path}")
         return _Without("publickey", why) if set(allowed) - {"publickey"} else Refused(why)
 
     def _is_locked(self, path):

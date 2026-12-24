@@ -395,6 +395,74 @@ TEST(plugintab_linking) {
     CHECK(t.w.linkedPlugins().isEmpty());
 }
 
+// The SFTP plugin's picture, with a copy made in it by clicking.
+// PYBENCHIDE_SHOT_SFTP is "[user@]host[:port] key-file here there": a server,
+// a folder of this machine and one of the server's, with files to show.
+TEST(sftp_plugin_screenshot) {
+    const QString shot = qEnvironmentVariable("PYBENCHIDE_SHOT");
+    const QStringList at = qEnvironmentVariable("PYBENCHIDE_SHOT_SFTP").split(' ');
+    if (shot.isEmpty() || at.size() != 4) return;
+    Window t;
+    t.w.setAppearance(appearance::Mode::Dark);
+    t.w.resize(1200, 700);
+    for (QDockWidget *d : t.w.findChildren<QDockWidget *>()) d->hide();
+    QString why;
+    CHECK(t.w.linkPlugin(QStringLiteral(PYBENCHIDE_PLUGINS "/sftp"), &why));
+    if (!t.w.openPlugin("sftp") && t.w.pluginSetupDialog()) {
+        QPushButton *go = t.w.pluginSetupDialog()->goButton();
+        CHECK(waitFor([&] { return go->isEnabled(); }, 30000));
+        go->click();
+        CHECK(waitFor([&] { return !t.w.pluginTabs().isEmpty(); }, 120000));
+    }
+    for (PluginTab *opened : t.w.pluginTabs()) delete opened;
+    if (!t.open(QStringLiteral(PYBENCHIDE_PLUGINS "/sftp"), "sftp")) { CHECK(false); return; }
+    t.tab->setHostHandler([](const QString &, const QJsonObject &, QJsonValue *r) {
+        *r = true;
+        return true;
+    });
+    const auto fill = [&](const char *form, const char *field, const QString &text) {
+        t.tab->part(form)->findChild<QLineEdit *>(QStringLiteral("field:") + field)->setText(text);
+    };
+    const auto submit = [&](const char *form) {
+        t.tab->part(form)->findChild<QPushButton *>("formSubmit")->click();
+    };
+    fill("local_go", "path", at[2]);
+    submit("local_go");
+    fill("connect", "host", at[0]);
+    fill("connect", "key", at[1]);
+    pump(400);
+    t.w.grab().save(shot + "-plugin-sftp-connect.png");
+    submit("connect");
+    if (!waitFor([&] { return t.part<QPushButton>("upload")->isEnabled(); }, 20000)) {
+        std::fprintf(stderr, "%s\n", qPrintable(t.part<qtpyte::TerminalWidget>("term")->screenText()));
+        CHECK(false);
+        return;
+    }
+    fill("remote_go", "path", at[3]);
+    submit("remote_go");
+    auto *here = t.part<QTreeWidget>("local"), *there = t.part<QTreeWidget>("remote");
+    const auto item = [](QTreeWidget *tree, bool folder) {
+        QTreeWidgetItem *found = nullptr;
+        for (int i = 0; i < tree->topLevelItemCount(); ++i)
+            if (tree->topLevelItem(i)->text(0).contains(QStringLiteral(" \u00b7 ")) != folder)
+                found = tree->topLevelItem(i);
+        return found;
+    };
+    pump(500);
+    CHECK(waitFor([&] { return item(here, false) && item(there, true); }, 10000));
+    here->setCurrentItem(item(here, false));
+    item(there, true)->setExpanded(true);
+    there->setCurrentItem(item(there, true));
+    CHECK(waitFor([&] { return t.part<QLabel>("up")->text().contains(" to "); }, 5000));
+    t.part<QPushButton>("upload")->click();
+    auto *term = t.part<qtpyte::TerminalWidget>("term");
+    CHECK(waitFor([&] { return term->screenText().contains("Uploaded"); }, 20000));
+    // To the folder that was selected, though that was still being read.
+    CHECK(term->screenText().contains(at[3] + "/" + item(there, true)->text(0)));
+    pump(600);
+    t.w.grab().save(shot + "-plugin-sftp.png");
+}
+
 // The plugins' pictures for the docs. PYBENCHIDE_SHOT is where they go, and
 // PYBENCHIDE_SHOT_DEVICE the address the made-up switch of
 // tests/fixtures/demo_device.py listens on, port 22: an RFC 5737 one put on
