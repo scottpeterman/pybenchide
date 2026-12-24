@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Internals](INTERNALS.md) · [Roadmap](../ROADMAP.md)
 
-**Status: the design is agreed, and step 1 of the [build order](#build-order) has started.** There is nothing to use yet. Names, messages and the Python API can all change until protocol 1 is frozen (step 4).
+**Status: the design is agreed, and step 1 of the [build order](#build-order) is built.** SQL Bench runs, from a linked folder: see [Trying it](#trying-it). Names, messages and the Python API can all change until protocol 1 is frozen (step 4).
 
 ## Why
 
@@ -13,6 +13,14 @@ pybenchide stays a Python IDE. A database browser or an SSH client is useful bes
 **A plugin is not** a way to change the IDE. It can't add to the editor, the debugger, the project tree, menus or toolbars. If a feature needs that, it is an IDE feature and goes on the roadmap.
 
 Two reference plugins shape the design, because they need opposite things: a **database** client (forms, trees, big tables, long queries) and an **SSH** client (a live terminal).
+
+## Trying it
+
+1. **View → Plugins → Link Folder**, and choose `plugins/sqlbench` in a checkout of this repository.
+2. **Open Database** in its tab. SQLite only, so far, and read-only until you allow changes on the database's right-click menu.
+3. Ctrl+Enter (Cmd+Enter on a Mac) runs the statement the caret is in, or what is selected. **Stop** ends a long one.
+
+A linked plugin runs under the venv in its own folder (`.venv` or `venv`) if it has one, and otherwise under the tools interpreter. pybenchide doesn't install what it requires yet.
 
 ## The decisions
 
@@ -92,7 +100,9 @@ flowchart LR
 4. **Events and updates** go both ways until the tab closes.
 5. **Close.** pybenchide sends `shutdown`, then `exit`, and kills the process if it is still there after two seconds. That is what it does with the language server today.
 
-If the process ends by itself, the tab stays, with the end of its stderr and a **Restart** button. Everything the plugin writes to stderr goes to a log that the tab can show.
+If the process ends by itself, the tab stays, with the reason and a **Restart** button. What was typed in an editor is there after a Restart. Everything the plugin writes to stderr goes to the tab's **Log**.
+
+A plugin that doesn't stop when asked, because a library is busy in C, gets the same Restart button after five seconds.
 
 Plugin tabs don't come back when pybenchide restarts. Reconnecting to a production database because the editor was reopened should be something a person does.
 
@@ -131,11 +141,11 @@ The screen is a tree of parts. Every part has a `type`, and an `id` if anything 
 |---|---|---|
 | `row`, `column`, `split` | Layout. A `split` has a handle to drag. | |
 | `label` | Plain text. No HTML. | |
-| `button` | | `click` |
+| `button` | With `runs`, it presses an editor's Run instead | `click` |
 | `form` | Fields: `text`, `password`, `number`, `choice`, `check`, `file` | `change`, `submit`, with the values |
 | `tree` | Objects or saved sessions, loaded as nodes are opened | `select`, `activate`, `menu` |
-| `table` | Query results, loaded in pages | `select`, `activate`, `menu` |
-| `editor` | anyeditqt, with a language (`"sql"`) | `run` (Ctrl+Enter, Cmd+Enter on a Mac), with the text and the selection |
+| `table` | Query results, loaded in pages. A double click opens the whole value. | `select`, `menu` |
+| `editor` | anyeditqt, with a language (`"sql"`) | `run` (Ctrl+Enter, Cmd+Enter on a Mac), with the text, the selection and the caret |
 | `terminal` | anytermqt | `closed` |
 
 **That is the whole list for protocol 1, and it should be hard to add to.** Every plugin will want one more widget, and each one is something pybenchide has to draw, theme, test on four platforms and never break. A new part needs two plugins that can't do without it.
@@ -162,11 +172,11 @@ A query can return more rows than anyone will look at, so rows are never pushed.
 ```
 plugin -> ui/update    {"id": "result", "version": 7, "total": null, "columns": [{"name": "device", "kind": "text"}, {"name": "mtu", "kind": "number"}]}
 app    -> table/rows   {"id": "result", "version": 7, "offset": 0, "limit": 200}
-plugin -> (answer)     {"rows": [["edge1", 9192], ["edge2", 1500]], "more": false}
+plugin -> (answer)     {"rows": [["edge1", 9192], ["edge2", 1500]], "count": 2, "more": false}
 ```
 
 - `version` goes up with each result. A request for an older one is answered `{"stale": true}`, and an answer that crossed with a new result is dropped, so a slow page can't land in the next query's table.
-- `total` can be null: counting is often as expensive as the query.
+- `total` can be null: counting is often as expensive as the query. `count` is then how many rows have been read, and the table is that long. Reaching its end asks for a page further on, twice as far each time.
 - `null` is drawn differently from an empty string.
 - JSON can't hold everything a database can. `pybenchide_plugin` sends decimals, dates and integers over 2^53 as text, so no digits are lost, and bytes as their length. `kind` still says to align a number to the right.
 - A cell is cut at 1,000 characters in the table. Opening it asks for the whole value.
@@ -181,7 +191,7 @@ pybenchide draws the terminal; the plugin supplies the bytes. anytermqt already 
 
 ### Speed
 
-A trial of this framing, one Python process talking to another on a cloud Linux machine: a page of 200 rows by 12 columns took 0.8 ms there and back, and terminal output in base64 moved at about 220 MB/s. Neither is a limit in practice. It hasn't been measured with Qt on the receiving end; step 1 should do that.
+A trial of this framing, one Python process talking to another on a cloud Linux machine: a page of 200 rows by 12 columns took 0.8 ms there and back, and terminal output in base64 moved at about 220 MB/s. Neither is a limit in practice. With Qt on the receiving end, `plugintab_a_million_rows_scroll` measures a million-row SQLite table on the same kind of machine: 1.3 s to scroll to its end from a cold start, then at most 19 ms to jump to any row and draw it.
 
 ## What a plugin looks like
 
@@ -283,7 +293,7 @@ omegasshqt was the other candidate. It works, but brings a Go library that would
 
 **One refactor first (done):** `src/jsonrpcprocess.*` holds the process, the handshake, the pending requests, cancelling and shutting down, split out of `LspClient`, which keeps what is particular to jedi and ruff. Plugins get a base that is already tested against two real servers, and against `tests/fixtures/rpc_peer.py`, which misbehaves on request.
 
-**The main tab area** holds only editors today. Most of it already copes with something else there, since it asks "is this an editor?" and skips what isn't. Three places in `mainwindow_editors.cpp` skip too much: `closeTab` would do nothing, `buildTabMenu` would show no menu, and `closeAllTabs` removes the tab without ending what is in it. All need a case for plugin tabs.
+**The main tab area** holds editors and plugin tabs. Closing the project closes its plugin tabs too, after asking if one is busy.
 
 ## Build order
 

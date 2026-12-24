@@ -1,0 +1,10 @@
+{
+  "id": "sqlbench",
+  "name": "SQL Bench",
+  "version": "0.1.0",
+  "description": "Browse and query databases. SQLite so far.",
+  "protocol": 1,
+  "main": "main.py",
+  "python": ">=3.10",
+  "homepage": "https://github.com/scottpeterman/pybenchide"
+}

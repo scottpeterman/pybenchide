@@ -54,6 +54,8 @@ class QActionGroup;
 class QDockWidget;
 class QMenu;
 class ProjectTree;
+class PluginTab;
+struct PluginManifest;
 class BreakpointsWindow;
 class InterpreterPicker;
 class NewProjectDialog;
@@ -341,6 +343,24 @@ public:
     int editorZoom() const { return editorZoom_; }
     void setEditorZoom(int points);
     void showGoToFile();
+
+    // --- plugins (src/mainwindow_plugins.cpp, docs/PLUGINS.md) --------------
+    // Uses the plugin in `dir` where it is. Nothing of it runs until its tab
+    // is opened. False with *error when plugin.json can't be used, or another
+    // folder's plugin has its id.
+    bool linkPlugin(const QString &dir, QString *error);
+    void unlinkPlugin(const QString &dir);
+    QStringList linkedPlugins() const;
+    // Opens a tab for the linked plugin `id`; each has a process of its own.
+    // Null if there is no such plugin.
+    PluginTab *openPlugin(const QString &id);
+    QList<PluginTab *> pluginTabs() const;
+    PluginTab *currentPluginTab() const;
+    // Asked before closing tabs whose plugins are working or say they would
+    // lose something. Defaults to a message box; tests replace it.
+    void setPluginCloseConfirmation(std::function<bool(const QStringList &names)> f) {
+        confirmPluginClose_ = std::move(f);
+    }
     GoToFile *goToFile() const { return goToFile_; }
     // Continues the paused process to `row` (0-based) of `ed`.
     void runToRow(acedqt::EditorWidget *ed, int row);
@@ -488,6 +508,14 @@ private:
     // The same for some of them; by hand, so Reopen Closed Tab has them.
     bool closeTabs(const QList<acedqt::EditorWidget *> &eds);
     bool mayDiscard(const QList<acedqt::EditorWidget *> &eds);
+    // Editors and plugin tabs together: the tab menu's.
+    bool closeAnyTabs(const QList<QWidget *> &tabs);
+    bool mayClosePlugins(const QList<PluginTab *> &tabs);
+    void forceClosePlugin(PluginTab *tab);
+    void buildPluginMenu(QMenu *view);
+    void rebuildPluginMenu();
+    void linkPluginDialog();
+    void updatePluginTab(PluginTab *tab);
     void noteClosed(acedqt::EditorWidget *ed);
     OpenChoice askHowToOpen(const QString &path, bool binary);
     void forceCloseEditor(acedqt::EditorWidget *ed);
@@ -796,6 +824,8 @@ private:
 
     std::function<OpenChoice(const QString &, bool)> openQuestion_;
     std::function<bool(const QStringList &)> confirmDiscard_;
+    std::function<bool(const QStringList &)> confirmPluginClose_;
+    QMenu *pluginMenu_ = nullptr;
     QVector<NavPoint> closedTabs_;  // for Reopen Closed Tab, last at the end
     QAction *reopenTabAct_ = nullptr;
     QAction *wrapAct_ = nullptr;

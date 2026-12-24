@@ -41,6 +41,9 @@ src/valueviewer.*    View Value, and the Quick Documentation window
 src/jsonrpcprocess.* a child process spoken to in JSON-RPC over stdio: handshake, requests, cancelling, shutdown
 src/pluginmanifest.* a plugin's plugin.json, read and checked
 src/pluginclient.*   one running plugin: its process and docs/PLUGINS.md's protocol
+src/plugintab.*      a plugin's tab: the parts it describes as widgets, events back, Stop and Restart
+src/plugintable.*    its table: the pages around what is on screen
+plugins/sqlbench/    SQL Bench, the first reference plugin (Python)
 resources/python/pybenchide_plugin/  the plugin's side of it, compiled in as a resource
 src/lspclient.*      LSP on top of it: starting jedi-language-server or ruff, and what initialize offers
 src/languageservice.* the editors' side of LSP: document sync, definition, references, diagnostics
