@@ -1,30 +1,21 @@
 // src/mainwindow_plugins.cpp
 //
-// MainWindow: View > Plugins, and opening and closing their tabs. Plugins are
-// used from the folder they are in (Link Folder), under the venv there or the
-// tools venv; adding one, with a venv made for it, is the next step of docs/PLUGINS.md.
+// MainWindow: View > Plugins, adding, linking and removing them, and opening
+// and closing their tabs. The files and venvs are PluginStore's, the questions
+// PluginSetupDialog's and PluginManager's.
 // One of the mainwindow*.cpp files; see mainwindow.h for the class and
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
-#include "toolssetup.h"
+#include <QCheckBox>
+
+#include "pluginmanager.h"
+#include "pluginsetupdialog.h"
+#include "pluginstore.h"
 
 namespace {
 
 const char *kLinkedKey = "plugins/linked";
-
-// A venv in a linked folder, for a plugin that needs packages.
-QString venvPython(const QString &dir) {
-    for (const char *venv : {".venv", "venv"}) {
-#ifdef Q_OS_WIN
-        const QString p = dir + "/" + venv + "/Scripts/python.exe";
-#else
-        const QString p = dir + "/" + venv + "/bin/python";
-#endif
-        if (QFileInfo(p).isFile() && QFileInfo(p).isExecutable()) return p;
-    }
-    return QString();
-}
 
 QString literal(QString s) { return s.replace(QLatin1Char('&'), QStringLiteral("&&")); }
 
@@ -38,49 +29,37 @@ void MainWindow::buildPluginMenu(QMenu *view) {
     rebuildPluginMenu();
 }
 
+PluginStore MainWindow::pluginStore() const {
+    // Beside settings.json, which the tests move.
+    return PluginStore(QFileInfo(settings_.path()).absolutePath() + "/plugins");
+}
+
 void MainWindow::rebuildPluginMenu() {
     pluginMenu_->clear();
-    const QStringList linked = linkedPlugins();
-    QMenu *unlink = nullptr;
-    for (const QString &dir : linked) {
-        QString error;
-        const PluginManifest m = PluginManifest::load(dir, &error);
-        const QString name = m.isValid() ? m.name : QDir(dir).dirName();
+    const auto add = [this](const PluginManifest &m, const QString &name, const QString &tip) {
         QAction *a = pluginMenu_->addAction(literal(name), this, [this, id = m.id] { openPlugin(id); });
         a->setObjectName(QStringLiteral("plugin:") + m.id);
         a->setEnabled(m.isValid());
-        a->setToolTip(m.isValid() ? m.description : error);
-        a->setStatusTip(a->toolTip());
+        a->setToolTip(tip);
+        a->setStatusTip(tip);
+    };
+    QSet<QString> seen;
+    for (const QString &dir : linkedPlugins()) {
+        QString error;
+        const PluginManifest m = PluginManifest::load(dir, &error);
+        seen << m.id;
+        add(m, m.isValid() ? m.name : QDir(dir).dirName(), m.isValid() ? m.description : error);
     }
-    if (!linked.isEmpty()) pluginMenu_->addSeparator();
-    pluginMenu_->addAction(tr("&Link Folder..."), this, [this] { linkPluginDialog(); })
-        ->setObjectName("linkPlugin");
-    if (!linked.isEmpty()) {
-        unlink = pluginMenu_->addMenu(tr("&Unlink"));
-        for (const QString &dir : linked)
-            unlink->addAction(literal(QDir::toNativeSeparators(dir)), this,
-                              [this, dir] { unlinkPlugin(dir); });
-    }
+    for (const PluginManifest &m : pluginStore().installed())
+        if (!seen.contains(m.id)) add(m, m.name, m.description);
+    if (!pluginMenu_->isEmpty()) pluginMenu_->addSeparator();
+    pluginMenu_->addAction(tr("&Manage Plugins..."), this, [this] { showPluginManager(); })
+        ->setObjectName("managePlugins");
     pluginMenu_->setToolTipsVisible(true);
 }
 
 QStringList MainWindow::linkedPlugins() const {
     return appState().value(QLatin1String(kLinkedKey)).toStringList();
-}
-
-QStringList MainWindow::toolsPluginPackages() const {
-    QStringList out;
-    bool ssh = false;
-    for (const QString &dir : linkedPlugins()) {
-        const PluginManifest m = PluginManifest::load(dir, nullptr);
-        if (!m.isValid() || !venvPython(m.dir).isEmpty()) continue;
-        ssh = ssh || m.id == QLatin1String("ssh");
-        out << m.requires_;
-    }
-    // A linked one's own plugin.json counts over the one compiled in.
-    if (!ssh) out = toolssetup::sshPluginRequires() + out;
-    out.removeDuplicates();
-    return out;
 }
 
 bool MainWindow::linkPlugin(const QString &dir, QString *error) {
@@ -109,54 +88,251 @@ void MainWindow::unlinkPlugin(const QString &dir) {
                              6000);
 }
 
+PluginManifest MainWindow::findPlugin(const QString &id) const {
+    for (const QString &dir : linkedPlugins()) {
+        const PluginManifest m = PluginManifest::load(dir, nullptr);
+        if (m.isValid() && m.id == id) return m;
+    }
+    for (const PluginManifest &m : pluginStore().installed())
+        if (m.id == id) return m;
+    return PluginManifest();
+}
+
+QString MainWindow::pluginPython() const {
+    QString python = settings_.toolsPython();
+    if (python.isEmpty()) python = pythonEdit_->text().trimmed();
+    if (python.isEmpty()) python = defaultPython_;
+    return DebugSession::interpreterPath(python);
+}
+
+bool MainWindow::pluginRunning(const QString &id) const {
+    for (PluginTab *t : pluginTabs()) {
+        const auto state = t->client()->state();
+        if (t->plugin().id == id &&
+            (state == JsonRpcProcess::State::Starting || state == JsonRpcProcess::State::Ready))
+            return true;
+    }
+    return false;
+}
+
+PluginSetupDialog *MainWindow::pluginSetupDialog() const { return pluginSetup_; }
+
+QWidget *MainWindow::pluginDialogParent() {
+    // Over the manager, or it would open behind it.
+    if (pluginManager_ && pluginManager_->isVisible()) return pluginManager_;
+    return this;
+}
+
+PluginSetupDialog *MainWindow::newPluginSetup(PluginSetupDialog *d) {
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setTerminalStyler([this](TerminalTab *t) { applyTerminalColors(t); });
+    // Its files and packages are in use while it runs; Windows will not even
+    // move them then.
+    const PluginManifest m = d->request().plugin;
+    d->setBefore([this, m](QString *error) {
+        if (!pluginRunning(m.id)) return true;
+        *error = tr("Close the %1 tab first: what it runs from is being replaced.").arg(m.name);
+        return false;
+    });
+    connect(d, &QDialog::finished, this, &MainWindow::refreshPluginManager);
+    pluginSetup_ = d;
+    d->open();
+    return d;
+}
+
+PluginSetupDialog *MainWindow::installPluginPackages(const PluginManifest &plugin,
+                                                     std::function<void()> then) {
+    if (pluginSetup_) {
+        pluginSetup_->raise();
+        return nullptr;
+    }
+    PluginSetupDialog::Request r;
+    r.kind = PluginSetupDialog::Request::Packages;
+    r.plugin = plugin;
+    r.python = pluginPython();
+    const auto state = pluginStore().env(plugin).state;
+    if (state == PluginStore::Env::Changed)
+        r.note = tr("Its plugin.json asks for other packages than the ones installed.");
+    else if (state == PluginStore::Env::Broken)
+        r.note = tr("The Python its packages were installed with has gone.");
+    auto *d = newPluginSetup(new PluginSetupDialog(pluginStore(), r, pluginDialogParent()));
+    if (then) connect(d, &QDialog::accepted, this, std::move(then), Qt::QueuedConnection);
+    return d;
+}
+
+PluginSetupDialog *MainWindow::addPlugin(const QString &from, QString *error) {
+    if (pluginSetup_) {
+        if (error) *error = tr("Another plugin is being set up.");
+        return nullptr;
+    }
+    const PluginStore store = pluginStore();
+    const PluginStore::Staged staged = store.stage(from, pluginPython(), error);
+    if (!staged.isValid()) return nullptr;
+    PluginSetupDialog::Request r;
+    r.plugin = staged.plugin;
+    r.python = pluginPython();
+    r.install = !store.env(staged.plugin).usable();
+    r.oldVersion = PluginManifest::load(store.appDir(staged.plugin.id), nullptr).version;
+    QString linked;
+    for (const QString &dir : linkedPlugins())
+        if (PluginManifest::load(dir, nullptr).id == staged.plugin.id) linked = dir;
+    if (!linked.isEmpty())
+        r.note = tr("The one linked from %1 is unlinked. Its folder stays as it is.")
+                     .arg(QDir::toNativeSeparators(linked));
+    auto *d = newPluginSetup(new PluginSetupDialog(store, r, pluginDialogParent()));
+    d->setCommit([this, store, staged, linked](QString *why) {
+        if (!store.commit(staged, why)) return false;
+        if (!linked.isEmpty()) unlinkPlugin(linked);
+        return true;
+    });
+    connect(d, &QDialog::accepted, this, [this, id = staged.plugin.id] { openPlugin(id); },
+            Qt::QueuedConnection);
+    return d;
+}
+
+void MainWindow::addPluginFrom(const QString &path) {
+    if (path.isEmpty()) return;
+    QString error;
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    PluginSetupDialog *d = addPlugin(path, &error);
+    QGuiApplication::restoreOverrideCursor();
+    if (d) return;
+    QMessageBox box(QMessageBox::Warning, tr("Add Plugin"), error, QMessageBox::Ok, this);
+    box.setTextFormat(Qt::PlainText);
+    box.exec();
+}
+
 void MainWindow::linkPluginDialog() {
     const QString dir = QFileDialog::getExistingDirectory(this, tr("Link a Plugin's Folder"));
-    if (dir.isEmpty()) return;
+    if (dir.isEmpty() || pluginSetup_) return;
+    PluginSetupDialog::Request r;
     QString error;
-    const PluginManifest m = PluginManifest::load(dir, &error);
-    if (m.isValid()) {
-        QMessageBox box(QMessageBox::Warning, tr("Link Plugin"),
-                        tr("Link %1 %2?").arg(m.name, m.version), QMessageBox::NoButton, this);
+    r.kind = PluginSetupDialog::Request::Link;
+    r.plugin = PluginManifest::load(dir, &error);
+    if (!r.plugin.isValid()) {
+        QMessageBox box(QMessageBox::Warning, tr("Link Plugin"), error, QMessageBox::Ok, this);
         box.setTextFormat(Qt::PlainText);
-        QString more = tr("A plugin is a program. Once its tab is opened, it can do anything you "
-                          "can: read and change your files, and use the network. Link only what "
-                          "you wrote or trust.");
-        if (!m.requires_.isEmpty() && venvPython(m.dir).isEmpty())
-            more += QStringLiteral("\n\n") +
-                    tr("It needs these packages: %1. If it says they are missing, Help > Set Up "
-                       "Python Tools installs them. A venv in its folder is used instead, if "
-                       "there is one.")
-                        .arg(m.requires_.join(QStringLiteral(", ")));
-        box.setInformativeText(more);
-        QPushButton *ok = box.addButton(tr("Link"), QMessageBox::AcceptRole);
-        box.setDefaultButton(box.addButton(QMessageBox::Cancel));
         box.exec();
-        if (box.clickedButton() != ok) return;
-        if (linkPlugin(dir, &error)) {
-            openPlugin(m.id);
-            return;
-        }
+        return;
     }
-    QMessageBox::warning(this, tr("Link Plugin"), error);
+    r.python = pluginPython();
+    r.install = !pluginStore().env(r.plugin).usable();
+    auto *d = newPluginSetup(new PluginSetupDialog(pluginStore(), r, pluginDialogParent()));
+    d->setCommit([this, dir](QString *why) { return linkPlugin(dir, why); });
+    connect(d, &QDialog::accepted, this, [this, id = r.plugin.id] { openPlugin(id); },
+            Qt::QueuedConnection);
+}
+
+bool MainWindow::removePlugin(const QString &id, bool withData, QString *error) {
+    if (pluginRunning(id)) {
+        if (error) *error = tr("Close its tab first.");
+        return false;
+    }
+    return pluginStore().remove(id, withData, error);
+}
+
+void MainWindow::removePluginDialog(const QString &dir) {
+    if (linkedPlugins().contains(dir)) {
+        unlinkPlugin(dir);
+        refreshPluginManager();
+        return;
+    }
+    const PluginManifest m = PluginManifest::load(dir, nullptr);
+    QWidget *over = pluginDialogParent();
+    QMessageBox box(QMessageBox::Question, tr("Remove Plugin"),
+                    tr("Remove %1 %2 and its packages?").arg(m.name, m.version),
+                    QMessageBox::NoButton, over);
+    box.setTextFormat(Qt::PlainText);
+    QAbstractButton *yes = box.addButton(tr("Remove"), QMessageBox::DestructiveRole);
+    box.setDefaultButton(box.addButton(QMessageBox::Cancel));
+    auto *data = new QCheckBox(tr("Also delete its settings and what it has saved"), &box);
+    box.setCheckBox(data);
+    box.exec();
+    if (box.clickedButton() != yes) return;
+    QString error;
+    if (!removePlugin(m.id, data->isChecked(), &error)) {
+        QMessageBox bad(QMessageBox::Warning, tr("Remove Plugin"), error, QMessageBox::Ok, over);
+        bad.setTextFormat(Qt::PlainText);
+        bad.exec();
+    }
+    refreshPluginManager();
+}
+
+PluginManager *MainWindow::showPluginManager() {
+    if (!pluginManager_) {
+        auto *d = new PluginManager(this);
+        d->setAttribute(Qt::WA_DeleteOnClose);
+        pluginManager_ = d;
+        connect(d, &PluginManager::addZip, this, [this] {
+            addPluginFrom(QFileDialog::getOpenFileName(this, tr("Add a Plugin from a Zip"),
+                                                       QString(), tr("Zip files (*.zip)")));
+        });
+        connect(d, &PluginManager::addFolder, this, [this] {
+            addPluginFrom(QFileDialog::getExistingDirectory(this, tr("Add a Plugin from a Folder")));
+        });
+        connect(d, &PluginManager::linkFolder, this, &MainWindow::linkPluginDialog);
+        connect(d, &PluginManager::openPlugin, this, [this](const QString &id) { openPlugin(id); });
+        connect(d, &PluginManager::rebuild, this, [this](const QString &dir) {
+            const PluginManifest m = PluginManifest::load(dir, nullptr);
+            if (m.isValid()) installPluginPackages(m, {});
+        });
+        connect(d, &PluginManager::remove, this, &MainWindow::removePluginDialog);
+    }
+    refreshPluginManager();
+    pluginManager_->show();
+    pluginManager_->raise();
+    pluginManager_->activateWindow();
+    return pluginManager_;
+}
+
+void MainWindow::refreshPluginManager() {
+    if (!pluginManager_) return;
+    const PluginStore store = pluginStore();
+    QVector<PluginManager::Row> rows;
+    QSet<QString> seen;
+    for (const QString &dir : linkedPlugins()) {
+        PluginManager::Row r;
+        r.dir = dir;
+        r.linked = true;
+        r.plugin = PluginManifest::load(dir, &r.error);
+        r.env = store.env(r.plugin);
+        seen << r.plugin.id;
+        rows << r;
+    }
+    for (const PluginManifest &m : store.installed()) {
+        PluginManager::Row r;
+        r.dir = m.dir;
+        r.plugin = m;
+        r.env = store.env(m);
+        r.shadowed = seen.contains(m.id);
+        rows << r;
+    }
+    pluginManager_->setRows(rows);
 }
 
 PluginTab *MainWindow::openPlugin(const QString &id) {
-    PluginManifest m;
-    for (const QString &dir : linkedPlugins()) {
-        m = PluginManifest::load(dir, nullptr);
-        if (m.isValid() && m.id == id) break;
-        m = PluginManifest();
-    }
+    const PluginManifest m = findPlugin(id);
     if (!m.isValid()) return nullptr;
-    QString python = venvPython(m.dir);
-    if (python.isEmpty()) python = settings_.toolsPython();
-    if (python.isEmpty()) python = pythonEdit_->text().trimmed();
-    if (python.isEmpty()) python = defaultPython_;
-    // Beside settings.json, which the tests move.
-    const QString data = QFileInfo(settings_.path()).absolutePath() + "/plugins/" + m.id + "/data";
-    auto *tab = new PluginTab({m, DebugSession::interpreterPath(python), data,
-                               project_ ? project_->root() : QString()},
+    const PluginStore store = pluginStore();
+    if (!store.env(m).usable()) {
+        installPluginPackages(m, [this, id] { openPlugin(id); });
+        return nullptr;
+    }
+    const auto findPython = [this, store](const PluginManifest &now, QString *why) {
+        const PluginStore::Env e = store.env(now);
+        if (e.state == PluginStore::Env::NotNeeded) return pluginPython();
+        if (!e.usable() && why)
+            *why = tr("%1's packages: %2.").arg(now.name, PluginStore::describe(e));
+        return e.python;
+    };
+    auto *tab = new PluginTab({m, QString(), store.dataDir(m.id),
+                               project_ ? project_->root() : QString(), findPython},
                               {grammar_.get(), palette_, editorFont(), terminalFont(), dark_}, tabs_);
+    connect(tab, &PluginTab::packagesNeeded, this, [this, tab = QPointer<PluginTab>(tab)] {
+        installPluginPackages(tab->plugin(), [tab] {
+            if (tab) tab->start();
+        });
+    });
     connect(tab, &PluginTab::titleChanged, this, [this, tab] { updatePluginTab(tab); });
     connect(tab, &PluginTab::busyChanged, this, [this, tab] { updatePluginTab(tab); });
     connect(tab, &PluginTab::trafficText, this, &MainWindow::appendLog);

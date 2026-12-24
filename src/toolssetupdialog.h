@@ -4,9 +4,7 @@
 // the Pythons on this machine, makes the tools venv from the one picked and
 // installs debugpy, jedi-language-server and ruff in it, with the output in
 // the dialog. It is finished only when all import; a failure stays here with
-// its output, and nothing is written to settings.json. The packages plugins
-// need go in after that, unless unchecked; failing at those leaves the tools
-// set up and says so.
+// its output, and nothing is written to settings.json.
 //
 // The window does what needs the window, through the two handlers.
 #pragma once
@@ -18,7 +16,6 @@
 #include "interpreterfinder.h"
 
 class InterpreterProbe;
-class QCheckBox;
 class QLabel;
 class QPushButton;
 class QStackedWidget;
@@ -35,10 +32,6 @@ public:
                                   InterpreterFinder::defaultRoots(),
                               QWidget *parent = nullptr);
     ~ToolsSetupDialog() override;
-
-    // What the checkbox offers to install as well, as pip takes them. None
-    // hides it.
-    void setPluginPackages(const QStringList &requires_);
 
     // Before anything is touched. False, with the reason, to refuse.
     void setBeforeInstall(std::function<bool(QString *)> fn) { before_ = std::move(fn); }
@@ -62,7 +55,6 @@ public:
     QTreeWidget *list() const { return list_; }
     QPushButton *installButton() const { return install_; }
     QPushButton *closeButton() const { return close_; }
-    QCheckBox *pluginsCheck() const { return plugins_; }
     QLabel *statusLabel() const { return status_; }
     TerminalTab *output() const { return term_; }
 
@@ -93,8 +85,6 @@ private:
     QTreeWidget *list_ = nullptr;
     QWidget *outputPage_ = nullptr;
     QPointer<TerminalTab> term_;
-    QCheckBox *plugins_ = nullptr;
-    QStringList pluginPackages_;
     QLabel *where_ = nullptr;
     QLabel *status_ = nullptr;
     QPushButton *browse_ = nullptr;

@@ -40,6 +40,9 @@ src/evaluatedialog.* Debug > Evaluate Expression
 src/valueviewer.*    View Value, and the Quick Documentation window
 src/jsonrpcprocess.* a child process spoken to in JSON-RPC over stdio: handshake, requests, cancelling, shutdown
 src/pluginmanifest.* a plugin's plugin.json, read and checked
+src/pluginstore.*    added plugins on disk, zips, and every plugin's venv
+src/pluginsetupdialog.* asked before adding, linking or installing packages; runs pip
+src/pluginmanager.*  View > Plugins > Manage Plugins
 src/pluginclient.*   one running plugin: its process and docs/PLUGINS.md's protocol
 src/plugintab.*      a plugin's tab: the parts it describes as widgets, events back, Stop and Restart
 src/plugintable.*    its table: the pages around what is on screen

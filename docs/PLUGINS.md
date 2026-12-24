@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Internals](INTERNALS.md) · [Roadmap](../ROADMAP.md)
 
-**Status: the design is agreed, and step 1 of the [build order](#build-order) is built.** SQL Bench runs, from a linked folder: see [Trying it](#trying-it). Names, messages and the Python API can all change until protocol 1 is frozen (step 4).
+**Status: the design is agreed, and steps 1 to 3 of the [build order](#build-order) are built.** Names, messages and the Python API can all change until protocol 1 is frozen (step 4).
 
 ## Why
 
@@ -16,13 +16,13 @@ Two reference plugins shape the design, because they need opposite things: a **d
 
 ## Trying it
 
-1. **View → Plugins → Link Folder**, and choose `plugins/sqlbench` in a checkout of this repository.
+1. **View → Plugins → Manage Plugins → Add from Folder**, and choose `plugins/sqlbench` in a checkout of this repository. **Add from Zip** takes the same thing zipped.
 2. **Open Database** in its tab. SQLite only, so far, and read-only until you allow changes on the database's right-click menu.
 3. Ctrl+Enter (Cmd+Enter on a Mac) runs the statement the caret is in, or what is selected. **Stop** ends a long one.
 
 ![SQL Bench: a query over a made-up network's devices, with its tables in a tree](../screenshots/pybenchide-plugin-sqlbench.png)
 
-**SSH** (`plugins/ssh`) is linked the same way. The packages it needs (paramiko 4.0.0, the last with the old ciphers, cryptography and PyYAML) are installed by Set Up Python Tools, on the first run or from the Help menu; leave its plugins box checked. If the tools were set up before that box existed, run it again.
+**SSH** (`plugins/ssh`) is added the same way. pybenchide says which packages it needs (paramiko 4.0.0, the last with the old ciphers, cryptography and PyYAML) and installs them in a venv made for it.
 
 **New**, or **Session File** for the folder/sessions YAML that terminaltelemetry2 uses, and a double click connects. Questions are asked in the terminal, as `ssh` does. It tries your key files and then asks for a password. For a device that only takes passwords, set **Log in with** to Password in New or Defaults, choose **Connect with Password** on a session's right-click menu, or give the session `auth: password` in the file. Enter at a passphrase prompt goes on without that key. **Defaults** sets the user, key file, jump host and legacy ciphers for sessions that don't have their own.
 
@@ -30,15 +30,13 @@ For old gear, check **Allow legacy ciphers** in New or Defaults, choose **Connec
 
 ![SSH: a terminal on a made-up switch, with the sessions in folders](../screenshots/pybenchide-plugin-ssh.png)
 
-A linked plugin runs under the venv in its own folder (`.venv` or `venv`) if it has one, and otherwise under the tools interpreter. Set Up Python Tools installs what the SSH plugin and every linked plugin without its own venv require, after the tools themselves: if those packages fail to install, the tools still work, and the dialog says so. To keep a plugin's packages apart, make the venv yourself:
+**Working on a plugin?** **Link Folder** uses it where it is, so Restart in its tab picks up an edit or a `git pull`. Its packages are installed for it just the same, outside its folder. If its `requires` has changed by the next start, you are asked before they are installed again.
+
+To make a zip of one from a checkout:
 
 ```bash
-cd plugins/ssh
-python3 -m venv .venv
-.venv/bin/pip install "paramiko==4.0.0" "cryptography>=42,<52" "PyYAML>=6"
+git archive --format=zip -o ssh.zip HEAD:plugins/ssh
 ```
-
-On Windows that last line starts with `.venv\Scripts\pip`.
 
 ## The decisions
 
@@ -48,7 +46,7 @@ On Windows that last line starts with `.venv\Scripts\pip`.
 | In the app, or its own process? | Its own process, one per open tab | A crash or a hang is one tab's problem. It can use any Python and any packages. It costs nothing until it is opened. |
 | Who draws the tab? | pybenchide, from a description the plugin sends | One process can't reliably show its window inside another's, least of all on macOS and Wayland. Drawn here, a plugin matches the theme and fonts, and needs no Qt of its own. |
 | How do they talk? | JSON-RPC 2.0 over stdin and stdout, with `Content-Length` framing | It is what LSP uses, so the framing is written and tested. No port to open or guard. |
-| Where do the packages go? | A venv per plugin | One plugin's drivers can't break another's, or the tools environment. Setting up the tools again empties that one. Until step 2 makes those venvs, plugins share the tools venv, which is refilled with their packages each time. |
+| Where do the packages go? | A venv per plugin | One plugin's drivers can't break another's, or the tools environment. Setting up the tools again empties that one. A plugin that requires nothing needs no venv, and runs under the tools interpreter. |
 | Who keeps the settings? | The plugin, in a folder it is given | pybenchide doesn't need to know what a plugin's settings mean. |
 
 ### What was ruled out
@@ -85,7 +83,7 @@ flowchart LR
         app/            the plugin, as it was added; replaced by an update
             plugin.json
             main.py
-        venv/           made by pybenchide; can be rebuilt at any time
+        venv/           made by pybenchide if it requires packages; can be rebuilt at any time
         data/           the plugin's own: settings, history; survives an update
 ```
 
@@ -107,12 +105,13 @@ flowchart LR
 
 - `id` is the folder's name: lower-case letters, digits, `-` and `_`. Anything else is refused, so an id can never be a path.
 - `protocol` is the version it was written for. pybenchide refuses one it doesn't speak, and says which side is too old.
-- `requires` is passed to pip. A plugin with none skips the pip step, though it still gets a venv.
+- `requires` is passed to pip. A plugin with none has no venv.
+- `version` is shown, and compared when a plugin is added over itself: the question then says update, replace, or go back to an older one. It doesn't decide whether packages are installed again: `requires` does.
 - Unknown keys are ignored, so later versions can add some.
 
 ## Life of a tab
 
-1. **Open.** The tab appears at once, saying "Starting". The process is `venv/bin/python -m pybenchide_plugin` with the full path of `app/main.py`, and with `data/` as its working directory.
+1. **Open.** The tab appears at once, saying "Starting". If its packages aren't installed, you are asked about those first. The process is `venv/bin/python -m pybenchide_plugin` with the full path of `app/main.py`, and with `data/` as its working directory.
 2. **`initialize`.** pybenchide sends the protocol version, its own version, the data folder, the project folder if one is open, and light or dark. The plugin has 15 seconds to answer.
 3. **`ui/set`.** The plugin sends its first screen.
 4. **Events and updates** go both ways until the tab closes.
@@ -260,15 +259,16 @@ What the module takes care of:
 
 ## Adding and removing
 
-A **Plugins** page in Settings lists what is installed, with its version and the space it takes:
+**View → Plugins → Manage Plugins** lists what is there, with its version and the state of its packages:
 
-- **Add from Folder** and **Add from Zip** copy the plugin in, make its venv and install what it requires, with the output on show. That is the runner New Project and Set Up Python Tools already use. The venv is made from the same Python as the tools interpreter.
-- **Link Folder** uses a plugin where it is, for someone writing one. Restart in its tab picks up an edit.
-- **Disable** leaves it installed and takes it out of the menu.
-- **Rebuild** makes the venv again, for when the Python under it has gone.
-- **Remove** deletes it, and asks whether to keep its `data/`.
+- **Add from Zip** and **Add from Folder** copy the plugin in, then make its venv and install what it requires, with the output on show. The files are read first and nothing of them runs until you say yes. The zip has `plugin.json` at its top, or in the one folder it holds, as GitHub's do. A folder's own `.venv`, `venv` and `.git` are not copied.
+- **Link Folder** uses a plugin where it is, for someone writing one. One with a `.venv` or `venv` in its folder runs under that, and pybenchide leaves it alone. A linked plugin is used rather than an added one with its id; adding one that is linked unlinks it.
+- **Rebuild Packages** makes the venv again.
+- **Remove** deletes an added one and its packages, and asks whether to delete its `data/`.
 
-Installed plugins are opened from **View → Plugins**. Adding a newer version of one that is there replaces `app/`, rebuilds the venv if `requires` changed, and leaves `data/` alone.
+**When packages are installed.** Each venv records the `requires` it was made for and its Python's version. Opening a plugin compares them, and asks to install again if `requires` is different, if `python` no longer allows that version, or if the Python underneath has gone. The venv is made from the tools interpreter unless you pick another.
+
+**Updating** is adding a newer version over the old one. It replaces `app/` and leaves `data/` alone. If the packages don't install, or you stop them, the old version and its packages stay as they were. Its tab has to be closed first.
 
 Left out for now: a catalogue, updates by themselves, and installing from a URL. Each needs an answer to who vouches for the code.
 
@@ -279,7 +279,7 @@ Left out for now: a catalogue, updates by themselves, and installing from a URL.
 What pybenchide does do:
 
 - Nothing in a plugin's folder runs until a person has added it. A project can't bring a plugin with it.
-- A zip is unpacked with every path checked. An absolute path, a `..` or a symbolic link refuses the whole file.
+- A zip is unpacked with every path checked before any file is written. An absolute path, a `..` or a symbolic link refuses the whole file.
 - Text from a plugin is shown as plain text. A database value or an SSH banner is somebody else's data, and must not be able to become a link or load an image.
 - `host/openFile` opens a file in the editor. It never runs one.
 - `password` fields are blanked in the traffic log. So is what a terminal is sent and what is typed in it.
@@ -314,7 +314,9 @@ omegasshqt was the other candidate. It works, but brings a Go library that would
 | New | What it is |
 |---|---|
 | `src/pluginmanifest.*` | Reads and checks `plugin.json` |
-| `src/pluginmanager.*` | What is installed, the venvs, add and remove |
+| `src/pluginstore.*` | What is installed, zips, the venvs |
+| `src/pluginsetupdialog.*` | Asks, then installs the packages |
+| `src/pluginmanager.*` | The list: add, link, rebuild, remove |
 | `src/pluginclient.*` | The process and the wire |
 | `src/plugintab.*` | The tab: parts to widgets, events back |
 | `src/plugintable.*` | The table's model, a page at a time |
@@ -331,12 +333,12 @@ omegasshqt was the other candidate. It works, but brings a Go library that would
 
 ## Build order
 
-Step 3 was started before step 2, because a terminal is the harder test of the protocol. Both halves are built: the `terminal` part and the SSH plugin. It isn't done until it has done that day's work.
+Step 3 was started before step 2, because a terminal is the harder test of the protocol.
 
 Each step is a pull request or two, and leaves something that works.
 
 1. **Prove it.** `JsonRpcProcess`, the client, the tab with every part except `terminal`, `pybenchide_plugin`, and SQL Bench with SQLite. Loaded with Link Folder only. *Done when* a query over a million-row table scrolls smoothly on a desktop, a long query can be cancelled, and killing the plugin leaves the IDE untouched.
-2. **Manage it.** The Plugins page, venvs, zips, removing. *Done when* someone who has never seen it can add SQL Bench from a zip on Windows.
+2. **Manage it.** Manage Plugins, venvs, zips, removing. *Done when* someone who has never seen it can add SQL Bench from a zip on Windows.
 3. **SSH.** The `terminal` part and the SSH plugin. *Done when* it does a day's work on real devices, old ones included.
 4. **Freeze it.** PostgreSQL and MySQL for SQL Bench, then whatever those taught us goes into protocol 1. After that it only grows. This page becomes a guide to writing a plugin.
 

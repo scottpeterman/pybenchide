@@ -37,14 +37,4 @@ QString homeRelative(const QString &path);
 // venv is never emptied.
 QVector<QStringList> steps(const QString &python, const QString &venvDir);
 
-// Packages plugins need, put in the same venv after the tools: a linked plugin
-// without a venv of its own runs there. `requires_` are plugin.json's; empty
-// gives no steps.
-QVector<QStringList> pluginSteps(const QString &venvDir, const QStringList &requires_);
-// What the SSH plugin requires, from the plugin.json compiled in, so that the
-// first run can offer it before any plugin is linked.
-QStringList sshPluginRequires();
-// "paramiko, cryptography, PyYAML" from pip's requirements, for a label.
-QString packageNames(const QStringList &requires_);
-
 }  // namespace toolssetup

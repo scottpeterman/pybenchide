@@ -52,6 +52,10 @@ public:
         QString python;
         QString dataDir;
         QString projectDir;
+        // The Python for the plugin as it is now, asked at every start: its
+        // plugin.json may have been edited. Empty, with *why, when what it
+        // requires isn't installed. Not set: always `python`.
+        std::function<QString(const PluginManifest &plugin, QString *why)> findPython = {};
     };
     struct Look {
         const aced::Grammar *grammar = nullptr;
@@ -99,6 +103,8 @@ public:
 Q_SIGNALS:
     void titleChanged(const QString &title);
     void busyChanged();
+    // It can't start before its packages are installed (findPython).
+    void packagesNeeded();
     void openFileRequested(const QString &path, int line, bool *opened);
     void trafficText(const QString &line);
 
