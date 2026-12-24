@@ -16,7 +16,7 @@ Two reference plugins shape the design, because they need opposite things: a **d
 
 ## Trying it
 
-1. **View → Plugins → Manage Plugins → Add from Folder**, and choose `plugins/sqlbench` in a checkout of this repository. **Add from Zip** takes the same thing zipped.
+1. Download `pybenchide-plugin-sqlbench-….zip` from the [releases page](https://github.com/scottpeterman/pybenchide/releases), then **View → Plugins → Manage Plugins → Add from Zip**. If your browser has unzipped it, as Safari does, use **Add from Folder**; `plugins/sqlbench` in a checkout of this repository works too.
 2. **Open Database** in its tab. SQLite only, so far, and read-only until you allow changes on the database's right-click menu.
 3. Ctrl+Enter (Cmd+Enter on a Mac) runs the statement the caret is in, or what is selected. **Stop** ends a long one.
 
@@ -32,11 +32,7 @@ For old gear, check **Allow legacy ciphers** in New or Defaults, choose **Connec
 
 **Working on a plugin?** **Link Folder** uses it where it is, so Restart in its tab picks up an edit or a `git pull`. Its packages are installed for it just the same, outside its folder. If its `requires` has changed by the next start, you are asked before they are installed again.
 
-To make a zip of one from a checkout:
-
-```bash
-git archive --format=zip -o ssh.zip HEAD:plugins/ssh
-```
+`scripts/package-plugins.sh` makes the release's zips, in `dist/`, from what is committed.
 
 ## The decisions
 

@@ -2,6 +2,20 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## 0.9.0 (2026-12-23)
+
+**New**
+
+- **Plugins.** A plugin is a Python program with a tab of its own, in its own process. View → Plugins → Manage Plugins adds one from a zip or a folder, installs the packages it needs in an environment made for it, and updates or removes it. They are optional, and the plugin interface can still change before it is frozen. See [Plugins](docs/PLUGINS.md).
+- **SQL Bench,** a plugin: browse and query SQLite databases, with results that scroll through a million rows. Read-only until you allow changes.
+- **SSH,** a plugin: a terminal for network gear, with key, password and interactive logins, jump hosts and session files. When a device only has old ciphers, it shows them and asks before using them.
+
+The plugins are separate downloads on the releases page: `pybenchide-plugin-sqlbench-0.1.0.zip` and `pybenchide-plugin-ssh-0.1.2.zip`.
+
+**Fixed**
+
+- Tab, Shift+Tab and Ctrl+letter keys that pybenchide was taking for itself now reach the terminals.
+
 ## 0.8.2 (2026-12-23)
 
 **New**
