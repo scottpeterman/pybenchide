@@ -212,6 +212,12 @@ add_library(pybenchide_lib STATIC
     src/pluginclient.h
     src/pluginmanifest.cpp
     src/pluginmanifest.h
+    src/pluginmanager.cpp
+    src/pluginmanager.h
+    src/pluginsetupdialog.cpp
+    src/pluginsetupdialog.h
+    src/pluginstore.cpp
+    src/pluginstore.h
     src/plugintab.cpp
     src/plugintab.h
     src/plugintable.cpp
@@ -344,6 +350,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_pluginclient.cpp
         tests/test_plugintab.cpp
         tests/test_pluginterminal.cpp
+        tests/test_pluginstore.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE

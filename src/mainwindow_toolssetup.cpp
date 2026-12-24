@@ -20,7 +20,6 @@ ToolsSetupDialog *MainWindow::openToolsSetup() {
     auto *d = new ToolsSetupDialog(toolssetup::venvDir(settings_.path()),
                                    InterpreterPicker::searchRoots(), this);
     d->setAttribute(Qt::WA_DeleteOnClose);
-    d->setPluginPackages(toolsPluginPackages());
     d->setTerminalStyler([this](TerminalTab *t) { applyTerminalColors(t); });
     d->setBeforeInstall([this](QString *error) {
         // A debug run and the language server may be running from the venv

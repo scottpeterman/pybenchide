@@ -176,6 +176,17 @@ void PluginTab::start() {
         return;
     }
     launch_.plugin = fresh;
+    if (launch_.findPython) {
+        const QString python = launch_.findPython(fresh, &error);
+        if (python.isEmpty()) {
+            client_->stop();
+            endedText_->setText(error);
+            ended_->show();
+            Q_EMIT packagesNeeded();
+            return;
+        }
+        launch_.python = python;
+    }
     for (auto it = parts_.cbegin(); it != parts_.cend(); ++it)
         if (auto *ed = qobject_cast<EditorWidget *>(it->widget)) typed_.insert(it.key(), ed->text());
     restarted_ = !typed_.isEmpty();

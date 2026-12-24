@@ -205,18 +205,16 @@ QString PluginClient::exitHint(const QString &stderrTail) const {
     // 'psycopg'". So does a sys.exit("...")'s only one.
     const QStringList lines = stderrTail.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     const QString last = lines.isEmpty() ? QString() : lines.last().trimmed();
-    if (last.startsWith(QLatin1String("ModuleNotFoundError")) && !plugin_.requires_.isEmpty()) {
-        // Set Up Python Tools is no help to one that has a venv of its own.
+    if (last.startsWith(QLatin1String("ModuleNotFoundError"))) {
+        // A venv in its own folder is its author's; pybenchide leaves it alone.
         const bool own = QDir::fromNativeSeparators(python_).startsWith(plugin_.dir + "/");
-        return tr("%1 needs packages that are not all in the Python it was started with "
-                  "(%2): %3.\n%4 (%5)")
-            .arg(peerName(), python_, plugin_.requires_.join(QStringLiteral(", ")),
-                 own ? tr("Install them there with pip.")
-                     : tr("Help > Set Up Python Tools installs them. Or make a venv in its "
-                          "folder, %1, and install them there with pip: pybenchide then uses "
-                          "that one.")
-                           .arg(QDir::toNativeSeparators(plugin_.dir + "/.venv")),
-                 last.left(200));
+        return tr("%1 ended: %2.\nIt runs under %3. %4")
+            .arg(peerName(), last.left(200), python_,
+                 own ? tr("Install what is missing there with pip.")
+                     : plugin_.requires_.isEmpty()
+                         ? tr("A package it uses has to be in \"requires\" in its plugin.json.")
+                         : tr("If the package is in \"requires\" in its plugin.json, View > Plugins "
+                              "> Manage Plugins > Rebuild Packages installs it again."));
     }
     return last.isEmpty() ? QString() : tr("%1 ended: %2").arg(peerName(), last.left(300));
 }

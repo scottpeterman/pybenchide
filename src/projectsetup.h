@@ -57,10 +57,7 @@ QVector<QStringList> setupSteps(const Options &o, bool hasRequirements, bool has
 // The runner the terminal tab starts: `python <runnerPath>` with the steps in
 // PYBENCHIDE_SETUP_STEPS as a JSON array of argv arrays. Prints each command
 // before running it and "[pybenchide] setup done" at the end, or the failing
-// step's exit code, which is also its own. PYBENCHIDE_SETUP_EXTRA, if set, is
-// more steps, run after those: one that fails is said to have, and ends the
-// runner with kExtraFailed, so what was set up before it still counts.
-constexpr int kExtraFailed = 90;  // not one of pip's
+// step's exit code, which is also its own.
 QString runnerScript();
 // Writes the runner to the temporary folder and returns its path; empty,
 // with *error set, if it cannot.

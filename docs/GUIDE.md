@@ -136,7 +136,7 @@ jedi-language-server runs under the tools interpreter (`tools.python` in `settin
 
 pybenchide uses two: the project's, which runs your script, and the tools interpreter, which has debugpy, jedi-language-server and ruff.
 
-pybenchide sets that venv up. The first time it starts, and from Help → Set Up Python Tools, it lists the Pythons on the machine, and Install makes `~/.pybenchide/tools` from the one picked, installs the three packages there and sets it as the tools interpreter once all import. A checkbox, on by default, also installs what [plugins](PLUGINS.md) need: the SSH plugin's paramiko, cryptography and PyYAML, and whatever linked plugins without a venv of their own require. Uncheck it if you don't use plugins. Python 3.10 or later is needed; 3.11 to 3.13 are what it has been tested with, and the list says so beside any other. On Debian, Ubuntu and Raspberry Pi OS, `python3-venv` has to be installed first.
+pybenchide sets that venv up. The first time it starts, and from Help → Set Up Python Tools, it lists the Pythons on the machine, and Install makes `~/.pybenchide/tools` from the one picked, installs the three packages there and sets it as the tools interpreter once all import. [Plugins](PLUGINS.md) have environments of their own. Python 3.10 or later is needed; 3.11 to 3.13 are what it has been tested with, and the list says so beside any other. On Debian, Ubuntu and Raspberry Pi OS, `python3-venv` has to be installed first.
 
 To do it by hand instead:
 

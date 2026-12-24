@@ -35,7 +35,7 @@ Or [build it from source](docs/BUILDING.md).
 
 ## First run
 
-1. **Set up the Python tools.** Python isn't in the package, so you need Python 3.10 or later on the machine. On first start pybenchide lists the ones it finds and installs debugpy, jedi-language-server and ruff into a venv of its own, `~/.pybenchide/tools`. The packages the SSH plugin needs go in too, unless you uncheck them. Your projects need none of them. On Debian, Ubuntu and Raspberry Pi OS, run `sudo apt install python3-venv` first.
+1. **Set up the Python tools.** Python isn't in the package, so you need Python 3.10 or later on the machine. On first start pybenchide lists the ones it finds and installs debugpy, jedi-language-server and ruff into a venv of its own, `~/.pybenchide/tools`. Your projects need none of them. On Debian, Ubuntu and Raspberry Pi OS, run `sudo apt install python3-venv` first.
 2. **Open a folder** with File → Open Folder, or start one with File → New Project. A `venv/` or `.venv/` in it is found by itself.
 3. **Click left of a line number** to set a breakpoint, then press Debug.
 

@@ -54,6 +54,9 @@ class QActionGroup;
 class QDockWidget;
 class QMenu;
 class ProjectTree;
+class PluginManager;
+class PluginSetupDialog;
+class PluginStore;
 class PluginTab;
 struct PluginManifest;
 class BreakpointsWindow;
@@ -345,18 +348,27 @@ public:
     void showGoToFile();
 
     // --- plugins (src/mainwindow_plugins.cpp, docs/PLUGINS.md) --------------
+    // Added ones are copies under plugins/ beside settings.json, linked ones
+    // are used where they are; both have their packages in a venv there.
+    PluginStore pluginStore() const;
+    // Asks, then adds the plugin in a folder or a zip, in place of the one
+    // there with its id. Null with *error when it can't be used.
+    PluginSetupDialog *addPlugin(const QString &from, QString *error);
     // Uses the plugin in `dir` where it is. Nothing of it runs until its tab
     // is opened. False with *error when plugin.json can't be used, or another
-    // folder's plugin has its id.
+    // linked folder's plugin has its id. An added one with it is passed over.
     bool linkPlugin(const QString &dir, QString *error);
     void unlinkPlugin(const QString &dir);
     QStringList linkedPlugins() const;
-    // What Set Up Python Tools installs for plugins: the SSH plugin's packages,
-    // and those of linked plugins that have no venv of their own.
-    QStringList toolsPluginPackages() const;
-    // Opens a tab for the linked plugin `id`; each has a process of its own.
-    // Null if there is no such plugin.
+    // Deletes an added one, its packages, and what it saved if `withData`.
+    // False with *error while a tab of it is open.
+    bool removePlugin(const QString &id, bool withData, QString *error);
+    // Opens a tab for the plugin `id`; each has a process of its own. Null if
+    // there is no such plugin, or its packages have to be installed first:
+    // pluginSetupDialog() then asks, and opens it when they are.
     PluginTab *openPlugin(const QString &id);
+    PluginSetupDialog *pluginSetupDialog() const;
+    PluginManager *showPluginManager();
     QList<PluginTab *> pluginTabs() const;
     PluginTab *currentPluginTab() const;
     // Asked before closing tabs whose plugins are working or say they would
@@ -517,7 +529,21 @@ private:
     void forceClosePlugin(PluginTab *tab);
     void buildPluginMenu(QMenu *view);
     void rebuildPluginMenu();
+    // The linked or added plugin `id` that is used; not valid if there is none.
+    PluginManifest findPlugin(const QString &id) const;
+    QWidget *pluginDialogParent();
+    PluginSetupDialog *newPluginSetup(PluginSetupDialog *dialog);
+    // Null, raising the one that is open, while there is one. `then` runs
+    // when they are in.
+    PluginSetupDialog *installPluginPackages(const PluginManifest &plugin,
+                                             std::function<void()> then);
+    void addPluginFrom(const QString &path);
     void linkPluginDialog();
+    void removePluginDialog(const QString &dir);
+    void refreshPluginManager();
+    // The Python that makes the venvs and runs plugins that require nothing.
+    QString pluginPython() const;
+    bool pluginRunning(const QString &id) const;
     void updatePluginTab(PluginTab *tab);
     void noteClosed(acedqt::EditorWidget *ed);
     OpenChoice askHowToOpen(const QString &path, bool binary);
@@ -789,6 +815,8 @@ private:
     FindInFilesPanel *findFiles_ = nullptr;  // made on first use
     QPointer<SettingsDialog> settingsDialog_;
     QPointer<ToolsSetupDialog> toolsSetup_;
+    QPointer<PluginSetupDialog> pluginSetup_;
+    QPointer<PluginManager> pluginManager_;
     bool useToolsPython(const QString &python, QString *error);
     QAction *findInFilesAct_ = nullptr;
     QAction *newTermAct_ = nullptr;
