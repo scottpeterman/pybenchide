@@ -233,6 +233,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+
+      # Not in the app's packages: added from View > Plugins > Manage Plugins.
+      - name: Zip the plugins
+        run: ./scripts/package-plugins.sh
+
       - name: Download artifacts
         uses: actions/download-artifact@v7
         with:
