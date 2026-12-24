@@ -4,6 +4,7 @@ The reference plugin for a live connection. Passwords and other questions are
 asked in the terminal, as ssh does, so nothing that is typed for one goes
 through a form, and none of it is ever saved.
 """
+import dataclasses
 import getpass
 import json
 import os
@@ -21,7 +22,8 @@ from connection import DEFAULT_KEYS, Closed, Connection, Refused
 
 plugin = Plugin()
 
-CONNECT, FORGET = "Connect", "Forget Host Key"
+CONNECT, WITH_PASSWORD, FORGET = "Connect", "Connect with Password", "Forget Host Key"
+LOGINS = KEY_FIRST, PASSWORD = "Key, then password", "Password"
 
 
 class Prompter:
@@ -113,9 +115,16 @@ class Session:
         def named(hop):
             return hop if hop is None or hop.user else sessions.Hop(hop.host, hop.port, user)
         self.where = sessions.Target(named(target.hop), target.name, target.folder,
-                                     target.key_file, named(jump))
+                                     target.key_file, named(jump), target.password_only)
         key = target.key_file or ctx.settings.get("key")
-        keys = [key] if key else [k for k in DEFAULT_KEYS if pathlib.Path(k).expanduser().is_file()]
+        password_only = target.password_only
+        if password_only is None:
+            password_only = ctx.settings.get("login") == PASSWORD and not target.key_file
+        if password_only:
+            keys = []
+        else:
+            keys = [key] if key else [k for k in DEFAULT_KEYS
+                                      if pathlib.Path(k).expanduser().is_file()]
         self.connection = Connection(self.where, keys, ctx.known, self)
         self.channel = None
         self.over = False
@@ -190,6 +199,7 @@ class Session:
                 self.term.write("\x1b[31m" + clean(problem).replace("\n", "\r\n") + "\x1b[0m\r\n")
             ctx.busy(False)
             ctx.update("disconnect", enabled=False)
+            ctx.update("where", text="Not connected")
             ctx.status(problem.split("\n")[0] or "Disconnected", error=bool(problem))
             self.say(f"Not connected to {hop}. Enter connects again.")
         except RpcError:
@@ -229,9 +239,13 @@ def start(ctx):
         column(row(button("new", "New\u2026"), button("file", "Session File\u2026"),
                    button("defaults", "Defaults\u2026")),
                form("connect", field("host", "[user@]host[:port]"),
-                    field("jump", "Jump host"), field("key", "Key file", kind="file"),
+                    field("login", "Log in with", kind="choice", choices=LOGINS,
+                          value=s.get("login")),
+                    field("key", "Key file", kind="file"), field("jump", "Jump host"),
                     submit="Connect"),
                form("settings", field("user", "User", value=s.get("user") or getpass.getuser()),
+                    field("login", "Log in with", kind="choice", choices=LOGINS,
+                          value=s.get("login")),
                     field("key", "Key file", kind="file", value=s.get("key")),
                     field("jump", "Jump host", value=s.get("jump")),
                     submit="Save Defaults"),
@@ -293,7 +307,8 @@ def connect_to(ctx, event):
         raise ValueError(f"There is no file {values['key']}")
     jump, direct = sessions.parse_jump(values["jump"])
     connect(ctx, sessions.Target(sessions.parse_hop(values["host"]), key_file=values["key"],
-                                 jump=jump, direct=direct))
+                                 jump=jump, direct=direct,
+                                 password_only=values.get("login") == PASSWORD))
 
 
 @plugin.on("file", "click")
@@ -315,7 +330,7 @@ def children(ctx, key):
     if key is None:
         return [node(f, f) for f in dict.fromkeys(t.folder for t in ctx.targets)]
     return [node(i, t.name if t.name == t.hop.host else f"{t.name} ({t.hop.host})", leaf=True,
-                 menu=[CONNECT, FORGET])
+                 menu=[CONNECT, WITH_PASSWORD, FORGET])
             for i, t in enumerate(ctx.targets) if t.folder == key]
 
 
@@ -330,6 +345,8 @@ def menu(ctx, event):
     target = ctx.targets[event.node]
     if event.item == CONNECT:
         connect(ctx, target)
+    elif event.item == WITH_PASSWORD:
+        connect(ctx, dataclasses.replace(target, password_only=True))
     elif event.item == FORGET:
         name = hostkeys.name_for(target.hop.host, target.hop.port)
         if ctx.known.forget(name):

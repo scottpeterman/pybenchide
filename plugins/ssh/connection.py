@@ -219,10 +219,11 @@ class Connection:
             return  # some old devices ask in the shell instead
         except BadAuthenticationType as e:
             allowed = e.allowed_types
-        if "publickey" in allowed:
+        if "publickey" in allowed and self._keys:
             allowed = self._with_keys(transport, hop, sha2, allowed)
             if allowed is None:
                 return
+        allowed = [a for a in allowed if a != "publickey"]
         tries = 0
         while True:
             self._check()
@@ -237,8 +238,8 @@ class Connection:
                 secret = self._ui.ask(f"{user}@{hop.host}'s password: ", False)
                 login = lambda: transport.auth_password(user, secret, fallback=False)
             else:
-                raise Refused(f"{hop.host} did not accept a key, and takes nothing else "
-                              f"this can do ({', '.join(allowed) or 'no method given'})")
+                raise Refused(f"{hop.host} takes only a key, and " +
+                              ("accepted none of them" if self._keys else "none was to be tried"))
             try:
                 more = login()
             except BadAuthenticationType as e:
@@ -261,7 +262,8 @@ class Connection:
     def _with_keys(self, transport, hop, sha2, allowed):
         """None when a key was enough, else the methods that are left."""
         says = "server-sig-algs" in transport.server_extensions
-        for path in self._keys:
+        # Those that need no passphrase first: one of them may be enough.
+        for path in sorted(self._keys, key=self._is_locked):
             key = self._load(path)
             if key is None:
                 continue
@@ -280,6 +282,18 @@ class Connection:
                 if not transport.is_active():
                     raise Refused(f"{hop.host} closed the connection after {path}") from None
         return [a for a in allowed if a != "publickey"]
+
+    def _is_locked(self, path):
+        path = pathlib.Path(path).expanduser()
+        if path in self._loaded:
+            return False
+        try:
+            self._loaded[path] = paramiko.PKey.from_path(path)
+        except (PasswordRequiredException, TypeError):
+            return True
+        except Exception:
+            pass  # _load() says why
+        return False
 
     def _load(self, path):
         path = pathlib.Path(path).expanduser()
@@ -302,6 +316,9 @@ class Connection:
                 self._ui.say(f"{path} was not read: {e}")
                 break
             if attempt < PASSWORD_TRIES:
-                secret = self._ui.ask(f"Passphrase for {path}: ", False).encode("utf-8")
+                secret = self._ui.ask(f"Passphrase for {path} (Enter to do without this key): ",
+                                      False).encode("utf-8")
+                if not secret:
+                    break
         self._loaded[path] = key
         return key

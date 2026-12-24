@@ -70,6 +70,7 @@ protected:
 private:
     PluginManifest plugin_;
     QString pythonVersion_;
+    QString python_;
     QTimer startTimer_;
     QSet<QString> secrets_;  // names of password fields this plugin has shown
 };

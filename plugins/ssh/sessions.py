@@ -11,6 +11,7 @@ share, and the "user@host:port" people type.
           jump_host: bastion-site1      # optional; '', 'none', 'direct': none
           jump_port: 22                 # optional
           jump_username: scott          # optional
+          auth: password                # optional; or key: keys first
 
 A mapping with a 'folders' list is read too. Other keys are left alone:
 passwords and credential ids in particular are neither read nor kept.
@@ -40,6 +41,7 @@ class Target:
     folder: str = ""
     key_file: str = ""
     jump: Hop | None = None
+    password_only: bool | None = None  # None: whatever the default is
     direct: bool = False  # said to need no jump host, whatever the default is
 
     @property
@@ -112,6 +114,7 @@ def load(path):
                 _str(s.get("display_name")) or _str(s["host"]), name, _str(s.get("key_file")),
                 None if jump.lower() in _NO_JUMP
                 else Hop(jump, _port(s.get("jump_port"), jump), _str(s.get("jump_username"))),
+                {"password": True, "key": False}.get(_str(s.get("auth")).lower()),
                 jump != "" and jump.lower() in _NO_JUMP))
     if not out:
         raise ValueError(f"{path.name} has no sessions with a host")

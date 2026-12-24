@@ -206,9 +206,9 @@ class Ssh(PluginCase):
         (key or USER_KEY).write_private_key_file(str(path), password=passphrase)
         return str(path)
 
-    def connect(self, device, key="", jump="", host=None):
+    def connect(self, device, key="", jump="", host=None, login="Key, then password"):
         self.app.event("connect", "submit", values={"host": host or device.where, "key": key,
-                                                    "jump": jump})
+                                                    "jump": jump, "login": login})
 
     def enter(self, prompt, text, count=1):
         self.app.wait(lambda: self.said().count(prompt) >= count, 20, f"{prompt!r} x{count}")
@@ -312,6 +312,60 @@ class Ssh(PluginCase):
         self.enter("Passphrase for", "open sesame", 2)
         self.up()
         self.assertNotIn("sesame", self.said())
+
+    def test_a_locked_default_key_does_not_stand_in_the_way(self):
+        (self.tmp / ".ssh").mkdir()
+        self.key_file(".ssh/id_rsa", passphrase="open sesame")
+        device = self.device(keys=[USER_KEY])
+        self.connect(device)
+        self.enter("Passphrase for", "")  # Enter: without it
+        self.enter("password: ", "ok")
+        self.up()
+        self.app.event("disconnect", "click")
+        self.down()
+        # Password only: it isn't even asked about.
+        self.connect(device, login="Password")
+        self.enter("password: ", "ok", 2)
+        self.app.wait(lambda: self.said().count("denver1# ") == 2, 20, "the shell")
+        self.assertEqual(self.said().count("Passphrase"), 1)
+        self.assertEqual(device.tried, ["ok", "ok"])
+
+    def test_a_key_without_a_passphrase_goes_first(self):
+        (self.tmp / ".ssh").mkdir()
+        self.key_file(".ssh/id_ecdsa", passphrase="open sesame", key=paramiko.ECDSAKey.generate())
+        self.key_file(".ssh/id_rsa")
+        self.connect(self.device(keys=[USER_KEY], password=None))
+        self.up()
+        self.assertNotIn("Passphrase", self.said())
+
+    def test_password_as_the_default_and_from_a_session(self):
+        (self.tmp / ".ssh").mkdir()
+        self.key_file(".ssh/id_rsa")
+        device = self.device(keys=[USER_KEY])  # would take the key
+        file = self.tmp / "s.yaml"
+        file.write_text(f"- folder: lab\n  sessions:\n"
+                        f"  - {{display_name: r1, host: 127.0.0.1, port: {device.port}, username: scott}}\n"
+                        f"  - {{display_name: r2, host: 127.0.0.1, port: {device.port}, username: scott, auth: password}}\n"
+                        f"  - {{display_name: r3, host: 127.0.0.1, port: {device.port}, username: scott, auth: key}}\n")
+        self.app.answers["host/pickFile"] = str(file)
+        self.app.event("file", "click")
+
+        def go(how, password, shells, asks):
+            how()
+            if password:
+                self.enter("password: ", "ok", asks)
+            self.app.wait(lambda: self.said().count("denver1# ") == shells, 20, "the shell")
+            self.assertEqual(self.said().count("password: "), asks)
+            self.app.event("disconnect", "click")
+            self.down(shells)
+        go(lambda: self.app.event("sessions", "activate", node=0), False, 1, 0)
+        go(lambda: self.app.event("sessions", "menu", node=0, item="Connect with Password"), True, 2, 1)
+        go(lambda: self.app.event("sessions", "activate", node=1), True, 3, 2)
+        self.app.event("settings", "submit", values={"user": "scott", "key": "", "jump": "",
+                                                     "login": "Password"})
+        go(lambda: self.app.event("sessions", "activate", node=0), True, 4, 3)
+        go(lambda: self.app.event("sessions", "activate", node=2), False, 5, 3)
+        self.assertEqual(self.app.parts["where"]["text"], "Not connected")
 
     def test_the_default_keys_are_tried(self):
         (self.tmp / ".ssh").mkdir()

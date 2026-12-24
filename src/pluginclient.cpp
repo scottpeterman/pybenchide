@@ -101,6 +101,7 @@ void PluginClient::start(const PluginManifest &plugin, const QString &python,
     reset();
     plugin_ = plugin;
     pythonVersion_.clear();
+    python_ = python;
     secrets_.clear();
     QString error;
     const QString module = moduleDir(&error);
@@ -204,6 +205,12 @@ QString PluginClient::exitHint(const QString &stderrTail) const {
     // 'psycopg'". So does a sys.exit("...")'s only one.
     const QStringList lines = stderrTail.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     const QString last = lines.isEmpty() ? QString() : lines.last().trimmed();
+    if (last.startsWith(QLatin1String("ModuleNotFoundError")) && !plugin_.requires_.isEmpty())
+        return tr("%1 needs packages that are not all in the Python it was started with "
+                  "(%2): %3.\nMake a venv in its folder, %4, and install them there with pip. "
+                  "pybenchide then uses that one. (%5)")
+            .arg(peerName(), python_, plugin_.requires_.join(QStringLiteral(", ")),
+                 QDir::toNativeSeparators(plugin_.dir + "/.venv"), last.left(200));
     return last.isEmpty() ? QString() : tr("%1 ended: %2").arg(peerName(), last.left(300));
 }
 

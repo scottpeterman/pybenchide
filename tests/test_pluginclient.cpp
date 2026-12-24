@@ -199,6 +199,15 @@ TEST(plugin_client_says_why_one_did_not_start) {
     c.run(f.app, f.data);
     CHECK(c.ended());
     CHECK(c.lastError().startsWith("Demo ended: ModuleNotFoundError"));
+    // One that said what it needs: what to do about it.
+    QJsonObject needs = goodManifest();
+    needs.insert("requires", QJsonArray{"no-such-driver==1.0"});
+    f.manifest(needs);
+    c.run(f.app, f.data);
+    CHECK(c.ended());
+    CHECK(c.lastError().contains("no-such-driver==1.0"));
+    CHECK(c.lastError().contains(".venv"));
+    f.manifest(goodManifest());
 
     writeFile(f.app + "/main.py", "import time\ntime.sleep(60)\n");
     c.setStartTimeoutMs(1500);

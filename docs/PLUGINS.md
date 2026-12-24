@@ -30,7 +30,7 @@ python3 -m venv .venv
 .venv/bin/pip install "paramiko==4.0.0" "cryptography>=42,<52" "PyYAML>=6"
 ```
 
-On Windows that last line starts with `.venv\Scripts\pip`. Then **New**, or **Session File** for the folder/sessions YAML that terminaltelemetry2 uses, and a double click connects. Questions are asked in the terminal, as `ssh` does. **Defaults** sets the user, key file and jump host for sessions that don't have their own.
+On Windows that last line starts with `.venv\Scripts\pip`. Then **New**, or **Session File** for the folder/sessions YAML that terminaltelemetry2 uses, and a double click connects. Questions are asked in the terminal, as `ssh` does. It tries your key files and then asks for a password. For a device that only takes passwords, set **Log in with** to Password in New or Defaults, choose **Connect with Password** on a session's right-click menu, or give the session `auth: password` in the file. Enter at a passphrase prompt goes on without that key. **Defaults** sets the user, key file and jump host for sessions that don't have their own.
 
 ![SSH: a terminal on a made-up switch, with the sessions in folders](../screenshots/pybenchide-plugin-ssh.png)
 
