@@ -49,6 +49,7 @@ if READY:
         failures end the connection, and `hates` what does at once."""
         limit = 99
         hates = ()
+        late = 0  # seconds between the last refusal and hanging up
 
         class Auth(paramiko.auth_handler.AuthHandler):
             asked = failed = 0
@@ -74,6 +75,7 @@ if READY:
                 super()._send_auth_result(username, method, result)
                 self.failed += result == paramiko.AUTH_FAILED
                 if self.failed >= self.transport.limit:
+                    time.sleep(self.transport.late)
                     self.transport.close()
 
         def _parse_newkeys(self, m):
@@ -443,17 +445,25 @@ class Ssh(PluginCase):
                 self.down(before + 1)
 
     def test_keys_that_use_up_the_logins_leave_the_password(self):
-        class Ios(Strict):
-            limit = 2  # the question how to log in, and one key
         (self.tmp / ".ssh").mkdir()
         self.key_file(".ssh/id_ecdsa", key=paramiko.ECDSAKey.generate())
         self.key_file(".ssh/id_rsa")
-        device = self.device(keys=[HOST_KEY], transport=Ios)
-        self.connect(device)
-        self.enter("password: ", "ok")
-        self.up()
-        self.assertIn("hung up after the key", self.said())
-        self.assertEqual((device.tried, device.connections), (["ok"], 2))
+        n = 0
+        # The question how to log in counts, so: after one key, and after both.
+        for limit in (2, 3):
+            for late in (0, 0.1):
+                with self.subTest(limit=limit, late=late):
+                    n += 1
+                    kind = type("Ios", (Strict,), {"limit": limit, "late": late})
+                    device = self.device(keys=[HOST_KEY], transport=kind)
+                    self.connect(device)
+                    self.enter("password: ", "ok", n)
+                    self.app.wait(lambda: self.said().count("denver1# ") == n, 20, "the shell")
+                    # With 3, trying the RSA key both ways was a new connection anyway.
+                    self.assertEqual(self.said().count("hung up after the key"), min(n, 2))
+                    self.assertEqual((device.tried, device.connections), (["ok"], 2))
+                    self.app.event("disconnect", "click")
+                    self.down(n)
 
     def test_a_device_that_hangs_up_at_a_method(self):
         for hates in ("none", "keyboard-interactive"):
@@ -478,12 +488,15 @@ class Ssh(PluginCase):
         self.assertEqual((device.tried, device.connections), (["ok"], 1))  # never sent twice
 
     def test_a_wrong_password_that_ends_the_connection_is_called_wrong(self):
-        device = self.device(transport=type("Once", (Strict,), {"limit": 2}))
-        self.connect(device, login="Password")
-        self.enter("password: ", "typo")
-        self.down()
-        self.assertIn("did not accept the password login for scott", self.said())
-        self.assertEqual((device.tried, device.connections), (["typo"], 1))
+        for n, late in enumerate((0, 0.1), 1):
+            with self.subTest(late=late):
+                device = self.device(transport=type("Once", (Strict,), {"limit": 2, "late": late}))
+                self.connect(device, login="Password")
+                self.enter("password: ", "typo", n)
+                self.down(n)
+                self.assertEqual(
+                    self.said().count("did not accept the password login for scott"), n)
+                self.assertEqual((device.tried, device.connections), (["typo"], 1))
 
     def test_a_password_is_sent_once_for_each_time_it_is_typed(self):
         device = self.device()

@@ -38,6 +38,7 @@ import hostkeys
 CONNECT_TIMEOUT = 20
 NEGOTIATE_TIMEOUT = 30  # an emulated router takes seconds over the arithmetic
 KEEPALIVE = 30
+LAST_WORD = 0.5  # how long after a refusal a device may take to hang up
 PASSWORD_TRIES = 3
 DEFAULT_KEYS = ("~/.ssh/id_ed25519", "~/.ssh/id_ecdsa", "~/.ssh/id_rsa")
 _IN_PROGRESS = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
@@ -145,6 +146,7 @@ class Connection:
 
     @staticmethod
     def _ended(transport, problem="the connection was closed"):
+        problem = problem or "the connection was closed"
         if transport.goodbye:
             problem += f'. It said: "{transport.goodbye}"'
         return problem
@@ -325,7 +327,7 @@ class Connection:
                 allowed = e.allowed_types
                 continue
             except AuthenticationException:
-                self._check()
+                self._still_there(transport)
                 interactive = "keyboard-interactive" in allowed
                 if interactive and not asked and not transport.is_active():
                     raise _Without("keyboard-interactive", self._ended(
@@ -369,13 +371,23 @@ class Connection:
             try:
                 more = transport.auth_publickey(hop.user, key)
                 return more or None
-            except AuthenticationException:
-                self._check()
+            except (SSHException, EOFError) as e:
+                there = self._still_there(transport)
+                if there and not isinstance(e, AuthenticationException):
+                    raise
                 if guessing and not sha2:
                     raise _WantsSha2() from None
-                if not transport.is_active():
+                if not there:
                     raise self._keys_done(transport, hop, path, allowed) from None
         return [a for a in allowed if a != "publickey"]
+
+    def _still_there(self, transport):
+        """Whether it is, after a refusal. A device that has had enough refuses
+        and then hangs up, and on a slow line there is time in between to ask
+        for a password that would go nowhere."""
+        transport.join(LAST_WORD)  # it is a thread, and ends with the connection
+        self._check()
+        return transport.is_active()
 
     def _keys_done(self, transport, hop, path, allowed):
         why = self._ended(transport, f"{hop.host} hung up after the key {path}")
