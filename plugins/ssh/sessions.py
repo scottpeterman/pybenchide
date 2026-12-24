@@ -12,6 +12,7 @@ share, and the "user@host:port" people type.
           jump_port: 22                 # optional
           jump_username: scott          # optional
           auth: password                # optional; or key: keys first
+          legacy: true                  # optional; allow legacy ciphers
 
 A mapping with a 'folders' list is read too. Other keys are left alone:
 passwords and credential ids in particular are neither read nor kept.
@@ -42,6 +43,7 @@ class Target:
     key_file: str = ""
     jump: Hop | None = None
     password_only: bool | None = None  # None: whatever the default is
+    legacy: bool | None = None  # None: whatever the default is
     direct: bool = False  # said to need no jump host, whatever the default is
 
     @property
@@ -88,6 +90,14 @@ def _str(value):
     return "" if value is None else str(value).strip()
 
 
+def _flag(s):
+    # legacy_ssh is what netlapse calls it.
+    value = s.get("legacy", s.get("legacy_ssh"))
+    if isinstance(value, bool):
+        return value
+    return {"true": True, "yes": True, "false": False, "no": False}.get(_str(value).lower())
+
+
 def load(path):
     """[Target], in the file's order."""
     import yaml
@@ -115,7 +125,7 @@ def load(path):
                 None if jump.lower() in _NO_JUMP
                 else Hop(jump, _port(s.get("jump_port"), jump), _str(s.get("jump_username"))),
                 {"password": True, "key": False}.get(_str(s.get("auth")).lower()),
-                jump != "" and jump.lower() in _NO_JUMP))
+                _flag(s), jump != "" and jump.lower() in _NO_JUMP))
     if not out:
         raise ValueError(f"{path.name} has no sessions with a host")
     return out

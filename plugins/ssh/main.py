@@ -22,7 +22,8 @@ from connection import DEFAULT_KEYS, Closed, Connection, Refused
 
 plugin = Plugin()
 
-CONNECT, WITH_PASSWORD, FORGET = "Connect", "Connect with Password", "Forget Host Key"
+CONNECT, WITH_PASSWORD, WITH_LEGACY, FORGET = (
+    "Connect", "Connect with Password", "Connect with Legacy Ciphers", "Forget Host Key")
 LOGINS = KEY_FIRST, PASSWORD = "Key, then password", "Password"
 
 
@@ -115,7 +116,9 @@ class Session:
         def named(hop):
             return hop if hop is None or hop.user else sessions.Hop(hop.host, hop.port, user)
         self.where = sessions.Target(named(target.hop), target.name, target.folder,
-                                     target.key_file, named(jump), target.password_only)
+                                     target.key_file, named(jump), target.password_only,
+                                     bool(ctx.settings.get("legacy")) if target.legacy is None
+                                     else target.legacy)
         key = target.key_file or ctx.settings.get("key")
         password_only = target.password_only
         if password_only is None:
@@ -241,11 +244,15 @@ def start(ctx):
                form("connect", field("host", "[user@]host[:port]"),
                     field("login", "Log in with", kind="choice", choices=LOGINS,
                           value=s.get("login")),
+                    field("legacy", "Allow legacy ciphers", kind="check",
+                          value=bool(s.get("legacy"))),
                     field("key", "Key file", kind="file"), field("jump", "Jump host"),
                     submit="Connect"),
                form("settings", field("user", "User", value=s.get("user") or getpass.getuser()),
                     field("login", "Log in with", kind="choice", choices=LOGINS,
                           value=s.get("login")),
+                    field("legacy", "Allow legacy ciphers", kind="check",
+                          value=bool(s.get("legacy"))),
                     field("key", "Key file", kind="file", value=s.get("key")),
                     field("jump", "Jump host", value=s.get("jump")),
                     submit="Save Defaults"),
@@ -273,6 +280,10 @@ def save_settings(ctx, **changes):
     os.replace(part, ctx.data_dir / "settings.json")
 
 
+def texts(event):
+    return {k: v.strip() for k, v in event.values.items() if isinstance(v, str)}
+
+
 def show_form(ctx, which):
     for name in ctx.forms:
         ctx.forms[name] = name == which and not ctx.forms[name]
@@ -291,7 +302,8 @@ def defaults(ctx, event):
 
 @plugin.on("settings", "submit")
 def save_defaults(ctx, event):
-    values = {k: (v or "").strip() for k, v in event.values.items()}
+    values = texts(event)
+    values["legacy"] = "yes" if event.values.get("legacy") else ""
     sessions.parse_jump(values["jump"])
     if values["key"] and not pathlib.Path(values["key"]).expanduser().is_file():
         raise ValueError(f"There is no file {values['key']}")
@@ -302,13 +314,14 @@ def save_defaults(ctx, event):
 
 @plugin.on("connect", "submit")
 def connect_to(ctx, event):
-    values = {k: (v or "").strip() for k, v in event.values.items()}
+    values = texts(event)
     if values["key"] and not pathlib.Path(values["key"]).expanduser().is_file():
         raise ValueError(f"There is no file {values['key']}")
     jump, direct = sessions.parse_jump(values["jump"])
     connect(ctx, sessions.Target(sessions.parse_hop(values["host"]), key_file=values["key"],
                                  jump=jump, direct=direct,
-                                 password_only=values.get("login") == PASSWORD))
+                                 password_only=values.get("login") == PASSWORD,
+                                 legacy=bool(event.values.get("legacy"))))
 
 
 @plugin.on("file", "click")
@@ -330,7 +343,7 @@ def children(ctx, key):
     if key is None:
         return [node(f, f) for f in dict.fromkeys(t.folder for t in ctx.targets)]
     return [node(i, t.name if t.name == t.hop.host else f"{t.name} ({t.hop.host})", leaf=True,
-                 menu=[CONNECT, WITH_PASSWORD, FORGET])
+                 menu=[CONNECT, WITH_PASSWORD, WITH_LEGACY, FORGET])
             for i, t in enumerate(ctx.targets) if t.folder == key]
 
 
@@ -347,6 +360,8 @@ def menu(ctx, event):
         connect(ctx, target)
     elif event.item == WITH_PASSWORD:
         connect(ctx, dataclasses.replace(target, password_only=True))
+    elif event.item == WITH_LEGACY:
+        connect(ctx, dataclasses.replace(target, legacy=True))
     elif event.item == FORGET:
         name = hostkeys.name_for(target.hop.host, target.hop.port)
         if ctx.known.forget(name):

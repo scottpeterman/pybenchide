@@ -1,7 +1,9 @@
 """The SSH plugin through FakeApp, against servers made to behave like the gear
 it is for. Needs what plugins/ssh/plugin.json requires; skipped without it.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -47,12 +49,13 @@ class Device(paramiko.ServerInterface if READY else object):
 
     def __init__(self, password="ok", keys=(), prompts=None, both=False, limits=None, quiet=False,
                  refuse_sha2=False, refuse_sha1=False, host_key=None, banner=None, forward=False,
-                 output=b""):
+                 output=b"", transport=None, open=False):
         self.password, self.keys, self.prompts, self.both = password, keys, prompts, both
         self.limits, self.quiet, self.output = limits, quiet, output
         self.disabled = (SHA2 if refuse_sha2 else []) + (["ssh-rsa"] if refuse_sha1 else [])
         self.host_key = host_key or HOST_KEY
         self.banner, self.forward = banner, forward
+        self.transport, self.open = transport, open
         self.tried = []        # each password or answer it was given
         self.connections = 0
         self.received = b""
@@ -75,17 +78,17 @@ class Device(paramiko.ServerInterface if READY else object):
             except OSError:
                 return
             self.connections += 1
-            t = (Quiet if self.quiet else paramiko.Transport)(
+            t = (self.transport or (Quiet if self.quiet else paramiko.Transport))(
                 sock, disabled_algorithms={"pubkeys": self.disabled})
             t.add_server_key(self.host_key)
             if self.limits:
                 o = t.get_security_options()
-                o.kex, o.ciphers, o.digests, o.key_types = [(x,) for x in self.limits]
+                o.kex, o.ciphers, o.digests, o.key_types = [
+                    (x,) if isinstance(x, str) else x for x in self.limits]
             self.transports.append(t)
-            try:
-                t.start_server(server=self)
-            except Exception:
-                pass
+            # With an event it doesn't wait for the negotiation: the next
+            # connection may come while this one is stuck.
+            t.start_server(threading.Event(), server=self)
 
     # --- what paramiko asks ---
 
@@ -96,11 +99,11 @@ class Device(paramiko.ServerInterface if READY else object):
         if self.both:
             return "password"
         return ",".join((["publickey"] if self.keys else []) +
-                        (["keyboard-interactive"] if self.prompts else []) +
+                        (["keyboard-interactive"] if self.prompts is not None else []) +
                         (["password"] if self.password else []))
 
     def check_auth_none(self, user):
-        return paramiko.AUTH_FAILED
+        return paramiko.AUTH_SUCCESSFUL if self.open else paramiko.AUTH_FAILED
 
     def check_auth_password(self, user, password):
         self.tried.append(password)
@@ -110,6 +113,8 @@ class Device(paramiko.ServerInterface if READY else object):
         return paramiko.AUTH_SUCCESSFUL if key in self.keys else paramiko.AUTH_FAILED
 
     def check_auth_interactive(self, user, submethods):
+        if self.prompts == []:
+            return paramiko.AUTH_FAILED  # has it, and never asks
         return paramiko.InteractiveQuery("Token login", "", *[(p, e) for p, e, _ in self.prompts])
 
     def check_auth_interactive_response(self, responses):
@@ -206,9 +211,10 @@ class Ssh(PluginCase):
         (key or USER_KEY).write_private_key_file(str(path), password=passphrase)
         return str(path)
 
-    def connect(self, device, key="", jump="", host=None, login="Key, then password"):
+    def connect(self, device, key="", jump="", host=None, login="Key, then password",
+                legacy=False):
         self.app.event("connect", "submit", values={"host": host or device.where, "key": key,
-                                                    "jump": jump, "login": login})
+                                                    "jump": jump, "login": login, "legacy": legacy})
 
     def enter(self, prompt, text, count=1):
         self.app.wait(lambda: self.said().count(prompt) >= count, 20, f"{prompt!r} x{count}")
@@ -245,8 +251,15 @@ class Ssh(PluginCase):
                        ("diffie-hellman-group-exchange-sha1", "aes192-cbc", "hmac-sha1", "ssh-rsa")]:
             with self.subTest(limits):
                 device = self.device(limits=limits, quiet=True)
-                before = self.said()
+                # Not unless it is allowed, and then it says what to do.
+                ends = self.said().count("Enter connects")
                 self.connect(device)
+                self.down(ends + 1)
+                self.assertIn("Check Allow legacy ciphers", self.said()[-400:])
+                self.assertIn(limits[0], self.said()[-400:])
+                self.assertEqual(device.connections, 1)
+                before = self.said()
+                self.connect(device, legacy=True)
                 self.enter("password: ", "ok", before.count("password: ") + 1)
                 self.app.wait(lambda: self.said().count("denver1# ") > before.count("denver1# "), 20,
                               "the shell")
@@ -256,6 +269,87 @@ class Ssh(PluginCase):
                 ends = self.said().count("Enter connects")
                 self.app.event("disconnect", "click")
                 self.down(ends + 1)
+
+    def test_allowing_legacy_ciphers_still_prefers_new_ones(self):
+        self.connect(self.device(), legacy=True)
+        self.enter("password: ", "ok")
+        self.up()
+        self.app.wait(lambda: self.app.tab["status"] == "Connected", 5, "no warning")
+
+    def test_a_device_that_can_not_do_the_rsa_sha2_it_offers(self):
+        class Liar(paramiko.RSAKey):
+            def sign_ssh_data(self, data, algorithm=None):
+                wrong = b"" if algorithm == "ssh-rsa" else b"?"
+                return super().sign_ssh_data(data + wrong, algorithm)
+        path = self.key_file("host_rsa", key=HOST_KEY)
+        device = self.device(host_key=Liar.from_private_key_file(path))
+        self.connect(device)
+        self.down()
+        self.assertIn("Allow legacy ciphers", self.said())
+        self.connect(device, legacy=True)
+        self.enter("password: ", "ok")
+        self.up()
+        self.assertEqual(device.connections, 3)  # the last two are one click
+        self.assertIn("ssh-rsa", self.app.tab["status"])
+
+    def test_a_device_that_never_finishes_the_new_key_exchange(self):
+        class Slow(paramiko.kex_group14.KexGroup14SHA256):
+            def parse_next(self, *a):
+                time.sleep(6)
+                return super().parse_next(*a)
+
+        class Stuck(paramiko.Transport):
+            _kex_info = {**paramiko.Transport._kex_info, "diffie-hellman-group14-sha256": Slow}
+        import connection
+        was, connection.NEGOTIATE_TIMEOUT = connection.NEGOTIATE_TIMEOUT, 2
+        self.addCleanup(setattr, connection, "NEGOTIATE_TIMEOUT", was)
+        said = []
+
+        class Ui:
+            say = staticmethod(said.append)
+            ask = staticmethod(lambda prompt, echo: "ok")
+            confirm = staticmethod(lambda text: True)
+        device = self.device(limits=(("diffie-hellman-group14-sha256", "diffie-hellman-group14-sha1"),
+                                     "aes128-ctr", "hmac-sha1", "ssh-rsa"), transport=Stuck)
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            made = connection.Connection(
+                sessions.Target(sessions.parse_hop(device.where), legacy=True), [],
+                hostkeys.KnownHosts(self.tmp / "known", str(self.known)), Ui)
+            self.addCleanup(made.close)
+            made.open((80, 24))
+        self.assertIn("no agreement on keys and ciphers in 2 s", "".join(said))
+        self.assertIn("diffie-hellman-group14-sha1", made.weak)
+        self.assertIn("MAC: hmac-sha1", log.getvalue())
+
+    def test_legacy_by_default_and_from_a_session(self):
+        device = self.device(limits=("diffie-hellman-group14-sha1", "aes128-cbc", "hmac-sha1", "ssh-rsa"),
+                             password=None, quiet=True, prompts=None, open=True)
+        file = self.tmp / "s.yaml"
+        at = f"host: 127.0.0.1, port: {device.port}, username: scott"
+        file.write_text(f"- folder: lab\n  sessions:\n    - {{display_name: r1, {at}}}\n"
+                        f"    - {{display_name: r2, {at}, legacy: true}}\n"
+                        f"    - {{display_name: r3, {at}, legacy: false}}\n")
+        self.app.answers["host/pickFile"] = str(file)
+        self.app.event("file", "click")
+        n = 0
+        for how, up in [({"name": "activate", "node": 0}, False),
+                        ({"name": "menu", "node": 0, "item": "Connect with Legacy Ciphers"}, True),
+                        ({"name": "activate", "node": 1}, True),
+                        (None, None),
+                        ({"name": "activate", "node": 0}, True),
+                        ({"name": "activate", "node": 2}, False)]:
+            if how is None:
+                self.app.event("settings", "submit", values={"user": "scott", "key": "", "jump": "",
+                                                             "login": "Password", "legacy": True})
+                continue
+            shells = self.said().count("denver1# ")
+            self.app.event("sessions", **how)
+            if up:
+                self.app.wait(lambda: self.said().count("denver1# ") > shells, 20, "the shell")
+                self.app.event("disconnect", "click")
+            n += 1
+            self.down(n)
+            self.assertEqual(self.said().count("denver1# ") > shells, up)
 
     def test_an_rsa_key_on_a_device_that_only_checks_sha1(self):
         device = self.device(keys=[USER_KEY], password=None, quiet=True, refuse_sha2=True)
@@ -373,6 +467,14 @@ class Ssh(PluginCase):
         device = self.device(keys=[USER_KEY], password=None)
         self.connect(device)
         self.up()
+
+    def test_a_device_that_offers_to_ask_and_never_does(self):
+        device = self.device(prompts=[])
+        self.connect(device)
+        self.enter("password: ", "ok")
+        self.up()
+        self.assertEqual((device.tried, device.connections), (["ok"], 1))
+        self.assertNotIn("Not accepted", self.said())
 
     def test_a_password_and_a_code(self):
         device = self.device(password=None, prompts=[("Password: ", False, "ok"),
@@ -578,7 +680,7 @@ class Files(unittest.TestCase):
   sessions:
     - {display_name: r1, host: 10.1.1.1, port: '2222', DeviceType: arista_eos, credsid: 1, password: secret}
     - {host: 10.1.1.2, jump_host: bastion, jump_port: 2200, jump_username: scott}
-    - {host: 10.1.1.3, jump_host: direct}
+    - {host: 10.1.1.3, jump_host: direct, legacy_ssh: true}
     - {display_name: no host}
 - folder: site2
   sessions:
@@ -588,6 +690,7 @@ class Files(unittest.TestCase):
             self.assertEqual(got[0].hop.port, 2222)
             self.assertEqual(got[1].jump, sessions.Hop("bastion", 2200, "scott"))
             self.assertEqual([t.direct for t in got], [False, False, True])
+            self.assertEqual([t.legacy for t in got], [None, None, True])
             self.assertNotIn("secret", repr(got))
             for bad in ("a: [", "just text", "[]", "- {folder: x, sessions: [{host: a, port: x}]}"):
                 path.write_text(bad)

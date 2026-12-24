@@ -31,6 +31,7 @@ import algorithms
 import hostkeys
 
 CONNECT_TIMEOUT = 20
+NEGOTIATE_TIMEOUT = 30  # an emulated router takes seconds over the arithmetic
 KEEPALIVE = 30
 PASSWORD_TRIES = 3
 DEFAULT_KEYS = ("~/.ssh/id_ed25519", "~/.ssh/id_ecdsa", "~/.ssh/id_rsa")
@@ -126,21 +127,37 @@ class Connection:
         """Connected, and the host key accepted."""
         name = hostkeys.name_for(hop.host, hop.port)
         known = self._known.find(name)
-        # A server that offers rsa-sha2 for its host key and then signs with
-        # SHA-1 fails here. Nothing has been sent that could count as a login.
-        for disabled in ({}, {"keys": list(algorithms.RSA_SHA2)}):
+        # Some old devices offer something newer and then fail at it, or never
+        # answer: rsa-sha2 signatures above all. With legacy ciphers allowed,
+        # the old ones are then asked for first. Nothing has been sent yet that
+        # could count as a login.
+        for old_first in (False, True) if self._target.legacy else (False,):
             sock = self._socket(hop, through)
-            transport = self._track(algorithms.Transport(sock, disabled_algorithms=disabled))
+            transport = self._track(algorithms.Transport(sock))
             transport.auth_timeout = 600  # a person is answering
-            algorithms.offer(transport, [key.get_name() for _, _, key in known])
+            transport.banner_timeout = NEGOTIATE_TIMEOUT
+            algorithms.offer(transport, [key.get_name() for _, _, key in known],
+                             self._target.legacy, old_first)
+            problem = None
             try:
-                transport.start_client(timeout=CONNECT_TIMEOUT)
-                break
+                transport.start_client(timeout=NEGOTIATE_TIMEOUT)
+                # On a timeout it just returns.
+                if not transport.initial_kex_done:
+                    problem = f"no agreement on keys and ciphers in {NEGOTIATE_TIMEOUT} s"
             except (SSHException, EOFError) as e:
-                transport.close()
-                self._check()
-                if disabled or isinstance(e, paramiko.ssh_exception.IncompatiblePeer):
-                    raise Refused(f"{hop.host}: {e or 'the connection was closed'}") from e
+                problem = str(e) or "the connection was closed"
+            print(f"{hop.host}: {algorithms.describe(transport)}")
+            if problem is None:
+                break
+            transport.close()
+            self._check()
+            print(f"{hop.host}: {problem}")
+            why = algorithms.nothing_shared(transport, self._target.legacy)
+            if why or old_first or not self._target.legacy:
+                if not why and not self._target.legacy:
+                    problem += "\nIf it is an old device, check Allow legacy ciphers and try again."
+                raise Refused(f"{hop.host}: {why or problem}")
+            self._ui.say(f"{problem}. Trying again with the old algorithms first.")
         self._check_host_key(transport.get_remote_server_key(), name, known)
         return transport
 
@@ -168,7 +185,10 @@ class Connection:
                     self._check()
                     if time.monotonic() > end:
                         raise TimeoutError(f"no answer from {hop.host}:{hop.port} "
-                                           f"in {CONNECT_TIMEOUT} s")
+                                           f"in {CONNECT_TIMEOUT} s" +
+                                           ("" if through or self._target.jump else
+                                            ". If it is behind another host, "
+                                            "set that as the jump host"))
                     _, can_write, failed = select.select([], [sock], [sock], 0.2)
                     if can_write or failed:
                         break
@@ -227,11 +247,13 @@ class Connection:
         tries = 0
         while True:
             self._check()
+            asked = []
             if "keyboard-interactive" in allowed:
                 def answer(title, instructions, prompts):
                     for text in (title, instructions):
                         if text.strip():
                             self._ui.say(text.strip())
+                    asked.extend(prompts)
                     return [self._ui.ask(prompt, echo) for prompt, echo in prompts]
                 login = lambda: transport.auth_interactive(user, answer)
             elif "password" in allowed:
@@ -249,6 +271,14 @@ class Connection:
                 continue
             except AuthenticationException:
                 self._check()
+                if "keyboard-interactive" in allowed and not asked and transport.is_active():
+                    # Offered, and refused without a question: not set up
+                    # there. Nothing was typed, so it is no try.
+                    allowed = [a for a in allowed if a != "keyboard-interactive"]
+                    if "password" not in allowed:
+                        raise Refused(f"{hop.host} did not accept the login for {user}, "
+                                      "and asked nothing") from None
+                    continue
                 tries += 1
                 # It ends the connection itself after its own limit.
                 if tries >= PASSWORD_TRIES or not transport.is_active():
