@@ -78,6 +78,12 @@ def editor(id, language=None, text=None):
     return _part("editor", id, language=language, text=text)
 
 
+def terminal(id):
+    """A terminal. Write to it with ctx.terminal(id); what is typed goes to the
+    function given to @plugin.on_input(id)."""
+    return _part("terminal", id)
+
+
 def check_screen(part):
     """Raises ValueError for two parts with one id."""
     seen = set()

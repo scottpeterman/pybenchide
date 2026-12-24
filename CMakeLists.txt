@@ -216,6 +216,9 @@ add_library(pybenchide_lib STATIC
     src/plugintab.h
     src/plugintable.cpp
     src/plugintable.h
+    src/pluginterminal.h
+    src/terminalkeys.cpp
+    src/terminalkeys.h
     src/mainwindow_plugins.cpp
     src/lspclient.cpp
     src/lspclient.h
@@ -340,6 +343,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_jsonrpc.cpp
         tests/test_pluginclient.cpp
         tests/test_plugintab.cpp
+        tests/test_pluginterminal.cpp
     )
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE

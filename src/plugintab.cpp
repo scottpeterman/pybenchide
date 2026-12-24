@@ -1,7 +1,9 @@
 // src/plugintab.cpp
 #include "plugintab.h"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDialog>
 #include <QDoubleValidator>
@@ -31,6 +33,10 @@
 #include "acedqt/editorwidget.h"
 #include "messagecolors.h"
 #include "plugintable.h"
+#include "pluginterminal.h"
+#include "qtpyte/terminalwidget.h"
+#include "terminalkeys.h"
+#include "terminaltab.h"
 #include "valueviewer.h"
 
 using acedqt::EditorWidget;
@@ -70,6 +76,7 @@ PluginTab::PluginTab(const Launch &launch, const Look &look, QWidget *parent)
     : QWidget(parent), launch_(launch), look_(look), client_(new PluginClient(this)),
       title_(launch.plugin.name) {
     setObjectName("pluginTab");
+    setFocusPolicy(Qt::ClickFocus);
     auto *col = new QVBoxLayout(this);
     col->setContentsMargins(0, 0, 0, 0);
     col->setSpacing(0);
@@ -181,7 +188,12 @@ void PluginTab::onState(JsonRpcProcess::State s) {
     if (closing_) return;
     const bool running = s == JsonRpcProcess::State::Ready || s == JsonRpcProcess::State::Starting;
     ended_->setVisible(!running);
-    if (screen_) screen_->setEnabled(s == JsonRpcProcess::State::Ready);
+    // Not a terminal: what it last said can still be read and copied.
+    for (const Part &p : std::as_const(parts_))
+        if (p.widget && (p.type == QLatin1String("button") || p.type == QLatin1String("form") ||
+                         p.type == QLatin1String("tree") || p.type == QLatin1String("table")) &&
+            !running)
+            p.widget->setEnabled(false);
     if (s == JsonRpcProcess::State::Ready) setStatus(QString(), false);
     if (!running) {
         endedText_->setText(client_->lastError().isEmpty() ? tr("%1 has ended.").arg(plugin().name)
@@ -304,6 +316,8 @@ void PluginTab::onNotification(const QString &method, const QJsonObject &params)
         setScreen(params.value("root").toObject());
     } else if (method == QLatin1String("ui/update")) {
         updatePart(params.value("id").toString(), params);
+    } else if (method == QLatin1String("terminal/output")) {
+        terminalOutput(params);
     } else if (method == QLatin1String("tab/update")) {
         if (params.contains("title")) {
             title_ = params.value("title").toString().simplified().left(80);
@@ -409,6 +423,7 @@ QWidget *PluginTab::build(const QJsonObject &part, int depth) {
             // What can use the room gets it; a button stays a button's size.
             static const QStringList grow{QStringLiteral("tree"), QStringLiteral("table"),
                                           QStringLiteral("editor"), QStringLiteral("split"),
+                                          QStringLiteral("terminal"),
                                           QStringLiteral("column")};
             const bool grows = grow.contains(c.toObject().value("type").toString());
             stretched = stretched || grows;
@@ -448,6 +463,8 @@ QWidget *PluginTab::build(const QJsonObject &part, int depth) {
         w = buildTree(id);
     } else if (type == QLatin1String("table")) {
         w = buildTable(id);
+    } else if (type == QLatin1String("terminal")) {
+        w = buildTerminal(id);
     } else if (type == QLatin1String("editor")) {
         w = buildEditor(id, part);
     } else {
@@ -685,6 +702,50 @@ void PluginTab::showCell(PluginTable *table, int row, int column) {
     });
 }
 
+// --- terminals ------------------------------------------------------------
+
+QWidget *PluginTab::buildTerminal(const QString &id) {
+    auto *t = new qtpyte::TerminalWidget(this);
+    t->setScrollbackSize(5000);
+    TerminalTab::applyColors(t, look_.palette, look_.dark);
+    t->setTerminalFont(look_.terminalFont);
+    new TerminalKeys(t);
+    auto *link = new PluginTerminal(t);
+    link->setObjectName("link");
+    qtpyte::attach(t, link);
+    connect(link, &PluginTerminal::typed, this, [this, id](const QByteArray &data) {
+        client_->notify(QStringLiteral("terminal/input"),
+                        QJsonObject{{"id", id}, {"data", QString::fromLatin1(data.toBase64())}});
+    });
+    const auto size = [this, id](int cols, int rows) {
+        client_->notify(QStringLiteral("terminal/resize"),
+                        QJsonObject{{"id", id}, {"cols", cols}, {"rows", rows}});
+    };
+    connect(link, &PluginTerminal::resizedTo, this, size);
+    // Once, whatever it is: the widget only says when it changes.
+    QTimer::singleShot(0, t, [t, size] { size(t->columns(), t->terminalRows()); });
+    t->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(t, &QWidget::customContextMenuRequested, this, [t](const QPoint &p) {
+        QMenu menu;
+        menu.addAction(tr("Copy"), t, &qtpyte::TerminalWidget::copySelection)
+            ->setEnabled(t->hasSelection());
+        const QString text = QApplication::clipboard()->text();
+        menu.addAction(tr("Paste"), t, [t, text] { t->paste(text); })->setEnabled(!text.isEmpty());
+        menu.addAction(tr("Select All"), t, &qtpyte::TerminalWidget::selectAll);
+        menu.exec(t->mapToGlobal(p));
+    });
+    return t;
+}
+
+void PluginTab::terminalOutput(const QJsonObject &params) {
+    const QString id = params.value("id").toString();
+    const QByteArray data = QByteArray::fromBase64(params.value("data").toString().toLatin1());
+    if (auto *t = qobject_cast<qtpyte::TerminalWidget *>(part(id)))
+        if (auto *link = t->findChild<PluginTerminal *>("link")) link->receive(data);
+    // Shown or not, or the plugin would wait for ever to send more.
+    client_->notify(QStringLiteral("terminal/ack"), QJsonObject{{"id", id}, {"bytes", data.size()}});
+}
+
 // --- trees -----------------------------------------------------------------
 
 QWidget *PluginTab::buildTree(const QString &id) {
@@ -797,6 +858,11 @@ void PluginTab::updatePart(const QString &id, const QJsonObject &props) {
         found->props.insert(key, v);
         if (key == QLatin1String("enabled")) w->setEnabled(v.toBool(true));
         else if (key == QLatin1String("visible")) w->setVisible(v.toBool(true));
+        else if (key == QLatin1String("focus")) {
+            // Only from inside this tab: not out of an editor being typed in.
+            QWidget *now = QApplication::focusWidget();
+            if (v.toBool() && (!now || now == this || isAncestorOf(now))) w->setFocus(Qt::OtherFocusReason);
+        }
         else if (type == QLatin1String("label") && key == QLatin1String("text"))
             static_cast<QLabel *>(w)->setText(v.toString());
         else if (type == QLatin1String("button") && key == QLatin1String("text"))
@@ -847,6 +913,10 @@ void PluginTab::setLook(const Look &look) {
     look_ = look;
     for (const Part &p : std::as_const(parts_))
         if (auto *ed = qobject_cast<EditorWidget *>(p.widget)) ed->setEditorPalette(look_.palette);
+    for (const Part &p : std::as_const(parts_))
+        if (auto *t = qobject_cast<qtpyte::TerminalWidget *>(p.widget))
+            TerminalTab::applyColors(t, look_.palette, look_.dark);
+    setTerminalFont(look.terminalFont);
     if (statusIsError_) status_->setStyleSheet(QStringLiteral("color: %1").arg(messagecolors::error(look_.dark).name()));
     setEditorFont(look.editorFont);
     if (changed) client_->setDark(look_.dark);
@@ -857,4 +927,10 @@ void PluginTab::setEditorFont(const QFont &font) {
     log_->setFont(font);
     for (const Part &p : std::as_const(parts_))
         if (auto *ed = qobject_cast<EditorWidget *>(p.widget)) ed->setEditorFont(font);
+}
+
+void PluginTab::setTerminalFont(const QFont &font) {
+    look_.terminalFont = font;
+    for (const Part &p : std::as_const(parts_))
+        if (auto *t = qobject_cast<qtpyte::TerminalWidget *>(p.widget)) t->setTerminalFont(font);
 }

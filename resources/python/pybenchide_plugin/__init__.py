@@ -30,13 +30,14 @@ import sys
 import threading
 import traceback
 
-from . import _table, _wire
+from . import _table, _terminal, _wire
 from ._parts import (button, check_screen, column, editor, field, form, label, node, row, split,
-                     table, tree)
+                     table, terminal, tree)
 from ._wire import RpcError
 
 __all__ = ["Plugin", "Context", "Event", "RpcError", "PROTOCOL", "button", "column", "editor",
-           "field", "form", "label", "node", "row", "split", "table", "tree"]
+           "field", "form", "label", "node", "row", "split", "table", "terminal",
+           "tree"]
 
 PROTOCOL = 1
 
@@ -74,6 +75,7 @@ class Context:
     def __init__(self, plugin, params):
         self._plugin = plugin
         self._tables = {}
+        self._terminals = {}
         self._versions = collections.Counter()
         self.data_dir = pathlib.Path(params["dataDir"])
         project = params.get("projectDir")
@@ -88,6 +90,9 @@ class Context:
         check_screen(part)
         with self._plugin._lock:
             self._tables.clear()
+            terminals = list(self._terminals.values())
+        for t in terminals:
+            t._shown_again()
         self._plugin._notify("ui/set", {"root": part})
 
     def update(self, id, **props):
@@ -96,6 +101,12 @@ class Context:
 
     def table(self, id):
         return Table(self, id)
+
+    def terminal(self, id):
+        with self._plugin._lock:
+            if id not in self._terminals:
+                self._terminals[id] = _terminal.Terminal(self._plugin, id)
+            return self._terminals[id]
 
     def refresh(self, id, node=None):
         """Asks the tree to load a node's children again, or all of it."""
@@ -199,6 +210,8 @@ class Plugin:
         self._appearance = None
         self._handlers = {}
         self._children = {}
+        self._input = {}
+        self._resize = {}
         self._wire = None
         self._ctx = None
         self._lock = threading.RLock()
@@ -238,6 +251,21 @@ class Plugin:
         `key`, or the top ones when it is None."""
         def register(call):
             self._children[id] = call
+            return call
+        return register
+
+    def on_input(self, id):
+        """@plugin.on_input("term"): call(ctx, data) with the bytes typed or
+        pasted, in order, on a thread that only does this."""
+        def register(call):
+            self._input[id] = call
+            return call
+        return register
+
+    def on_resize(self, id):
+        """@plugin.on_resize("term"): call(ctx, columns, rows)."""
+        def register(call):
+            self._resize[id] = call
             return call
         return register
 
@@ -303,6 +331,13 @@ class Plugin:
             if held:
                 job.on_cancel.extend(held[1].cancel)
             self._queue(params.get("id"), job)
+        elif method == "terminal/ack":
+            self._ctx.terminal(params["id"])._ack(params["bytes"])
+        elif method == "terminal/input":
+            self._ctx.terminal(params["id"])._input(params["data"], self._input.get(params["id"]))
+        elif method == "terminal/resize":
+            self._ctx.terminal(params["id"])._resized(params["cols"], params["rows"],
+                                                      self._resize.get(params["id"]))
         elif ident is not None:
             self._refuse(ident, f"not supported: {method}", _wire.NOT_FOUND)
 

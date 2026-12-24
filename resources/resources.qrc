@@ -13,6 +13,7 @@
     <file>python/pybenchide_plugin/__main__.py</file>
     <file>python/pybenchide_plugin/_parts.py</file>
     <file>python/pybenchide_plugin/_table.py</file>
+    <file>python/pybenchide_plugin/_terminal.py</file>
     <file>python/pybenchide_plugin/_wire.py</file>
   </qresource>
 </RCC>

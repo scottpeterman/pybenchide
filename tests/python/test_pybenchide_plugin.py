@@ -280,6 +280,94 @@ class Module(PluginCase):
         self.assertEqual(e.exception.code, -32601)
 
 
+class Terminals(PluginCase):
+    def term(self, body):
+        main = self.tmp / "main.py"
+        main.write_text("from pybenchide_plugin import *\nimport threading, time\nplugin = Plugin()\n"
+                        "@plugin.on_start\ndef start(ctx):\n"
+                        "    ctx.show(column(button('go', 'Go'), label('', id='said'), terminal('term')))\n"
+                        + textwrap.dedent(body) + "\nplugin.run()\n", encoding="utf-8")
+        return self.open(main)
+
+    def test_typing_comes_in_order_and_goes_back(self):
+        app = self.term("""
+            @plugin.on_input("term")
+            def typed(ctx, data):
+                ctx.terminal("term").write(data.upper())
+            """)
+        for c in "show version \u00e9\r":
+            app.type("term", c)
+        app.wait_output("term", "SHOW VERSION \u00e9\r".encode())
+
+    def test_the_size_is_known_and_followed(self):
+        app = self.term("""
+            @plugin.on("go", "click")
+            def go(ctx, event):
+                ctx.update("said", text=str(ctx.terminal("term").size))
+            @plugin.on_resize("term")
+            def resized(ctx, cols, rows):
+                ctx.terminal("term").write(f"[{cols}x{rows}]")
+            """)
+        app.wait_output("term", "[80x24]")
+        app.resize("term", 132, 50)
+        app.wait_output("term", "[132x50]")
+        app.event("go", "click")
+        self.assertEqual(app.parts["said"]["text"], "(132, 50)")
+
+    def test_a_flood_waits_for_the_terminal_and_typing_still_works(self):
+        app = self.term("""
+            @plugin.on("go", "click")
+            def go(ctx, event):
+                ctx.terminal("term").write(b"x" * 5_000_000)
+            @plugin.on_input("term")
+            def typed(ctx, data):
+                ctx.update("said", text=data.decode())
+            """)
+        app.show_output = False
+        flood = app.send_event("go", "click")
+        time.sleep(0.7)
+        held = len(app.output["term"])
+        self.assertLess(held, 300_000)
+        app.type("term", "\x03")
+        app.wait(lambda: app.parts["said"]["text"] == "\x03", 5, "the key")
+        self.assertIsNone(flood.answer)
+        app.show_output = True
+        app.notify("terminal/ack", {"id": "term", "bytes": held})
+        flood.wait(20)
+        app.wait(lambda: len(app.output["term"]) == 5_000_000, 10, "all of it")
+
+    def test_a_flood_can_be_stopped_and_closed(self):
+        body = """
+            @plugin.on("go", "click")
+            def go(ctx, event):
+                while True:
+                    ctx.terminal("term").write(b"x" * 100_000)
+            """
+        app = self.term(body)
+        app.show_output = False
+        flood = app.send_event("go", "click")
+        time.sleep(0.4)
+        flood.cancel()
+        with self.assertRaises(RpcError):
+            flood.wait(5)
+        app.send_event("go", "click")
+        time.sleep(0.2)
+        self.assertEqual(app.close(), 0)
+
+    def test_a_bad_handler_does_not_make_the_keyboard_dead(self):
+        app = self.term("""
+            @plugin.on_input("term")
+            def typed(ctx, data):
+                if data == b"!":
+                    raise OSError("lost")
+                ctx.terminal("term").write(data)
+            """)
+        app.type("term", "!")
+        app.type("term", "ok")
+        app.wait_output("term", "ok")
+        self.assertEqual(app.tab["status"], "lost")
+
+
 class Values(unittest.TestCase):
     def test_no_value_loses_digits_or_breaks_json(self):
         import datetime

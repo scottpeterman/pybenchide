@@ -57,6 +57,7 @@ public:
         const aced::Grammar *grammar = nullptr;
         acedqt::Palette palette;
         QFont editorFont;
+        QFont terminalFont;
         bool dark = false;
     };
 
@@ -79,6 +80,7 @@ public:
 
     void setLook(const Look &look);
     void setEditorFont(const QFont &font);
+    void setTerminalFont(const QFont &font);
     void setTrafficLogged(bool on);
 
     QString title() const { return title_; }
@@ -129,6 +131,8 @@ private:
     QWidget *buildEditor(const QString &id, const QJsonObject &part);
     QWidget *buildTree(const QString &id);
     QWidget *buildTable(const QString &id);
+    QWidget *buildTerminal(const QString &id);
+    void terminalOutput(const QJsonObject &params);
     void updatePart(const QString &id, const QJsonObject &props);
     QJsonObject formValues(const QString &id) const;
 

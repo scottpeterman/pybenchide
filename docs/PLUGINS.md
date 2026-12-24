@@ -123,7 +123,7 @@ Requests expect an answer; notifications don't. Either side can send `$/cancelRe
 | `tree/children` | app | request | What is under a tree node, asked when it is first opened. |
 | `terminal/output` | plugin | notification | Bytes to show, in base64. |
 | `terminal/input`, `terminal/resize` | app | notification | Keys typed, and the new size. |
-| `terminal/ack` | app | notification | How many bytes have been shown. See [Terminals](#terminals). |
+| `terminal/ack` | app | notification | That many more bytes have been shown. See [Terminals](#terminals). |
 | `tab/update` | plugin | notification | The tab's title, a status line, and `busy`, for work that outlives a handler, such as an open connection. Closing a busy tab asks first. |
 | `host/message`, `host/confirm` | plugin | request | A message box, or a yes/no question. |
 | `host/pickFile` | plugin | request | A file dialog. |
@@ -146,7 +146,7 @@ The screen is a tree of parts. Every part has a `type`, and an `id` if anything 
 | `tree` | Objects or saved sessions, loaded as nodes are opened | `select`, `activate`, `menu` |
 | `table` | Query results, loaded in pages. A double click opens the whole value. | `select`, `menu` |
 | `editor` | anyeditqt, with a language (`"sql"`) | `run` (Ctrl+Enter, Cmd+Enter on a Mac), with the text, the selection and the caret |
-| `terminal` | anytermqt | `closed` |
+| `terminal` | anytermqt | None: what is typed goes as `terminal/input` |
 
 **That is the whole list for protocol 1, and it should be hard to add to.** Every plugin will want one more widget, and each one is something pybenchide has to draw, theme, test on four platforms and never break. A new part needs two plugins that can't do without it.
 
@@ -187,7 +187,21 @@ plugin -> (answer)     {"rows": [["edge1", 9192], ["edge2", 1500]], "count": 2, 
 
 pybenchide draws the terminal; the plugin supplies the bytes. anytermqt already allows for this. `qtpyte::PtySession` is an interface, so a small subclass that sends and receives over the protocol can be attached to the same `TerminalWidget` the terminal tabs use, and **anytermqt doesn't change**.
 
-`terminal/ack` is what keeps a runaway `show tech` from filling memory. The plugin stops reading from the network when more than 1 MB is waiting to be shown, and the far end then slows down by itself.
+`terminal/ack` is what keeps a runaway `show tech` from filling memory. `ctx.terminal(id).write()` waits while 256 KB has not been shown yet, so a plugin that reads, writes, and reads again stops reading from the network, and the far end then slows down by itself. In a test that floods the terminal, the window's longest pause was 13 ms and Ctrl+C reached the plugin in 52 ms.
+
+**Keys.** `src/terminalkeys.*` gives a terminal Tab, Shift+Tab and Ctrl+letter before Qt's focus handling and pybenchide's shortcuts take them, in the bottom panel's terminals too. Ctrl+Shift+letter and the function keys stay pybenchide's.
+
+**In a plugin:**
+
+```python
+@plugin.on_input("term")
+def typed(ctx, data):          # bytes, in order, on a thread of their own
+    ctx.channel.sendall(data)
+
+@plugin.on_resize("term")
+def resized(ctx, cols, rows):
+    ctx.channel.resize_pty(cols, rows)
+```
 
 ### Speed
 
@@ -250,7 +264,7 @@ What pybenchide does do:
 - A zip is unpacked with every path checked. An absolute path, a `..` or a symbolic link refuses the whole file.
 - Text from a plugin is shown as plain text. A database value or an SSH banner is somebody else's data, and must not be able to become a link or load an image.
 - `host/openFile` opens a file in the editor. It never runs one.
-- `password` fields are blanked in the traffic log. So is terminal input, because passwords are typed there too.
+- `password` fields are blanked in the traffic log. So is what a terminal is sent and what is typed in it.
 
 **Passwords.** A plugin that saves one uses the system's keychain, through the `keyring` package. Where there isn't one, as on many small Linux machines, it asks each time. It never writes a password to `data/`. The reference plugins do this, since others will copy them.
 
@@ -296,6 +310,8 @@ omegasshqt was the other candidate. It works, but brings a Go library that would
 **The main tab area** holds editors and plugin tabs. Closing the project closes its plugin tabs too, after asking if one is busy.
 
 ## Build order
+
+Step 3 was started before step 2, because a terminal is the harder test of the protocol. Its `terminal` part is built; the SSH plugin is next.
 
 Each step is a pull request or two, and leaves something that works.
 

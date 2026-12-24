@@ -55,6 +55,7 @@ public:
     // in light and dark. The ANSI colours that vanish on a light background
     // (yellow, white) are darkened there.
     void setColors(const acedqt::Palette &p, bool dark);
+    static void applyColors(qtpyte::TerminalWidget *term, const acedqt::Palette &p, bool dark);
     void setTerminalFont(const QFont &font);
 
     qtpyte::TerminalWidget *terminal() const { return term_; }
