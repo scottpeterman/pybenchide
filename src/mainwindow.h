@@ -351,6 +351,9 @@ public:
     bool linkPlugin(const QString &dir, QString *error);
     void unlinkPlugin(const QString &dir);
     QStringList linkedPlugins() const;
+    // What Set Up Python Tools installs for plugins: the SSH plugin's packages,
+    // and those of linked plugins that have no venv of their own.
+    QStringList toolsPluginPackages() const;
     // Opens a tab for the linked plugin `id`; each has a process of its own.
     // Null if there is no such plugin.
     PluginTab *openPlugin(const QString &id);

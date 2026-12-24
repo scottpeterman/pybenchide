@@ -15,5 +15,6 @@
     <file>python/pybenchide_plugin/_table.py</file>
     <file>python/pybenchide_plugin/_terminal.py</file>
     <file>python/pybenchide_plugin/_wire.py</file>
+    <file alias="plugins/ssh/plugin.json">../plugins/ssh/plugin.json</file>
   </qresource>
 </RCC>

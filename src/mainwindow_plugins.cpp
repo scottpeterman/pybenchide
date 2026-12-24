@@ -1,11 +1,13 @@
 // src/mainwindow_plugins.cpp
 //
 // MainWindow: View > Plugins, and opening and closing their tabs. Plugins are
-// used from the folder they are in (Link Folder); adding one, with a venv
-// made for it, is the next step of docs/PLUGINS.md.
+// used from the folder they are in (Link Folder), under the venv there or the
+// tools venv; adding one, with a venv made for it, is the next step of docs/PLUGINS.md.
 // One of the mainwindow*.cpp files; see mainwindow.h for the class and
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
+
+#include "toolssetup.h"
 
 namespace {
 
@@ -66,6 +68,21 @@ QStringList MainWindow::linkedPlugins() const {
     return appState().value(QLatin1String(kLinkedKey)).toStringList();
 }
 
+QStringList MainWindow::toolsPluginPackages() const {
+    QStringList out;
+    bool ssh = false;
+    for (const QString &dir : linkedPlugins()) {
+        const PluginManifest m = PluginManifest::load(dir, nullptr);
+        if (!m.isValid() || !venvPython(m.dir).isEmpty()) continue;
+        ssh = ssh || m.id == QLatin1String("ssh");
+        out << m.requires_;
+    }
+    // A linked one's own plugin.json counts over the one compiled in.
+    if (!ssh) out = toolssetup::sshPluginRequires() + out;
+    out.removeDuplicates();
+    return out;
+}
+
 bool MainWindow::linkPlugin(const QString &dir, QString *error) {
     const PluginManifest m = PluginManifest::load(dir, error);
     if (!m.isValid()) return false;
@@ -106,8 +123,9 @@ void MainWindow::linkPluginDialog() {
                           "you wrote or trust.");
         if (!m.requires_.isEmpty() && venvPython(m.dir).isEmpty())
             more += QStringLiteral("\n\n") +
-                    tr("It needs these packages, which pybenchide does not install yet: %1. Make "
-                       "a venv in its folder with them, and pybenchide will use it.")
+                    tr("It needs these packages: %1. If it says they are missing, Help > Set Up "
+                       "Python Tools installs them. A venv in its folder is used instead, if "
+                       "there is one.")
                         .arg(m.requires_.join(QStringLiteral(", ")));
         box.setInformativeText(more);
         QPushButton *ok = box.addButton(tr("Link"), QMessageBox::AcceptRole);

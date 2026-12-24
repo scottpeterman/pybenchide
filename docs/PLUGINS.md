@@ -22,7 +22,13 @@ Two reference plugins shape the design, because they need opposite things: a **d
 
 ![SQL Bench: a query over a made-up network's devices, with its tables in a tree](../screenshots/pybenchide-plugin-sqlbench.png)
 
-**SSH** (`plugins/ssh`) is linked the same way, but needs packages first, in a venv of its own:
+**SSH** (`plugins/ssh`) is linked the same way. The packages it needs (paramiko 4.0.0, the last with the old ciphers, cryptography and PyYAML) are installed by Set Up Python Tools, on the first run or from the Help menu; leave its plugins box checked. If the tools were set up before that box existed, run it again.
+
+**New**, or **Session File** for the folder/sessions YAML that terminaltelemetry2 uses, and a double click connects. Questions are asked in the terminal, as `ssh` does. It tries your key files and then asks for a password. For a device that only takes passwords, set **Log in with** to Password in New or Defaults, choose **Connect with Password** on a session's right-click menu, or give the session `auth: password` in the file. Enter at a passphrase prompt goes on without that key. **Defaults** sets the user, key file and jump host for sessions that don't have their own.
+
+![SSH: a terminal on a made-up switch, with the sessions in folders](../screenshots/pybenchide-plugin-ssh.png)
+
+A linked plugin runs under the venv in its own folder (`.venv` or `venv`) if it has one, and otherwise under the tools interpreter. Set Up Python Tools installs what the SSH plugin and every linked plugin without its own venv require, after the tools themselves: if those packages fail to install, the tools still work, and the dialog says so. To keep a plugin's packages apart, make the venv yourself:
 
 ```bash
 cd plugins/ssh
@@ -30,11 +36,7 @@ python3 -m venv .venv
 .venv/bin/pip install "paramiko==4.0.0" "cryptography>=42,<52" "PyYAML>=6"
 ```
 
-On Windows that last line starts with `.venv\Scripts\pip`. Then **New**, or **Session File** for the folder/sessions YAML that terminaltelemetry2 uses, and a double click connects. Questions are asked in the terminal, as `ssh` does. It tries your key files and then asks for a password. For a device that only takes passwords, set **Log in with** to Password in New or Defaults, choose **Connect with Password** on a session's right-click menu, or give the session `auth: password` in the file. Enter at a passphrase prompt goes on without that key. **Defaults** sets the user, key file and jump host for sessions that don't have their own.
-
-![SSH: a terminal on a made-up switch, with the sessions in folders](../screenshots/pybenchide-plugin-ssh.png)
-
-A linked plugin runs under the venv in its own folder (`.venv` or `venv`) if it has one, and otherwise under the tools interpreter. pybenchide doesn't install what it requires yet.
+On Windows that last line starts with `.venv\Scripts\pip`.
 
 ## The decisions
 
@@ -44,7 +46,7 @@ A linked plugin runs under the venv in its own folder (`.venv` or `venv`) if it 
 | In the app, or its own process? | Its own process, one per open tab | A crash or a hang is one tab's problem. It can use any Python and any packages. It costs nothing until it is opened. |
 | Who draws the tab? | pybenchide, from a description the plugin sends | One process can't reliably show its window inside another's, least of all on macOS and Wayland. Drawn here, a plugin matches the theme and fonts, and needs no Qt of its own. |
 | How do they talk? | JSON-RPC 2.0 over stdin and stdout, with `Content-Length` framing | It is what LSP uses, so the framing is written and tested. No port to open or guard. |
-| Where do the packages go? | A venv per plugin | One plugin's drivers can't break another's, or the tools environment. Setting up the tools again empties that one. |
+| Where do the packages go? | A venv per plugin | One plugin's drivers can't break another's, or the tools environment. Setting up the tools again empties that one. Until step 2 makes those venvs, plugins share the tools venv, which is refilled with their packages each time. |
 | Who keeps the settings? | The plugin, in a folder it is given | pybenchide doesn't need to know what a plugin's settings mean. |
 
 ### What was ruled out

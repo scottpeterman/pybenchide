@@ -207,6 +207,7 @@ TEST(plugin_client_says_why_one_did_not_start) {
     CHECK(c.ended());
     CHECK(c.lastError().contains("no-such-driver==1.0"));
     CHECK(c.lastError().contains(".venv"));
+    CHECK(c.lastError().contains("Set Up Python Tools"));
     f.manifest(goodManifest());
 
     writeFile(f.app + "/main.py", "import time\ntime.sleep(60)\n");

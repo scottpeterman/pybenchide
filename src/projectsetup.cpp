@@ -207,8 +207,9 @@ QString runnerScript() {
     return QStringLiteral(
         "import json, os, shlex, subprocess, sys\n"
         "steps = json.loads(os.environ['PYBENCHIDE_SETUP_STEPS'])\n"
+        "extra = json.loads(os.environ.get('PYBENCHIDE_SETUP_EXTRA') or '[]')\n"
         "show = subprocess.list2cmdline if os.name == 'nt' else shlex.join\n"
-        "for step in steps:\n"
+        "for n, step in enumerate(steps + extra):\n"
         "    print('$ ' + show(step), flush=True)\n"
         "    try:\n"
         "        code = subprocess.call(step)\n"
@@ -217,8 +218,9 @@ QString runnerScript() {
         "        code = 127\n"
         "    if code != 0:\n"
         "        print('[pybenchide] setup stopped: exit code %d' % code, flush=True)\n"
-        "        sys.exit(code)\n"
-        "print('[pybenchide] setup done', flush=True)\n");
+        "        sys.exit(code if n < len(steps) else %1)\n"
+        "print('[pybenchide] setup done', flush=True)\n")
+        .arg(kExtraFailed);
 }
 
 }  // namespace projectsetup

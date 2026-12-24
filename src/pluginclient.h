@@ -51,6 +51,9 @@ public:
     // *error set, when it can't be.
     static QString moduleDir(QString *error);
 
+    // What it was started with.
+    QString python() const { return python_; }
+
 Q_SIGNALS:
     // host/message, host/confirm, host/pickFile or host/openFile. The plugin
     // waits for answer() or refuse().
