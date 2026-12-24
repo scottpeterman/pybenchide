@@ -20,6 +20,8 @@ Two reference plugins shape the design, because they need opposite things: a **d
 2. **Open Database** in its tab. SQLite only, so far, and read-only until you allow changes on the database's right-click menu.
 3. Ctrl+Enter (Cmd+Enter on a Mac) runs the statement the caret is in, or what is selected. **Stop** ends a long one.
 
+![SQL Bench: a query over a made-up network's devices, with its tables in a tree](../screenshots/pybenchide-plugin-sqlbench.png)
+
 **SSH** (`plugins/ssh`) is linked the same way, but needs packages first, in a venv of its own:
 
 ```bash
@@ -29,6 +31,8 @@ python3 -m venv .venv
 ```
 
 On Windows that last line starts with `.venv\Scripts\pip`. Then **New**, or **Session File** for the folder/sessions YAML that terminaltelemetry2 uses, and a double click connects. Questions are asked in the terminal, as `ssh` does. **Defaults** sets the user, key file and jump host for sessions that don't have their own.
+
+![SSH: a terminal on a made-up switch, with the sessions in folders](../screenshots/pybenchide-plugin-ssh.png)
 
 A linked plugin runs under the venv in its own folder (`.venv` or `venv`) if it has one, and otherwise under the tools interpreter. pybenchide doesn't install what it requires yet.
 
@@ -182,7 +186,7 @@ A query can return more rows than anyone will look at, so rows are never pushed.
 ```
 plugin -> ui/update    {"id": "result", "version": 7, "total": null, "columns": [{"name": "device", "kind": "text"}, {"name": "mtu", "kind": "number"}]}
 app    -> table/rows   {"id": "result", "version": 7, "offset": 0, "limit": 200}
-plugin -> (answer)     {"rows": [["edge1", 9192], ["edge2", 1500]], "count": 2, "more": false}
+plugin -> (answer)     {"rows": [["denver1", 9192], ["denver2", 1500]], "count": 2, "more": false}
 ```
 
 - `version` goes up with each result. A request for an older one is answered `{"stale": true}`, and an answer that crossed with a new result is dropped, so a slow page can't land in the next query's table.

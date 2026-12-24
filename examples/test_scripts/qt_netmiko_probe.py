@@ -318,7 +318,7 @@ class MainWindow(QMainWindow):
         # Left: inputs
         self.inventory = QPlainTextEdit()
         self.inventory.setFont(mono)
-        self.inventory.setPlaceholderText("host[,device_type[,port]]\n10.0.0.1,juniper_junos\nedge1,arista_eos,22")
+        self.inventory.setPlaceholderText("host[,device_type[,port]]\n10.0.0.1,juniper_junos\ndenver1,arista_eos,22")
         self.inventory.setPlainText(inventory_text)
 
         self.username = QLineEdit()

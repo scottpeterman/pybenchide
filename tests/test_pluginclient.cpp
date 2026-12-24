@@ -165,7 +165,7 @@ TEST(plugin_client_runs_the_example_and_stops_a_long_query) {
         done = true;
         error = e.value("message").toString();
     };
-    c.sendEvent("query", "run", {{"text", "select 'edge1' as device, 9192 as mtu"}}, finished);
+    c.sendEvent("query", "run", {{"text", "select 'denver1' as device, 9192 as mtu"}}, finished);
     CHECK(waitFor([&] { return done; }, 10000));
     CHECK(error.isEmpty());
     CHECK_EQ(static_cast<int>(c.last("ui/update").value("columns").toArray().size()), 2);

@@ -57,15 +57,17 @@ PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1400x900
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests findfiles_window_menu
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests settings_dialog_screenshot
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1400x900x24" ./build/pybenchide_tests fileops_screenshot
-PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests plugintab_screenshot
 ```
 
-The README's images come from two cases, run under Xvfb with the real xcb platform so fonts render as on a desktop and the shots can include tooltips, the completion list and separate dialogs (they grab the screen, not the window):
+The README's images come from three cases, run under Xvfb with the real xcb platform so fonts render as on a desktop and the shots can include tooltips, the completion list and separate dialogs (they grab the screen, not the window):
 
 ```bash
 PYBENCHIDE_SHOT=/tmp/readme QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests window_readme_screenshots
 PYBENCHIDE_SHOT=/tmp/readme QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests readme_feature_screenshots
-for f in light dark terminal completion hover hover-value references evaluate; do cp /tmp/readme-$f.png screenshots/pybenchide-$f.png; done
+ip addr add 192.0.2.11/32 dev lo
+PYBENCHIDE_SHOT_DEVICE=192.0.2.11 PYBENCHIDE_SHOT=/tmp/readme QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests readme_plugin_screenshots
+ip addr del 192.0.2.11/32 dev lo
+for f in light dark terminal completion hover hover-value references evaluate runs editor-menu runconfigs plugin-sqlbench plugin-ssh; do cp /tmp/readme-$f.png screenshots/pybenchide-$f.png; done
 ```
 
 These write `/tmp/shot.png` (paused inside `add()`, with variables and watches filled in), `/tmp/shot-exception.png`, `/tmp/shot-project.png` (a project open, with the tree following the tab) and `/tmp/shot-project-dark.png` (the same in View → Appearance → Dark), and from `panel_screenshot` `/tmp/shot-panel.png` and `-panel-dark.png` (a terminal tab in front, in each appearance). The last one writes the README's `/tmp/readme-light.png` and `/tmp/readme-dark.png`: `tests/fixtures/netdemo/inventory.py` paused on the third pass through its loop. Under Xvfb with `QT_QPA_PLATFORM=xcb` the fonts render as on a desktop; copy the two files to `screenshots/pybenchide-light.png` and `-dark.png`.

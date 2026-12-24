@@ -159,7 +159,7 @@ class Device(paramiko.ServerInterface if READY else object):
 
     def _shell(self, channel):
         try:
-            channel.sendall(b"edge1# " + self.output)
+            channel.sendall(b"denver1# " + self.output)
             while data := channel.recv(1000):
                 self.received += data
                 if data == b"\x04":
@@ -218,7 +218,7 @@ class Ssh(PluginCase):
         return self.app.output.get("term", b"").decode("utf-8", "replace")
 
     def up(self):
-        self.app.wait_output("term", "edge1# ", 20)
+        self.app.wait_output("term", "denver1# ", 20)
         self.app.wait(lambda: self.app.tab.get("busy"), 10, "busy")
 
     def down(self, count=1):
@@ -248,7 +248,7 @@ class Ssh(PluginCase):
                 before = self.said()
                 self.connect(device)
                 self.enter("password: ", "ok", before.count("password: ") + 1)
-                self.app.wait(lambda: self.said().count("edge1# ") > before.count("edge1# "), 20,
+                self.app.wait(lambda: self.said().count("denver1# ") > before.count("denver1# "), 20,
                               "the shell")
                 self.app.wait(lambda: "Old algorithms" in self.app.tab["status"], 5, "the warning")
                 self.assertIn(limits[0], self.app.tab["status"])
@@ -274,7 +274,7 @@ class Ssh(PluginCase):
         # It doesn't: SHA-1, and then SHA-2 on a second connection.
         silent = self.device(keys=[USER_KEY], password=None, refuse_sha1=True, quiet=True)
         self.connect(silent, key=self.key_file())
-        self.app.wait(lambda: self.said().count("edge1# ") == 2, 20, "the shell")
+        self.app.wait(lambda: self.said().count("denver1# ") == 2, 20, "the shell")
         self.assertEqual(silent.connections, 2)
 
     # --- logging in ---
@@ -346,7 +346,7 @@ class Ssh(PluginCase):
         for i in range(2):
             self.connect(device)
             self.enter("password: ", "ok", i + 1)
-            self.app.wait(lambda: self.said().count("edge1# ") == i + 1, 20, "the shell")
+            self.app.wait(lambda: self.said().count("denver1# ") == i + 1, 20, "the shell")
             self.app.event("disconnect", "click")
             self.down(i + 1)
         asked = [p["text"] for m, p in self.app.asked if m == "host/confirm"]
@@ -407,19 +407,19 @@ class Ssh(PluginCase):
         self.assertFalse(self.app.tab["busy"])
         self.app.type("term", "\r")  # Enter connects again
         self.enter("password: ", "ok", 2)
-        self.app.wait(lambda: self.said().count("edge1# ") == 2, 20, "the shell")
+        self.app.wait(lambda: self.said().count("denver1# ") == 2, 20, "the shell")
 
     def test_the_alternate_screen_is_left_only_if_it_was_entered(self):
         for output, left in ((b"plain", False), (b"\x1b[?1049hvi", True),
                              (b"\x1b[?1049hvi\x1b[?1049l", False)):
             device = self.device(output=output)
-            before, shells = self.said(), self.said().count("edge1# ")
+            before, shells = self.said(), self.said().count("denver1# ")
             self.connect(device)
             self.enter("password: ", "ok", before.count("password: ") + 1)
-            self.app.wait(lambda: self.said().count("edge1# ") > shells, 20, "the shell")
+            self.app.wait(lambda: self.said().count("denver1# ") > shells, 20, "the shell")
             self.app.type("term", "\x04")
             self.down(before.count("Enter connects") + 1)
-            tail = self.said()[len(before):].split("edge1# " + output.decode())[1]
+            tail = self.said()[len(before):].split("denver1# " + output.decode())[1]
             self.assertEqual("\x1b[?1049l" in tail, left)
 
     def test_a_flood_stops_the_device_not_the_plugin(self):
@@ -489,7 +489,7 @@ class Ssh(PluginCase):
         self.app.answers["host/confirm"] = True
         self.connect(two)
         self.enter("password: ", "two", 2)
-        self.app.wait(lambda: self.said().count("edge1# ") == 2, 20, "the shell")
+        self.app.wait(lambda: self.said().count("denver1# ") == 2, 20, "the shell")
         self.app.wait(lambda: self.app.tab.get("busy"), 5, "busy")
 
     def test_closing_the_tab_closes_the_connection(self):

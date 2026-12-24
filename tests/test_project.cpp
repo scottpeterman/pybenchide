@@ -637,7 +637,6 @@ TEST(window_readme_screenshots_when_asked) {
     QFile::copy(fixture("netdemo/inventory.py"), r + "/inventory.py");
     put(r + "/tests/test_inventory.py", "from inventory import summarise\n");
     put(r + "/README.md", "# netdemo\n");
-    put(r + "/requirements.txt", "netmiko\n");
 
     MainWindow w;
     w.resize(1400, 860);

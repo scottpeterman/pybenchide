@@ -2,7 +2,7 @@
 """
 test_netmiko.py - one device, one command, for debugger testing.
 
-  python test_netmiko.py peer1-01.iad1.example.com -u speterman -k ~/.ssh/id_rsa
+  python test_netmiko.py denver1.example.com -u admin -k ~/.ssh/id_rsa
   python test_netmiko.py 10.0.0.1 -u admin --password -t juniper_junos
 
 Key auth by default; --password prompts for one instead (or as well).

@@ -161,7 +161,8 @@ class Session:
                 channel.resize_pty(*self.term.size)
             self.channel = channel
             ctx.busy(True)
-            ctx.update("where", text=str(hop))
+            name = self.where.title
+            ctx.update("where", text=str(hop) if name == hop.host else f"{name} \u00b7 {hop}")
             ctx.status("Connected" + (f". Old algorithms in use: {', '.join(self.connection.weak)}"
                                       if self.connection.weak else ""))
             # Reading waits for the terminal, and the device then waits for us.

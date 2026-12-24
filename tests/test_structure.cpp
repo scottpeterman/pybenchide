@@ -172,7 +172,7 @@ TEST(structure_shot) {
         f.write("import net\n\n\nclass Poller:\n    interval = 30\n\n    def __init__(self, host):\n"
                 "        self.host = host\n\n    def poll(self):\n"
                 "        raise TimeoutError(f\"{self.host}: no answer\")\n\n\n"
-                "def main():\n    Poller(\"edge1\").poll()\n\n\nmain()\n");
+                "def main():\n    Poller(\"denver1\").poll()\n\n\nmain()\n");
     f.close();
     EditorWidget *ed = p.w->openPath(p.r + "/poll.py");
     p.w->runFile(p.r + "/poll.py");

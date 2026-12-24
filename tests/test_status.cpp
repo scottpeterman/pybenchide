@@ -86,8 +86,8 @@ TEST(filetypes_exact_names_win_then_the_longest_pattern_then_the_builtin) {
     using filetypes::modeFor;
     const filetypes::Map m{{"*.cfg", "cisco_ios"}, {"*.xr.cfg", "cisco_ios_xr"},
                            {"setup.cfg", "ini"},   {"running-config", "cisco_ios"}};
-    CHECK(modeFor("/x/edge1.cfg", m) == "cisco_ios");
-    CHECK(modeFor("/x/edge1.XR.cfg", m) == "cisco_ios_xr");
+    CHECK(modeFor("/x/denver1.cfg", m) == "cisco_ios");
+    CHECK(modeFor("/x/denver1.XR.cfg", m) == "cisco_ios_xr");
     CHECK(modeFor("/x/setup.cfg", m) == "ini");
     CHECK(modeFor("/x/running-config", m) == "cisco_ios");
     CHECK(modeFor("/x.cfg/a.py", m) == "python");  // the name, not the folder
