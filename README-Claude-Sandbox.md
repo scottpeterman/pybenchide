@@ -28,7 +28,7 @@ Run the binary directly to see the case count that ctest hides on success:
 ./build/pybenchide_tests
 ```
 
-Expected output: `404 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
+Expected output: `413 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
 
 ## 3. Looking at the window
 
@@ -85,6 +85,7 @@ These write `/tmp/shot.png` (paused inside `add()`, with variables and watches f
 - **jedi-language-server has no `__main__`.** `python -m jedi_language_server` fails; the app (and any probe) runs `python -c "import sys; from jedi_language_server.cli import cli; sys.exit(cli())"`. The language tests need it installed for the test interpreter, and `a_python_without_jedi_language_server_is_reported` makes a bare venv to check the failure path.
 - **Tools-interpreter cases make bare venvs.** `tests/test_tools.cpp` builds `--without-pip` venvs, so nothing from the test interpreter leaks into them. `PYBENCHIDE_TARGET_PYTHON=/usr/bin/python3.11 ./build/pybenchide_tests tools` runs the project side on another version (this image has 3.11, 3.12 and 3.13).
 - **Probing debugpy by hand:** a small Python script speaking DAP over a socket is the quickest way to find out what debugpy actually does. That is how both handshake quirks in `src/debugsession.h` were found. Pass a non-empty `arguments` object to `attach`.
+- **The plugin module's Python tests** run inside the suite (`plugin_module_python_tests`). By themselves, in three seconds: `python3 -m unittest discover -s tests/python`. A new file in `resources/python/pybenchide_plugin` has to be added to `resources/resources.qrc`, or the app ships without it; a test compares the two.
 
 ## 5. What the sandbox cannot tell you
 
