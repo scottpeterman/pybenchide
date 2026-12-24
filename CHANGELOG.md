@@ -2,7 +2,7 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased
+## 0.9.2 (2026-12-24)
 
 **New plugin: SFTP 0.1.0**
 
@@ -11,6 +11,8 @@ Downloads for each version are on the [releases page](https://github.com/scottpe
 - A copy is written beside the file it replaces and takes its place only when it is whole.
 
 **SSH plugin 0.2.1:** no changes to how it works. Its connection code is now shared with SFTP.
+
+The app itself is unchanged. The plugins are separate downloads on the releases page: `pybenchide-plugin-sftp-0.1.0.zip` and `pybenchide-plugin-ssh-0.2.1.zip`. Add them in View → Plugins → Manage Plugins; they work in 0.9.0 and 0.9.1 too.
 
 ## 0.9.1 (2026-12-24)
 
