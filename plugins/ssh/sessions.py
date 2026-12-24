@@ -28,6 +28,7 @@ import pathlib
 import shutil
 import tempfile
 import threading
+import time
 
 _NO_JUMP = {"", "none", "direct", "null", "no"}
 
@@ -180,8 +181,8 @@ class Book:
         self.lock = threading.RLock()
         self._ids = {}   # (folder, name, host, which of those) -> number
         self._next = 0
-        self._stamp = None
-        self._text = ""
+        self._text = ""  # what the sessions are from
+        self._seen = ""  # what was last in the file, which may not be readable
         self.read()
 
     @classmethod
@@ -195,27 +196,23 @@ class Book:
 
     def read(self):
         with self.lock:
-            stamp = self._stat()
-            self._parse(self.path.read_text(encoding="utf-8"))
-            self._stamp = stamp
+            self._seen = self.path.read_text(encoding="utf-8")
+            self._parse(self._seen)
 
     def reread(self):
         """Whether the file was different, for something that looks now and
-        then. Raises once for each change it can't read, and keeps the old."""
+        then. Raises once for each change it can't read, and keeps the old.
+        By what is in it: two writes close together can leave the same time
+        and size, on Windows above all."""
         with self.lock:
-            stamp = self._stat()
-            if stamp == self._stamp:
-                return False
-            self._stamp = stamp
             text = self.path.read_text(encoding="utf-8")
+            if text == self._seen:
+                return False
+            self._seen = text
             if text == self._text:
                 return False
             self._parse(text)
             return True
-
-    def _stat(self):
-        st = self.path.stat()
-        return st.st_mtime_ns, st.st_size, st.st_ino
 
     def _parse(self, text):
         import yaml
@@ -339,7 +336,7 @@ class Book:
                 if yaml.safe_load(before) != yaml.safe_load(text):
                     self._write(text)
                     self._parse(text)
-                    self._stamp = self._stat()
+                    self._seen = text
             except BaseException:
                 self._parse(before)
                 raise
@@ -352,7 +349,14 @@ class Book:
             with open(fd, "w", encoding="utf-8") as f:
                 f.write(text)
             shutil.copymode(path, part)
-            os.replace(part, path)
+            for left in reversed(range(10)):
+                try:
+                    os.replace(part, path)
+                    break
+                except PermissionError:  # Windows: another tab is just reading it
+                    if not left or os.name != "nt":
+                        raise
+                    time.sleep(0.05)
         except BaseException:
             os.unlink(part)
             raise

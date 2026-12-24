@@ -393,8 +393,8 @@ def look(ctx):
             if ctx.book is book:
                 show_book(ctx)
                 ctx.status(f"{book.path.name} was changed, and has been read again.")
-        except FileNotFoundError:
-            pass  # between a delete and a rename, or gone: saving will say so
+        except (FileNotFoundError, PermissionError):
+            pass  # being written, most likely; if not, saving will say so
         except (OSError, ValueError) as e:
             ctx.status(f"{book.path.name} was changed, and can't be read: {e}".split("\n")[0],
                        error=True)

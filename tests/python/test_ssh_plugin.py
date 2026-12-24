@@ -986,6 +986,18 @@ class Files(unittest.TestCase):
         self.assertFalse(book.reread())
         self.assertEqual(len(book.targets), 1)
 
+    def test_a_change_of_the_same_length_at_the_same_time_is_seen(self):
+        # Windows' clock moves every 16 ms, and file times with it.
+        book = self.book(self.SHARED)
+        was = book.path.stat()
+        self.assertFalse(book.reread())
+        book.path.write_text(self.SHARED.replace("denver1", "denver9"))
+        os.utime(book.path, ns=(was.st_atime_ns, was.st_mtime_ns))
+        self.assertTrue(book.reread())
+        self.assertEqual(book.targets[1].name, "lab-core-1")
+        self.assertIn("denver9", [t.name for t in book.targets.values()])
+        self.assertFalse(book.reread())
+
     def test_other_shapes_of_file(self):
         book = self.book("base: &b {host: r1, port: 22}\nfolders:\n- folder: a\n  sessions: [*b, *b]\n"
                          "- {folder: b, sessions: }\n")
