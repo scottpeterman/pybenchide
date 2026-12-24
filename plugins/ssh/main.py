@@ -144,8 +144,8 @@ class Session:
     def ask(self, prompt, echo):
         return self.prompter.ask(clean(prompt), echo, lambda: self.connection.closed)
 
-    def confirm(self, text):
-        return self.ctx.confirm(clean(text), ok="Trust")
+    def confirm(self, text, ok):
+        return self.ctx.confirm(clean(text), ok=ok)
 
     # --- the life of it ---
 
@@ -172,6 +172,9 @@ class Session:
             if self.term.size != size:
                 channel.resize_pty(*self.term.size)
             self.channel = channel
+            if self.connection.legacy and not self.where.legacy:
+                # Allowed when asked: Enter, to connect again, needn't ask.
+                self.target = dataclasses.replace(self.target, legacy=True)
             ctx.busy(True)
             name = self.where.title
             ctx.update("where", text=str(hop) if name == hop.host else f"{name} \u00b7 {hop}")

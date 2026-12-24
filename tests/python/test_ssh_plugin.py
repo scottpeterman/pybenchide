@@ -43,6 +43,44 @@ if READY:
         """Doesn't say which signatures it takes: any server before RFC 8308."""
         _remote_ext_info = property(lambda self: None, lambda self, v: None)
 
+    class Strict(Quiet):
+        """One service request and no more, by RFC 4253: OpenSSH let any number
+        pass, and paramiko sends one before each login. `limit` is how many
+        failures end the connection, and `hates` what does at once."""
+        limit = 99
+        hates = ()
+
+        class Auth(paramiko.auth_handler.AuthHandler):
+            asked = failed = 0
+
+            def _parse_service_request(self, m):
+                self.asked += 1
+                if self.asked > 1:
+                    return self._bye("Protocol error: service request")
+                super()._parse_service_request(m)
+
+            def _bye(self, text):
+                m = paramiko.Message()
+                m.add_byte(paramiko.common.cMSG_DISCONNECT)
+                m.add_int(2)
+                m.add_string(text)
+                m.add_string("")
+                self.transport._send_message(m)
+                self.transport.close()
+
+            def _send_auth_result(self, username, method, result):
+                if method in self.transport.hates:
+                    return self.transport.close()
+                super()._send_auth_result(username, method, result)
+                self.failed += result == paramiko.AUTH_FAILED
+                if self.failed >= self.transport.limit:
+                    self.transport.close()
+
+        def _parse_newkeys(self, m):
+            super()._parse_newkeys(m)
+            if type(self.auth_handler) is not self.Auth:
+                self.auth_handler = self.Auth(self)
+
 
 class Device(paramiko.ServerInterface if READY else object):
     """A listening device. One interface object for each connection."""
@@ -113,8 +151,8 @@ class Device(paramiko.ServerInterface if READY else object):
         return paramiko.AUTH_SUCCESSFUL if key in self.keys else paramiko.AUTH_FAILED
 
     def check_auth_interactive(self, user, submethods):
-        if self.prompts == []:
-            return paramiko.AUTH_FAILED  # has it, and never asks
+        if not self.prompts:
+            return paramiko.AUTH_FAILED  # hasn't it, or has it and never asks
         return paramiko.InteractiveQuery("Token login", "", *[(p, e) for p, e, _ in self.prompts])
 
     def check_auth_interactive_response(self, responses):
@@ -253,11 +291,29 @@ class Ssh(PluginCase):
                 device = self.device(limits=limits, quiet=True)
                 # Not unless it is allowed, and then it says what to do.
                 ends = self.said().count("Enter connects")
+                self.app.answers["host/confirm"] = lambda p: p["ok"] != "Allow"
                 self.connect(device)
                 self.down(ends + 1)
                 self.assertIn("Check Allow legacy ciphers", self.said()[-400:])
-                self.assertIn(limits[0], self.said()[-400:])
+                self.assertIn(limits[0], self.said()[-700:])
+                self.assertIn("in common", self.app.tab["status"])
                 self.assertEqual(device.connections, 1)
+                # Allowed when asked, and then not asked again.
+                self.app.answers["host/confirm"] = True
+                before = self.said()
+                self.connect(device)
+                self.enter("password: ", "ok", before.count("password: ") + 1)
+                self.app.wait(lambda: self.said().count("denver1# ") > before.count("denver1# "), 20,
+                              "the shell")
+                self.app.event("disconnect", "click")
+                self.down(ends + 2)
+                self.app.answers["host/confirm"] = lambda p: p["ok"] != "Allow"
+                self.app.type("term", "\r")
+                self.enter("password: ", "ok", before.count("password: ") + 2)
+                self.app.wait(lambda: self.said().count("denver1# ") > before.count("denver1# ") + 1,
+                              20, "the shell")
+                self.app.event("disconnect", "click")
+                self.down(ends + 3)
                 before = self.said()
                 self.connect(device, legacy=True)
                 self.enter("password: ", "ok", before.count("password: ") + 1)
@@ -308,7 +364,7 @@ class Ssh(PluginCase):
         class Ui:
             say = staticmethod(said.append)
             ask = staticmethod(lambda prompt, echo: "ok")
-            confirm = staticmethod(lambda text: True)
+            confirm = staticmethod(lambda text, ok: True)
         device = self.device(limits=(("diffie-hellman-group14-sha256", "diffie-hellman-group14-sha1"),
                                      "aes128-ctr", "hmac-sha1", "ssh-rsa"), transport=Stuck)
         with contextlib.redirect_stdout(io.StringIO()) as log:
@@ -331,6 +387,7 @@ class Ssh(PluginCase):
                         f"    - {{display_name: r3, {at}, legacy: false}}\n")
         self.app.answers["host/pickFile"] = str(file)
         self.app.event("file", "click")
+        self.app.answers["host/confirm"] = lambda p: p["ok"] != "Allow"
         n = 0
         for how, up in [({"name": "activate", "node": 0}, False),
                         ({"name": "menu", "node": 0, "item": "Connect with Legacy Ciphers"}, True),
@@ -373,6 +430,61 @@ class Ssh(PluginCase):
 
     # --- logging in ---
 
+    def test_a_device_that_takes_one_service_request(self):
+        for how in ({}, {"password": None, "prompts": [("Password: ", False, "ok")]}):
+            with self.subTest(how):
+                before = self.said().count("denver1# ")
+                device = self.device(transport=Strict, **how)
+                self.connect(device, login="Password")
+                self.enter("assword: ", "ok", self.said().count("assword: ") + 1)
+                self.app.wait(lambda: self.said().count("denver1# ") > before, 10, "the shell")
+                self.assertEqual(device.connections, 1)
+                self.app.event("disconnect", "click")
+                self.down(before + 1)
+
+    def test_keys_that_use_up_the_logins_leave_the_password(self):
+        class Ios(Strict):
+            limit = 2  # the question how to log in, and one key
+        (self.tmp / ".ssh").mkdir()
+        self.key_file(".ssh/id_ecdsa", key=paramiko.ECDSAKey.generate())
+        self.key_file(".ssh/id_rsa")
+        device = self.device(keys=[HOST_KEY], transport=Ios)
+        self.connect(device)
+        self.enter("password: ", "ok")
+        self.up()
+        self.assertIn("hung up after the key", self.said())
+        self.assertEqual((device.tried, device.connections), (["ok"], 2))
+
+    def test_a_device_that_hangs_up_at_a_method(self):
+        for hates in ("none", "keyboard-interactive"):
+            with self.subTest(hates):
+                before = self.said().count("denver1# ")
+                kind = type("Hater", (Strict,), {"hates": (hates,)})
+                device = self.device(prompts=[] if hates != "none" else None, transport=kind)
+                self.connect(device, login="Password")
+                self.enter("password: ", "ok", before + 1)
+                self.app.wait(lambda: self.said().count("denver1# ") > before, 10, "the shell")
+                self.assertEqual((device.tried, device.connections), (["ok"], 2))
+                self.app.event("disconnect", "click")
+                self.down(before + 1)
+
+    def test_hanging_up_on_a_password_is_not_called_a_wrong_one(self):
+        kind = type("Hater", (Strict,), {"hates": ("password",)})
+        device = self.device(transport=kind)
+        self.connect(device, login="Password")
+        self.enter("password: ", "ok")
+        self.down()
+        self.assertIn("hung up during the password login for scott", self.said())
+        self.assertEqual((device.tried, device.connections), (["ok"], 1))  # never sent twice
+
+    def test_a_wrong_password_that_ends_the_connection_is_called_wrong(self):
+        device = self.device(transport=type("Once", (Strict,), {"limit": 2}))
+        self.connect(device, login="Password")
+        self.enter("password: ", "typo")
+        self.down()
+        self.assertIn("did not accept the password login for scott", self.said())
+        self.assertEqual((device.tried, device.connections), (["typo"], 1))
+
     def test_a_password_is_sent_once_for_each_time_it_is_typed(self):
         device = self.device()
         self.connect(device)
@@ -389,7 +501,7 @@ class Ssh(PluginCase):
             self.enter("password: ", f"no{i}", i + 1)
         self.down()
         self.assertEqual((device.tried, device.connections), (["no0", "no1", "no2"], 1))
-        self.assertIn("did not accept the login for scott", self.said())
+        self.assertIn("did not accept the password login for scott", self.said())
         self.assertTrue(self.app.tab["error"])
 
     def test_a_key_that_is_refused_falls_back_to_the_password(self):

@@ -11,11 +11,16 @@ nothing else, so a change of either pin that loses one is seen.
 paramiko 4 has no DSA: a device with only an ssh-dss host key can't be reached.
 """
 import logging
+import threading
+import time
 
 import paramiko
+from paramiko.auth_handler import AuthOnlyHandler
 
 # Its tracebacks, that is: describe() and the error say it in the log.
 logging.getLogger("paramiko").addHandler(logging.NullHandler())
+
+SERVICE_TIMEOUT = 30
 
 # What today's OpenSSH offers by default, as far as paramiko has it.
 KEX = (
@@ -63,11 +68,72 @@ OFFERED = (
 )
 
 
-class Transport(paramiko.Transport):
-    """paramiko's, which forgets the key exchange once it is over: remembered
-    here so that the user can be told of an old one."""
+class _Auth(AuthOnlyHandler):
+    refused = False  # the server said no, whether or not it then hung up
+
+    def _parse_userauth_failure(self, m):
+        self.refused = True
+        super()._parse_userauth_failure(m)
+
+    def send_auth_request(self, username, method, finish_message=None):
+        """paramiko's, but ready for the answer before asking: it makes the
+        event afterwards, and waits out the whole auth_timeout for an answer
+        that was quicker than that."""
+        self.auth_method = method
+        self.username = username
+        self.auth_event = event = threading.Event()
+        self.refused = False
+        m = paramiko.Message()
+        m.add_byte(paramiko.common.cMSG_USERAUTH_REQUEST)
+        m.add_string(username)
+        m.add_string("ssh-connection")
+        m.add_string(method)
+        if finish_message:  # auth_none has nothing to add, and passes none
+            finish_message(m)
+        self.transport._send_message(m)
+        return self.wait_for_response(event)
+
+    def _choose_fallback_pubkey_algorithm(self, key_type, my_algos):
+        return my_algos[0]  # connection.py has left only the ones to try
+
+
+class Transport(paramiko.ServiceRequestingTransport):
+    """One service request for a connection, as RFC 4253 has it. paramiko's
+    usual Transport sends another before every login. OpenSSH lets that pass;
+    stricter servers hang up at the second, which here is the password, since
+    the first asks how one may log in.
+
+    It also remembers what paramiko only logs or forgets, so that the user can
+    be told: the key exchange, and what the server said on hanging up."""
     kex = ""
     offers = None  # what the server said it has: see OFFERED
+    goodbye = ""
+
+    def get_auth_handler(self):
+        return _Auth(self)
+
+    def ensure_session(self):
+        # paramiko's waits for ever if the connection ends here.
+        if not self.is_active():
+            raise paramiko.SSHException("the connection was closed")
+        if self._service_userauth_accepted:
+            return
+        self.auth_handler = self.get_auth_handler()
+        m = paramiko.Message()
+        m.add_byte(paramiko.common.cMSG_SERVICE_REQUEST)
+        m.add_string("ssh-userauth")
+        self._send_message(m)
+        end = time.monotonic() + SERVICE_TIMEOUT
+        while not self._service_userauth_accepted:
+            if not self.is_active():
+                raise paramiko.SSHException("the connection was closed before any login")
+            if time.monotonic() > end:
+                raise paramiko.SSHException(f"no answer about logging in in {SERVICE_TIMEOUT} s")
+            time.sleep(0.02)
+
+    def _parse_disconnect(self, m):
+        code, self.goodbye = m.get_int(), m.get_text().strip()
+        self._log(logging.INFO, f"Disconnect (code {code}): {self.goodbye}")
 
     def _really_parse_kex_init(self, m, ignore_first_byte=False):
         parsed = super()._really_parse_kex_init(m, ignore_first_byte)
@@ -123,25 +189,27 @@ def offer(transport, known_types=(), legacy=False, old_first=False):
 
 
 def nothing_shared(transport, legacy):
-    """Why there is no agreeing with this server, in words; "" if it isn't that."""
+    """(why there is no agreeing with this server, in words, or "" if it isn't
+    that; whether allowing the legacy ones would do)"""
     if not transport.offers:
-        return ""
+        return "", False
     lacking, helps = [], True
     for what, _, new, old in OFFERED:
         theirs = transport.offers[what]
         if any(a in theirs for a in (new + old if legacy else new)):
             continue
-        lacking.append(f"  {what}: it has {', '.join(theirs) or 'none'}")
+        lacking.append((what, ", ".join(theirs) or "none"))
         helps = helps and any(a in theirs for a in old)
     if not lacking:
-        return ""
-    if legacy:
-        advice = "Those are not in this plugin, legacy ciphers included."
-    elif helps:
-        advice = "Check Allow legacy ciphers, and connect again."
-    else:
-        advice = "Allow legacy ciphers would not be enough."
-    return "\n".join(["it only has algorithms that were not offered to it.", *lacking, advice])
+        return "", False
+    helps = helps and not legacy
+    # The first line is all that fits the status line.
+    lines = [f"no {' or '.join(what for what, _ in lacking)} in common",
+             *(f"  {what}: it has {theirs}" for what, theirs in lacking)]
+    if not helps:
+        lines.append("This plugin has none of those, legacy ciphers included." if legacy else
+                     "Allow legacy ciphers would not be enough.")
+    return "\n".join(lines), helps
 
 
 def describe(transport):

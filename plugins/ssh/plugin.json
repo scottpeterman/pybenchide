@@ -1,7 +1,7 @@
 {
   "id": "ssh",
   "name": "SSH",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "An SSH terminal for network gear, old gear included",
   "protocol": 1,
   "main": "main.py",

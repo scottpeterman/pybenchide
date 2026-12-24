@@ -12,6 +12,11 @@ has one, and paramiko then picks the right one. Only when there is no list is
 SHA-1 tried and then, on a new connection, SHA-2. A password is only sent when
 it has been typed for it.
 
+DEVICES THAT HANG UP. Old gear counts every refused key as a failed login, and
+may end the connection before the password has had its turn, or at a method it
+doesn't like. Then it is connected to again without that method (_Without),
+but only if nothing the user typed had been sent: that is never sent twice.
+
 HOST KEYS are checked before anything else is said.
 
 NEVER THE AGENT: paramiko's Transport, used directly here, knows nothing of it.
@@ -51,8 +56,16 @@ class _WantsSha2(Exception):
     """SHA-1 signatures were refused by a server that doesn't say what it takes."""
 
 
+class _Without(Exception):
+    """The connection ended at this method. Again, and not with that."""
+
+    def __init__(self, method, why):
+        super().__init__(why)
+        self.method = method
+
+
 class Connection:
-    """`ui` has say(text), ask(prompt, echo) and confirm(text): see main.py."""
+    """`ui` has say(text), ask(prompt, echo) and confirm(text, ok): see main.py."""
 
     def __init__(self, target, keys, known, ui):
         self._target, self._keys, self._known, self._ui = target, keys, known, ui
@@ -61,6 +74,8 @@ class Connection:
         self._loaded = {}      # path -> key, so a passphrase is asked for once
         self.channel = None
         self.weak = []
+        self.legacy = target.legacy  # may be allowed on the way: see _transport
+        self._old_first = set()      # hops that needed that
 
     # --- from any thread ---
 
@@ -111,17 +126,28 @@ class Connection:
         return thing
 
     def _log_in(self, hop, through):
-        for sha2 in (False, True):
+        sha2, without = False, set()
+        while True:  # each time round with one thing fewer to try
             transport = self._transport(hop, through)
             try:
-                self._authenticate(transport, hop, sha2)
+                self._authenticate(transport, hop, sha2, without)
                 return transport
             except _WantsSha2:
-                transport.close()
-            except (SSHException, EOFError):
+                sha2 = True
+            except _Without as e:
+                without.add(e.method)
+                self._ui.say(f"{e}. Connecting again without that.")
+            except (SSHException, EOFError) as e:
                 self._check()
-                raise
-        raise AssertionError("unreachable")
+                raise Refused(f"{hop.host}: {self._ended(transport, str(e))}") from e
+            transport.close()
+            self._check()
+
+    @staticmethod
+    def _ended(transport, problem="the connection was closed"):
+        if transport.goodbye:
+            problem += f'. It said: "{transport.goodbye}"'
+        return problem
 
     def _transport(self, hop, through):
         """Connected, and the host key accepted."""
@@ -131,13 +157,14 @@ class Connection:
         # answer: rsa-sha2 signatures above all. With legacy ciphers allowed,
         # the old ones are then asked for first. Nothing has been sent yet that
         # could count as a login.
-        for old_first in (False, True) if self._target.legacy else (False,):
+        old_first = hop in self._old_first
+        while True:
             sock = self._socket(hop, through)
             transport = self._track(algorithms.Transport(sock))
             transport.auth_timeout = 600  # a person is answering
             transport.banner_timeout = NEGOTIATE_TIMEOUT
             algorithms.offer(transport, [key.get_name() for _, _, key in known],
-                             self._target.legacy, old_first)
+                             self.legacy, old_first)
             problem = None
             try:
                 transport.start_client(timeout=NEGOTIATE_TIMEOUT)
@@ -152,12 +179,26 @@ class Connection:
             transport.close()
             self._check()
             print(f"{hop.host}: {problem}")
-            why = algorithms.nothing_shared(transport, self._target.legacy)
-            if why or old_first or not self._target.legacy:
-                if not why and not self._target.legacy:
-                    problem += "\nIf it is an old device, check Allow legacy ciphers and try again."
+            why, helps = algorithms.nothing_shared(transport, self.legacy)
+            if helps:
+                self._ui.say(f"{hop.host}: {why}")
+                if not self._ui.confirm(f"{hop.host}: {why}\n\nThose are old, and no longer "
+                                        "considered safe. Allow them for this connection?",
+                                        "Allow"):
+                    raise Refused(f"{hop.host}: {why}\nCheck Allow legacy ciphers to connect.")
+                self._check()
+                self.legacy = True
+                continue
+            if why or old_first or not self.legacy:
+                if not why:
+                    problem = self._ended(transport, problem)
+                    if not self.legacy:
+                        problem += ("\nIf it is an old device, check Allow legacy ciphers "
+                                    "and try again.")
                 raise Refused(f"{hop.host}: {why or problem}")
             self._ui.say(f"{problem}. Trying again with the old algorithms first.")
+            old_first = True
+            self._old_first.add(hop)
         self._check_host_key(transport.get_remote_server_key(), name, known)
         return transport
 
@@ -225,25 +266,36 @@ class Connection:
         if known:
             text = (f"{name} is known, but not with a key of this type.\n\nThis one is\n{shown}\n\n"
                     "It did not offer the key it is known by.\n\n")
-        if not self._ui.confirm(text + "Trust it from now on?"):
+        if not self._ui.confirm(text + "Trust it from now on?", "Trust"):
             raise Closed()
         self._check()
         self._known.add(name, key)
 
     # --- logging in ---
 
-    def _authenticate(self, transport, hop, sha2):
+    def _authenticate(self, transport, hop, sha2, without):
         user = hop.user
-        try:
-            transport.auth_none(user)
-            return  # some old devices ask in the shell instead
-        except BadAuthenticationType as e:
-            allowed = e.allowed_types
-        if "publickey" in allowed and self._keys:
+        if "none" in without:
+            allowed = ["publickey", "keyboard-interactive", "password"]
+        else:
+            try:
+                transport.auth_none(user)
+                return  # some old devices ask in the shell instead
+            except BadAuthenticationType as e:
+                allowed = e.allowed_types
+                print(f"{hop.host}: {user} may log in by: {', '.join(allowed) or 'nothing'}")
+            except AuthenticationException:
+                self._check()
+                if transport.is_active():
+                    raise
+                raise _Without("none", self._ended(
+                    transport, f"{hop.host} hung up when asked how to log in")) from None
+        offered = [a for a in allowed if a != "publickey"]
+        if "publickey" in allowed and self._keys and "publickey" not in without:
             allowed = self._with_keys(transport, hop, sha2, allowed)
             if allowed is None:
                 return
-        allowed = [a for a in allowed if a != "publickey"]
+        allowed = [a for a in allowed if a != "publickey" and a not in without]
         tries = 0
         while True:
             self._check()
@@ -260,6 +312,9 @@ class Connection:
                 secret = self._ui.ask(f"{user}@{hop.host}'s password: ", False)
                 login = lambda: transport.auth_password(user, secret, fallback=False)
             else:
+                if offered:
+                    raise Refused(f"{hop.host} hung up at each way to log in that it has: "
+                                  f"{', '.join(offered)}")
                 raise Refused(f"{hop.host} takes only a key, and " +
                               ("accepted none of them" if self._keys else "none was to be tried"))
             try:
@@ -271,7 +326,11 @@ class Connection:
                 continue
             except AuthenticationException:
                 self._check()
-                if "keyboard-interactive" in allowed and not asked and transport.is_active():
+                interactive = "keyboard-interactive" in allowed
+                if interactive and not asked and not transport.is_active():
+                    raise _Without("keyboard-interactive", self._ended(
+                        transport, f"{hop.host} hung up instead of asking for a password")) from None
+                if interactive and not asked:
                     # Offered, and refused without a question: not set up
                     # there. Nothing was typed, so it is no try.
                     allowed = [a for a in allowed if a != "keyboard-interactive"]
@@ -280,9 +339,14 @@ class Connection:
                                       "and asked nothing") from None
                     continue
                 tries += 1
+                how = "keyboard-interactive" if interactive else "password"
+                if not transport.auth_handler.refused:
+                    # Not known to be wrong, then: say what is known.
+                    raise Refused(self._ended(
+                        transport, f"{hop.host} hung up during the {how} login for {user}")) from None
                 # It ends the connection itself after its own limit.
                 if tries >= PASSWORD_TRIES or not transport.is_active():
-                    raise Refused(f"{hop.host} did not accept the login for {user}") from None
+                    raise Refused(f"{hop.host} did not accept the {how} login for {user}") from None
                 self._ui.say("Not accepted. Try again.")
                 continue
             if not more:
@@ -301,7 +365,7 @@ class Connection:
             if sha2 and not guessing:
                 continue  # refused on the first connection
             transport.disabled_algorithms = (
-                {"pubkeys": list(algorithms.RSA_SHA2)} if guessing and not sha2 else {})
+                {"pubkeys": ["ssh-rsa"] if sha2 else list(algorithms.RSA_SHA2)} if guessing else {})
             try:
                 more = transport.auth_publickey(hop.user, key)
                 return more or None
@@ -310,8 +374,12 @@ class Connection:
                 if guessing and not sha2:
                     raise _WantsSha2() from None
                 if not transport.is_active():
-                    raise Refused(f"{hop.host} closed the connection after {path}") from None
+                    raise self._keys_done(transport, hop, path, allowed) from None
         return [a for a in allowed if a != "publickey"]
+
+    def _keys_done(self, transport, hop, path, allowed):
+        why = self._ended(transport, f"{hop.host} hung up after the key {path}")
+        return _Without("publickey", why) if set(allowed) - {"publickey"} else Refused(why)
 
     def _is_locked(self, path):
         path = pathlib.Path(path).expanduser()
