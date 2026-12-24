@@ -517,6 +517,7 @@ void MainWindow::setTrafficLogging(bool on) {
     // and checks the action as it goes; debugpy's own log directory is read
     // at each start.
     disconnect(lspTrafficConn_);
+    for (PluginTab *t : pluginTabs()) t->setTrafficLogged(on);
     const int logIndex = panel_->indexOf(debugLog_);
     if (on) {
         if (logIndex < 0)
@@ -548,7 +549,14 @@ void MainWindow::closeEvent(QCloseEvent *e) {
             return;
         }
     }
+    if (!mayClosePlugins(pluginTabs())) {
+        e->ignore();
+        return;
+    }
     stopAll();
+    // Politely, so that one can close its database; there is no event loop
+    // after this to do it later.
+    for (PluginTab *t : pluginTabs()) t->client()->stopAndWait(1500);
     for (TerminalTab *t : terminals()) t->terminate();
     QSettings s = appState();
     s.setValue("geometry", saveGeometry());
@@ -582,6 +590,7 @@ void MainWindow::setEditorZoom(int points) {
         appState().setValue("editorZoom", points);
         const QFont f = editorFont();
         for (EditorWidget *e : std::as_const(editors_)) e->setEditorFont(f);
+        for (PluginTab *t : pluginTabs()) t->setEditorFont(f);
     }
     statusBar()->showMessage(tr("Editor font: %1 pt").arg(editorFont().pointSizeF()), 3000);
 }
@@ -595,6 +604,7 @@ void MainWindow::applyFonts() {
     QApplication::setFont(AppSettings::resolve(settings_.uiFontSpec(), baseUiFont_));
     const QFont ed = editorFont();
     for (EditorWidget *e : std::as_const(editors_)) e->setEditorFont(ed);
+    for (PluginTab *t : pluginTabs()) t->setEditorFont(ed);
     const QFont term = terminalFont();
     for (QWidget *w : {static_cast<QWidget *>(console_), static_cast<QWidget *>(debugLog_)})
         w->setFont(term);
@@ -652,6 +662,7 @@ void MainWindow::applyEditorColors(bool dark) {
     for (RunInstance *inst : std::as_const(runs_))
         if (inst->links) inst->links->setDark(dark);
     if (structure_) structure_->setDark(dark);
+    for (PluginTab *t : pluginTabs()) t->setLook({grammar_.get(), palette_, editorFont(), dark});
     if (muteLabel_)
         muteLabel_->setStyleSheet(QStringLiteral("color: %1").arg(messagecolors::error(dark).name()));
     for (EditorWidget *ed : std::as_const(editors_)) showSquiggles(ed);

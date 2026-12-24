@@ -32,8 +32,9 @@ def label(text, id=None):
     return _part("label", id, text=text)
 
 
-def button(id, text):
-    return _part("button", id, text=text)
+def button(id, text, runs=None):
+    """`runs` names an editor: a click is then that editor's `run` event."""
+    return _part("button", id, text=text, runs=runs)
 
 
 def field(name, label=None, kind="text", value=None, choices=None):

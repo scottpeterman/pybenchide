@@ -42,8 +42,9 @@ PROTOCOL = 1
 
 
 class Event:
-    """What the user did. What it carries depends on the part: event.text and
-    event.selection from an editor, event.values from a form, event.node from
+    """What the user did. What it carries depends on the part: event.text,
+    event.selection and event.cursor (characters before the caret) from an
+    editor, event.values from a form, event.node from
     a tree, event.row from a table, event.item from a menu."""
 
     def __init__(self, id, name, data):

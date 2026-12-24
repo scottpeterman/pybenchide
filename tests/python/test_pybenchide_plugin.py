@@ -64,9 +64,15 @@ class Example(PluginCase):
                          (200, [0, "edge0"], True))
         self.assertEqual(app.rows("result", 2400), [[i, f"edge{i}"] for i in range(2400, 2500)])
         self.assertFalse(app.page("result", 2400)["more"])
-        self.assertFalse(app.page("result", 2300, 200)["more"])
         self.assertEqual(app.rows("result", 0, 1), [[0, "edge0"]])  # back again
-        self.assertEqual(app.rows("result", 9000), [])
+        self.assertEqual(app.page("result", 9000), {"rows": [], "count": 2500, "more": False})
+
+    def test_a_page_far_ahead_says_how_many_rows_there_are(self):
+        app = self.open(SCRATCH)
+        app.event("query", "run", text="with recursive n(i) as (select 0 union all select i+1 "
+                                       "from n where i < 99999) select i from n")
+        page = app.page("result", 50000, 10)
+        self.assertEqual((page["rows"][0], page["count"], page["more"]), ([50000], 50011, True))
 
     def test_an_error_is_the_answer_and_the_plugin_lives(self):
         app = self.open(SCRATCH)

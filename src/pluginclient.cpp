@@ -147,6 +147,9 @@ void PluginClient::refuse(const QJsonValue &id, const QString &why) {
 
 void PluginClient::onInitialized(const QJsonObject &result) {
     pythonVersion_ = result.value("python").toString();
+    if (!plugin_.allowsPython(pythonVersion_))
+        fail(tr("%1 needs Python %2, and was started with %3")
+                 .arg(peerName(), plugin_.python, pythonVersion_));
 }
 
 void PluginClient::onRequest(const QJsonValue &id, const QString &method,

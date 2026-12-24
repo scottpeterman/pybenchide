@@ -63,6 +63,7 @@
 #include "breakpointswindow.h"
 #include "interpreterpicker.h"
 #include "grammarpath.h"
+#include "plugintab.h"
 #include "projecttree.h"
 #include "recents.h"
 #include "runconfigdialog.h"

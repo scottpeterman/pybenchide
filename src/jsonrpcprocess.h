@@ -38,8 +38,12 @@ public:
     // shutdown, then exit, then a kill if the process has not gone in two
     // seconds. Safe when nothing runs.
     void stop();
+    // The same without an event loop, for when the app is quitting. Blocks for
+    // at most `ms`, then kills it.
+    void stopAndWait(int ms);
 
     State state() const { return state_; }
+    qint64 processId() const { return process_.processId(); }
     // Why the last start failed or the process ended.
     QString lastError() const { return lastError_; }
 

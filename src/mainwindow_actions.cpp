@@ -344,6 +344,7 @@ void MainWindow::buildActions() {
     newTermAct_->setShortcuts({QKeySequence(ctl | Qt::SHIFT | Qt::Key_QuoteLeft),
                                QKeySequence(ctl | Qt::SHIFT | Qt::Key_AsciiTilde)});
     newTermAct_->setShortcutContext(Qt::ApplicationShortcut);
+    buildPluginMenu(view);
     view->addSeparator();
 
     QMenu *help = menuBar()->addMenu(tr("&Help"));

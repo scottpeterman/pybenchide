@@ -95,7 +95,7 @@ void JsonRpcProcess::launch(const QString &program, const QStringList &args,
             return;
         }
         onInitialized(result.toObject());
-        setState(State::Ready);
+        if (!failing_) setState(State::Ready);
     });
     initMessage_ = QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", "initialize"},
                                {"params", initParams}};
@@ -120,6 +120,15 @@ void JsonRpcProcess::stop() {
     QTimer::singleShot(2000, this, [this, run = run_] {
         if (run == run_ && stopping_ && process_.state() != QProcess::NotRunning) process_.kill();
     });
+}
+
+void JsonRpcProcess::stopAndWait(int ms) {
+    stop();
+    // Reads as it waits, so the answer to shutdown is handled and exit sent.
+    if (process_.state() != QProcess::NotRunning && !process_.waitForFinished(ms)) {
+        process_.kill();
+        process_.waitForFinished(1000);
+    }
 }
 
 int JsonRpcProcess::request(const QString &method, const QJsonObject &params, Callback callback) {

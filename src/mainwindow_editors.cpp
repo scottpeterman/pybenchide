@@ -267,7 +267,7 @@ bool MainWindow::closeTabs(const QList<EditorWidget *> &eds) {
 }
 
 void MainWindow::closeTab(int index) {
-    if (auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(index))) closeTabs({ed});
+    if (QWidget *w = tabs_->widget(index)) closeAnyTabs({w});
 }
 
 bool MainWindow::reopenClosedTab() {
@@ -284,29 +284,35 @@ bool MainWindow::reopenClosedTab() {
 }
 
 QMenu *MainWindow::buildTabMenu(int index) {
-    auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(index));
-    if (!ed) return nullptr;
+    QWidget *tab = tabs_->widget(index);
+    auto *ed = qobject_cast<EditorWidget *>(tab);
+    auto *plugin = qobject_cast<PluginTab *>(tab);
+    if (!ed && !plugin) return nullptr;
     auto *menu = new QMenu(this);
     menu->setObjectName("tabMenu");
-    QList<EditorWidget *> all, others, right;
+    QList<QWidget *> all, others, right;
     for (int i = 0; i < tabs_->count(); ++i) {
-        auto *e = qobject_cast<EditorWidget *>(tabs_->widget(i));
-        if (!e) continue;
+        QWidget *e = tabs_->widget(i);
         all << e;
         if (i != index) others << e;
         if (i > index) right << e;
     }
-    const auto add = [&](const QString &text, const char *name, const QList<EditorWidget *> &eds) {
-        QAction *a = menu->addAction(text, this, [this, eds] { closeTabs(eds); });
+    const auto add = [&](const QString &text, const char *name, const QList<QWidget *> &eds) {
+        QAction *a = menu->addAction(text, this, [this, eds] { closeAnyTabs(eds); });
         a->setObjectName(QString::fromLatin1(name));
         a->setEnabled(!eds.isEmpty());
     };
-    add(tr("Close"), "tabClose", {ed});
+    add(tr("Close"), "tabClose", {tab});
     add(tr("Close Others"), "tabCloseOthers", others);
     add(tr("Close to the Right"), "tabCloseRight", right);
     add(tr("Close All"), "tabCloseAll", all);
     menu->addAction(reopenTabAct_);
     menu->addSeparator();
+    if (plugin) {
+        menu->addAction(tr("Restart %1").arg(plugin->plugin().name), plugin, &PluginTab::start)
+            ->setObjectName("tabRestartPlugin");
+        return menu;
+    }
     const QString path = pathOf(ed);
     menu->addAction(tr("Copy Path"), this, [path] {
         QApplication::clipboard()->setText(QDir::toNativeSeparators(path));
@@ -348,10 +354,12 @@ bool MainWindow::closeAllTabs() {
     QList<EditorWidget *> all;
     for (int i = 0; i < tabs_->count(); ++i)
         if (auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(i))) all << ed;
-    if (!mayDiscard(all)) return false;
+    if (!mayDiscard(all) || !mayClosePlugins(pluginTabs())) return false;
     while (tabs_->count() > 0)
         if (auto *ed = qobject_cast<EditorWidget *>(tabs_->widget(0)))
             forceCloseEditor(ed);
+        else if (auto *plugin = qobject_cast<PluginTab *>(tabs_->widget(0)))
+            forceClosePlugin(plugin);
         else
             tabs_->removeTab(0);
     closedTabs_.clear();  // another project's, from here on

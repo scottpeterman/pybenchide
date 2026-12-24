@@ -81,8 +81,10 @@ class Source:
         # One more than asked for, to know whether there are more.
         self.fill(offset + limit + 1, cancelled)
         rows = self._rows[offset:offset + limit]
-        return {"rows": [[cell(v) for v in r] for r in rows],
-                "more": len(self._rows) > offset + limit}
+        # `count` is how many rows there are to scroll through so far. Asking
+        # for a page far ahead reads up to it, and says how far that got.
+        return {"rows": [[cell(v) for v in r] for r in rows], "count": len(self._rows),
+                "more": not self._done}
 
     def value(self, row, col):
         return whole(self._rows[row][col])
