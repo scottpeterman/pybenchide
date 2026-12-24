@@ -2,6 +2,17 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## 0.9.1 (2026-12-24)
+
+**SSH plugin 0.2.0**
+
+- **Make and manage sessions.** New Session adds one, filled in from the connection you just made if it isn't saved yet. Right-click a session to edit, duplicate or delete it, or a folder to rename or delete it. The first one starts a session file by itself; New File and Open File use another.
+- **The file stays good for other apps.** Fields the plugin doesn't use, such as `credsid` and `DeviceType`, are kept. A file that another program changes is read again, and never written over.
+- **Edit as Text** opens the session file in the editor. Saving it there updates the sessions.
+- A first connection starts at the top of the terminal instead of partway down.
+
+**Updating the plugin:** download `pybenchide-plugin-ssh-0.2.0.zip` and add it in View → Plugins → Manage Plugins. It replaces the old one and keeps its settings. It works in 0.9.0 too.
+
 ## 0.9.0 (2026-12-23)
 
 **New**

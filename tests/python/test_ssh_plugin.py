@@ -2,6 +2,7 @@
 it is for. Needs what plugins/ssh/plugin.json requires; skipped without it.
 """
 import contextlib
+import dataclasses
 import importlib.util
 import io
 import json
@@ -643,6 +644,76 @@ class Ssh(PluginCase):
         self.assertEqual(device.tried, [])
         self.assertNotIn("password:", self.said())
 
+    def test_making_and_managing_sessions(self):
+        def names(folder=None):
+            return [n["text"] for n in self.app.children("sessions", folder)]
+
+        def visible():
+            return [n for n in ("connect", "settings", "session", "folder", "cancel")
+                    if self.app.parts[n].get("visible")]
+
+        def item(folder, i, what):
+            return self.app.event("sessions", "menu", item=what,
+                                  node=self.app.children("sessions", folder)[i]["key"])
+        # Typed in and connected to, then kept.
+        device = self.device()
+        self.connect(device, login="Password")
+        self.enter("password: ", "ok")
+        self.up()
+        self.app.event("add", "click")
+        self.assertEqual(visible(), ["session", "cancel"])
+        form = dict(self.app.parts["session"]["values"])
+        self.assertEqual((form["host"], form["login"]), (device.where, "Password"))
+        self.app.event("session", "submit", values={**form, "name": "denver1", "folder": "Denver"})
+        path = self.tmp / "data" / "sessions.yaml"
+        self.assertTrue(path.is_file())
+        self.assertEqual((names(), names("Denver")), (["Denver"], ["denver1 (127.0.0.1)"]))
+        self.assertEqual(visible(), [])
+        self.assertNotIn("ok", path.read_text())
+        # A duplicate, moved to a new folder.
+        item("Denver", 0, "Duplicate\u2026")
+        form = dict(self.app.parts["session"]["values"])
+        self.assertEqual(form["name"], "denver1 copy")
+        self.app.event("session", "submit", values={**form, "name": "tampa1", "folder": "Tampa"})
+        item("Tampa", 0, "Edit\u2026")
+        form = dict(self.app.parts["session"]["values"])
+        for wrong in ({"host": "a b"}, {"jump": "x:99999"}, {"key": "/no/such/key"}):
+            with self.assertRaises(RpcError):
+                self.app.event("session", "submit", values={**form, **wrong})
+        self.assertEqual(visible(), ["session", "cancel"])  # with what was typed
+        self.app.event("session", "submit", values={**form, "legacy": "Allow"})
+        self.assertIn("legacy: true", path.read_text())
+        self.app.event("sessions", "menu", node="Tampa", item="Rename Folder\u2026")
+        self.app.event("folder", "submit", values={"name": "Florida"})
+        self.assertEqual(names(), ["Denver", "Florida"])
+        # Written elsewhere: seen by itself.
+        path.write_text(path.read_text().replace("tampa1", "tampa9"))
+        self.app.wait(lambda: "read again" in self.app.tab["status"], 10, "the new file")
+        self.assertEqual(names("Florida"), ["tampa9 (127.0.0.1)"])
+        # Comments are not lost without asking.
+        self.app.tab["status"] = ""
+        path.write_text("# mine\n" + path.read_text())
+        self.app.wait(lambda: "read again" in self.app.tab["status"], 10, "the new file")
+        self.app.answers["host/confirm"] = lambda p: p["ok"] == "Delete"
+        item("Florida", 0, "Delete\u2026")
+        self.assertTrue(path.read_text().startswith("# mine"))
+        self.app.answers["host/confirm"] = True
+        item("Florida", 0, "Delete\u2026")
+        self.assertEqual(names("Florida"), [])
+        self.assertTrue((self.tmp / "data" / "sessions.yaml.bak").read_text().startswith("# mine"))
+        self.app.event("sessions", "menu", node="Florida", item="Delete Folder\u2026")
+        self.assertEqual(names(), ["Denver"])
+        # Another file, and not over one that is there.
+        self.app.answers["host/pickFile"] = str(self.tmp / "other")
+        self.app.event("newfile", "click")
+        self.assertEqual(names(), [])
+        self.assertTrue((self.tmp / "other.yaml").is_file())
+        with self.assertRaises(RpcError):
+            self.app.event("newfile", "click")
+        self.app.answers["host/openFile"] = None
+        self.app.event("text", "click")
+        self.assertEqual(self.app.asked[-1][1]["path"], str(self.tmp / "other.yaml"))
+
     def test_a_changed_key_is_refused_and_can_be_forgotten(self):
         device = self.device(host_key=USER_KEY)
         name = hostkeys.name_for("127.0.0.1", device.port)
@@ -817,10 +888,120 @@ class Files(unittest.TestCase):
             self.assertEqual([t.direct for t in got], [False, False, True])
             self.assertEqual([t.legacy for t in got], [None, None, True])
             self.assertNotIn("secret", repr(got))
-            for bad in ("a: [", "just text", "[]", "- {folder: x, sessions: [{host: a, port: x}]}"):
+            for bad in ("a: [", "just text", "- {folder: x, sessions: [{host: a, port: x}]}"):
                 path.write_text(bad)
                 with self.assertRaises(ValueError):
                     sessions.load(path)
+
+    SHARED = """\
+- folder_name: 0 - linux
+  sessions:
+  - DeviceType: linux
+    Model: ''
+    SerialNumber: ''
+    credsid: '1'
+    display_name: denver1
+    host: 192.0.2.8
+    port: '22'
+- folder_name: lab
+  sessions:
+  - DeviceType: cisco_ios
+    credsid: '1'
+    password: hunter2
+    display_name: lab-core-1
+    host: 192.0.2.1
+    port: '22'
+  - just: a note
+"""
+
+    def book(self, text):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = pathlib.Path(d.name) / "s.yaml"
+        path.write_text(text)
+        return sessions.Book(path)
+
+    def test_an_edit_changes_nothing_else_in_the_file(self):
+        book = self.book(self.SHARED)
+        if os.name != "nt":
+            book.path.chmod(0o640)
+        r = dataclasses.replace
+        core = book.targets[1]
+        book.edit(1, core)  # nothing: not a byte
+        self.assertEqual(book.path.read_text(), self.SHARED)
+        book.edit(1, r(core, hop=sessions.Hop("192.0.2.1", 2222, "scott"), legacy=True,
+                       password_only=True, jump=sessions.Hop("bastion", 22, "ops")))
+        self.assertEqual(book.path.read_text(), self.SHARED.replace(
+            "192.0.2.1\n    port: '22'\n",
+            "192.0.2.1\n    port: '2222'\n    username: scott\n    jump_host: bastion\n"
+            "    jump_username: ops\n    auth: password\n    legacy: true\n"))
+        self.assertIn(1, book.targets)  # still itself
+        book.edit(1, core)  # and all of it back
+        self.assertEqual(book.path.read_text(), self.SHARED)
+        if os.name != "nt":
+            self.assertEqual(book.path.stat().st_mode & 0o777, 0o640)
+        self.assertEqual([p.name for p in book.path.parent.iterdir()], ["s.yaml"])
+
+    def test_adding_moving_and_deleting(self):
+        import yaml
+        book = self.book(self.SHARED)
+        r = dataclasses.replace
+        book.add(r(book.targets[1], name="lab-core-2"), like=1)
+        book.add(sessions.Target(sessions.Hop("2001:db8::1"), "v6", "new site"))
+        book.edit(0, r(book.targets[0], folder="lab"))
+        data = yaml.safe_load(book.path.read_text())
+        self.assertEqual([f["folder_name"] for f in data], ["0 - linux", "lab", "new site"])
+        self.assertEqual(data[0]["sessions"], [])
+        self.assertEqual(data[1]["sessions"][1], {"just": "a note"})
+        self.assertEqual(data[1]["sessions"][2]["credsid"], "1")  # the duplicate has it too
+        self.assertEqual(data[1]["sessions"][3]["DeviceType"], "linux")
+        self.assertEqual(data[2]["sessions"],
+                         [{"display_name": "v6", "host": "2001:db8::1", "port": "22"}])
+        book.rename_folder("lab", "bench")
+        with self.assertRaises(ValueError):
+            book.rename_folder("bench", "new site")
+        self.assertEqual(book.folders, ["0 - linux", "bench", "new site"])
+        for number in [n for n, t in book.targets.items() if t.name == "lab-core-2"]:
+            book.remove(number)
+        book.remove_folder("0 - linux")
+        self.assertEqual([t.name for t in book.targets.values()], ["lab-core-1", "denver1", "v6"])
+        with self.assertRaises(ValueError):
+            book.remove(999)
+
+    def test_a_file_that_changed_meanwhile_is_not_written_over(self):
+        book = self.book(self.SHARED)
+        theirs = self.SHARED.replace("denver1", "denver9")
+        book.path.write_text(theirs)
+        with self.assertRaises(sessions.Changed):
+            book.remove(1)
+        self.assertEqual(book.path.read_text(), theirs)
+        self.assertIn("denver9", [t.name for t in book.targets.values()])
+        self.assertEqual(book.targets[1].name, "lab-core-1")  # has kept its number
+        book.remove(1)
+        self.assertNotIn("lab-core-1", book.path.read_text())
+        # One that can't be read is said once, and the sessions stay.
+        book.path.write_text("- folder: [")
+        with self.assertRaises(ValueError):
+            book.reread()
+        self.assertFalse(book.reread())
+        self.assertEqual(len(book.targets), 1)
+
+    def test_other_shapes_of_file(self):
+        book = self.book("base: &b {host: r1, port: 22}\nfolders:\n- folder: a\n  sessions: [*b, *b]\n"
+                         "- {folder: b, sessions: }\n")
+        first, second = book.targets
+        r = dataclasses.replace
+        book.edit(first, r(book.targets[first], name="one"))
+        self.assertEqual([t.name for t in book.targets.values()], ["one", "r1"])
+        book.rename_folder("b", "c")
+        self.assertIn("folder: c", book.path.read_text())
+        self.assertTrue(book.path.read_text().startswith("base:"))
+        empty = self.book("")
+        empty.add(sessions.Target(sessions.Hop("r1"), "r1", "x"))
+        self.assertEqual(len(sessions.load(empty.path)), 1)
+        with self.assertRaises(FileExistsError):
+            sessions.Book.create(empty.path)
+        self.assertTrue(self.book("# mine\n- folder: a\n").has_comments())
 
     def test_known_hosts_patterns(self):
         with tempfile.TemporaryDirectory() as d:

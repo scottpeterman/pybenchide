@@ -31,6 +31,7 @@
 #include "acedqt/editorwidget.h"
 #include "debugsession.h"
 #include "mainwindow.h"
+#include "pluginsetupdialog.h"
 #include "plugintab.h"
 #include "plugintable.h"
 #include "qtpyte/terminalwidget.h"
@@ -479,6 +480,16 @@ TEST(readme_plugin_screenshots) {
     put(dir.filePath("sessions.yaml"), yaml);
     Window t;
     quiet(t.w);
+    // Its packages first, from PyPI.
+    QString why;
+    CHECK(t.w.linkPlugin(QStringLiteral(PYBENCHIDE_PLUGINS "/ssh"), &why));
+    if (!t.w.openPlugin("ssh") && t.w.pluginSetupDialog()) {
+        QPushButton *go = t.w.pluginSetupDialog()->goButton();
+        CHECK(waitFor([&] { return go->isEnabled(); }, 30000));
+        go->click();
+        CHECK(waitFor([&] { return !t.w.pluginTabs().isEmpty(); }, 120000));
+    }
+    for (PluginTab *opened : t.w.pluginTabs()) delete opened;
     if (!t.open(QStringLiteral(PYBENCHIDE_PLUGINS "/ssh"), "ssh")) { CHECK(false); return; }
     t.tab->setHostHandler([&](const QString &m, const QJsonObject &, QJsonValue *r) {
         *r = m == "host/pickFile" ? QJsonValue(dir.filePath("sessions.yaml")) : QJsonValue(true);
@@ -494,12 +505,19 @@ TEST(readme_plugin_screenshots) {
     CHECK(waitFor([&] { return term->screenText().contains("password:"); }, 20000));
     term->send("demo\r");
     CHECK(waitFor([&] { return term->screenText().contains("denver1#"); }, 20000));
+    // From the top, whatever the layout did before.
+    CHECK(term->screenText().trimmed().startsWith("Connecting") && !term->screenText().startsWith("\n"));
     for (const char *c : {"show version", "show ip bgp summary", "show lldp neighbors"}) {
         term->send(QString::fromLatin1(c) + "\r");
         pump(300);
     }
     pump(400);
     t.w.grab().save(shot + "-plugin-ssh.png");
+    t.part<QPushButton>("add")->click();
+    CHECK(waitFor([&] { return t.tab->part("session")->isVisible(); }, 5000));
+    CHECK(t.tab->part("session")->findChild<QLineEdit *>("field:folder")->text() == "Denver");
+    pump(300);
+    t.w.grab().save(shot + "-plugin-ssh-session.png");
     device.kill();
     device.waitForFinished(5000);
 }
