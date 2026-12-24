@@ -60,7 +60,7 @@ Early, and in daily use on real network automation scripts. CI builds, tests and
 - [Raspberry Pi](docs/RASPBERRY-PI.md): installing, building and what it has run on
 - [Building](docs/BUILDING.md): building, packaging and tests
 - [Internals](docs/INTERNALS.md): how the code is put together
-- [Plugins](docs/PLUGINS.md): SQL Bench and SSH, how to add them, and the design
+- [Plugins](docs/PLUGINS.md): SQL Bench, SSH and SFTP, how to add them, and the design
 - [Changelog](CHANGELOG.md): what changed in each release
 - [Examples](examples/README.md): scripts for trying the debugger
 

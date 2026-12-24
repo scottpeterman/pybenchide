@@ -9,7 +9,6 @@ import getpass
 import json
 import os
 import pathlib
-import queue
 import threading
 import time
 import traceback
@@ -19,7 +18,8 @@ from pybenchide_plugin import (Plugin, RpcError, button, column, field, form, la
 
 import hostkeys
 import sessions
-from connection import DEFAULT_KEYS, Closed, Connection, Refused
+from connection import PASSWORD, Closed, Connection, Refused, settle
+from prompter import Prompter, clean
 
 plugin = Plugin()
 
@@ -27,63 +27,12 @@ CONNECT, WITH_PASSWORD, WITH_LEGACY, FORGET = (
     "Connect", "Connect with Password", "Connect with Legacy Ciphers", "Forget Host Key")
 EDIT, DUPLICATE, DELETE = "Edit\u2026", "Duplicate\u2026", "Delete\u2026"
 NEW_HERE, RENAME, DELETE_FOLDER = "New Session\u2026", "Rename Folder\u2026", "Delete Folder\u2026"
-LOGINS = KEY_FIRST, PASSWORD = "Key, then password", "Password"
+KEY_FIRST = "Key, then password"
+LOGINS = KEY_FIRST, PASSWORD
 # For a saved session, which can leave it to Defaults.
 SESSION_LOGINS = {None: "As in Defaults", False: KEY_FIRST, True: PASSWORD}
 SESSION_LEGACY = {None: "As in Defaults", True: "Allow", False: "Don't allow"}
 LOOK_EVERY = 2  # seconds, for whether the session file was changed elsewhere
-
-
-class Prompter:
-    """Reads a line typed in the terminal."""
-
-    def __init__(self, term):
-        self._term = term
-        self._keys = queue.SimpleQueue()
-        self.active = False
-
-    def feed(self, data):
-        self._keys.put(data)
-
-    def ask(self, prompt, echo, given_up):
-        self._term.write(prompt)
-        self.active = True
-        line = bytearray()
-        try:
-            while True:
-                try:
-                    data = self._keys.get(timeout=0.2)
-                except queue.Empty:
-                    if given_up():
-                        raise Closed() from None
-                    continue
-                for i, b in enumerate(data):
-                    if b in (10, 13):
-                        self._term.write("\r\n")
-                        rest = data[i + 1:].lstrip(b"\n")
-                        if rest:  # a paste with the next answer in it
-                            self._keys.put(rest)
-                        return line.decode("utf-8", "replace")
-                    if b in (3, 4):  # Ctrl+C, Ctrl+D
-                        self._term.write("^C\r\n")
-                        raise Closed()
-                    if b in (8, 127):
-                        if line:
-                            while line and line[-1] & 0xC0 == 0x80:
-                                line.pop()
-                            line.pop()
-                            if echo:
-                                self._term.write("\b \b")
-                    elif b == 21:  # Ctrl+U
-                        if echo:
-                            self._term.write("\b \b" * len(line.decode("utf-8", "replace")))
-                        line.clear()
-                    elif b >= 32:
-                        line.append(b)
-                        if echo:
-                            self._term.write(bytes([b]))
-        finally:
-            self.active = False
 
 
 class Screen:
@@ -115,26 +64,7 @@ class Session:
         self.ctx, self.target = ctx, target
         self.term = ctx.terminal("term")
         self.prompter = Prompter(self.term)
-        user = ctx.settings.get("user") or getpass.getuser()
-        jump = target.jump
-        if jump is None and not target.direct:
-            jump = sessions.parse_jump(ctx.settings.get("jump", ""))[0]
-
-        def named(hop):
-            return hop if hop is None or hop.user else sessions.Hop(hop.host, hop.port, user)
-        self.where = sessions.Target(named(target.hop), target.name, target.folder,
-                                     target.key_file, named(jump), target.password_only,
-                                     bool(ctx.settings.get("legacy")) if target.legacy is None
-                                     else target.legacy)
-        key = target.key_file or ctx.settings.get("key")
-        password_only = target.password_only
-        if password_only is None:
-            password_only = ctx.settings.get("login") == PASSWORD and not target.key_file
-        if password_only:
-            keys = []
-        else:
-            keys = [key] if key else [k for k in DEFAULT_KEYS
-                                      if pathlib.Path(k).expanduser().is_file()]
+        self.where, keys = settle(target, ctx.settings)
         self.connection = Connection(self.where, keys, ctx.known, self)
         self.channel = None
         self.over = False
@@ -217,11 +147,6 @@ class Session:
             self.say(f"Not connected to {hop}. Enter connects again.")
         except RpcError:
             pass
-
-
-def clean(text):
-    """A server's words without anything the terminal would act on."""
-    return "".join(c for c in text if c == "\n" or c.isprintable())
 
 
 # --- the tab ---

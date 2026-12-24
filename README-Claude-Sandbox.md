@@ -92,6 +92,8 @@ These write `/tmp/shot.png` (paused inside `add()`, with variables and watches f
 - **The plugin module's Python tests** run inside the suite (`plugin_module_python_tests`). By themselves, in three seconds: `python3 -m unittest discover -s tests/python`. A new file in `resources/python/pybenchide_plugin` has to be added to `resources/resources.qrc`, or the app ships without it; a test compares the two.
 - **The SSH plugin's tests** (`tests/python/test_ssh_plugin.py`) run against servers made with paramiko itself, and are skipped without paramiko and PyYAML. For a real server: `apt-get install openssh-server`, then `/usr/sbin/sshd -f /dev/null -p 2222 -h KEY` with a key from `ssh-keygen`.
 
+- **`plugins/sftp` has copies of five of `plugins/ssh`'s files.** Edit the ones in `plugins/ssh`, copy them over, and raise both versions; `tests/python/test_sftp_plugin.py` has the command, and fails when they differ. Its picture needs a server: `PYBENCHIDE_SHOT_SFTP="user@127.0.0.1:2222 KEY HERE THERE" PYBENCHIDE_SHOT=/tmp/shot ./build/pybenchide_tests sftp_plugin_screenshot`.
+
 ## 5. What the sandbox cannot tell you
 
 - Real mouse and keyboard routing. The tests send synthetic events.

@@ -50,6 +50,7 @@ src/pluginterminal.h a plugin as the far end of anytermqt's terminal
 src/terminalkeys.*   the keys a terminal gets before Qt and the shortcuts do
 plugins/sqlbench/    SQL Bench, the first reference plugin (Python)
 plugins/ssh/         the SSH plugin, the second (Python, paramiko)
+plugins/sftp/        the SFTP plugin; five of its files are copies of plugins/ssh's, and a test compares them
 resources/python/pybenchide_plugin/  the plugin's side of it, compiled in as a resource
 src/lspclient.*      LSP on top of it: starting jedi-language-server or ruff, and what initialize offers
 src/languageservice.* the editors' side of LSP: document sync, definition, references, diagnostics

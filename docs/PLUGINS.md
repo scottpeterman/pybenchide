@@ -30,6 +30,17 @@ For old gear, check **Allow legacy ciphers** in New or Defaults, choose **Connec
 
 ![SSH: a terminal on a made-up switch, with the sessions in folders](../screenshots/pybenchide-plugin-ssh.png)
 
+**SFTP** (`plugins/sftp`) copies files and folders to and from a server. Connect with **Sessions**, which lists the SSH plugin's sessions if that is installed, or by typing an address. It logs in as the SSH plugin does and asks its questions in the strip at the bottom, where a copy's progress is shown too.
+
+- **Upload** and **Download** copy what is selected on one side to the folder selected on the other, and say beside the button what that is. A double click copies a file, or opens a folder. The same is on the right-click menu.
+- One file or one folder at a time. Folders can be opened during a copy, and **Stop the Copy** ends it, keeping the files that are done.
+- If files are there already, it asks whether to replace them all, or to copy only the rest.
+- A file is written as `NAME.part` and renamed when it is whole, so a copy that fails or is stopped leaves the old one as it was. That takes room for both on the far end. Permissions and times are kept, except that Windows has no permissions to keep.
+- Links to files are copied as the file. Links to folders inside a folder are left out, and listed.
+- The server needs an SFTP subsystem. If a device has only SCP, the plugin logs in, says there is no SFTP and disconnects.
+
+![SFTP: a zip uploaded to the selected folder of a server](../screenshots/pybenchide-plugin-sftp.png)
+
 **Working on a plugin?** **Link Folder** uses it where it is, so Restart in its tab picks up an edit or a `git pull`. Its packages are installed for it just the same, outside its folder. If its `requires` has changed by the next start, you are asked before they are installed again.
 
 `scripts/package-plugins.sh` makes the release's zips, in `dist/`, from what is committed.
@@ -303,7 +314,16 @@ What pybenchide does do:
 - **Changed: host keys.** That client accepts any it is shown, a fair choice for a collector, but not for something a person types passwords into. The plugin checks `~/.ssh/known_hosts` and its own, shows the fingerprint the first time, and refuses a key that has changed.
 - **Proves:** terminals, flow control, `host/confirm`, long-lived connections.
 
-omegasshqt was the other candidate. It works, but brings a Go library that would have to be built for each platform, which is the problem a Python plugin avoids.
+omegasshqt was the other candidate for SSH. It works, but brings a Go library that would have to be built for each platform, which is the problem a Python plugin avoids.
+
+### SFTP
+
+- **Screen:** two trees, and a terminal for questions and progress. The sessions make way for them once it is connected.
+- **From sftpqt:** scanning before copying, one question about what is there already, and `.part` files.
+- **Shared with SSH by copying.** An added plugin has to hold all its own files, whether it came from a zip or a folder, so `algorithms`, `connection`, `hostkeys`, `prompter` and `sessions` are in both. The ones in `plugins/ssh` are the ones to edit, and a test fails when the copies differ.
+- **Two channels on one connection,** so that folders can be opened during a copy. A server that allows only one gets one, and folders wait.
+- **What protocol 1 made harder:** a tree's events wait behind the folders it is reading, but a button's don't, so Upload could copy to the folder selected before. The plugin waits for the trees first. Trees select one line and have one column.
+- **Proves:** a plugin can be built on another's code, and trees that change under the user.
 
 ## What changes in pybenchide
 
@@ -319,7 +339,7 @@ omegasshqt was the other candidate. It works, but brings a Go library that would
 | `src/pluginterminal.*` | The `PtySession` that is a plugin |
 | `src/mainwindow_plugins.cpp` | The menu, and opening and closing tabs |
 | `resources/python/pybenchide_plugin/` | The Python side |
-| `plugins/sqlbench/`, `plugins/ssh/` | The reference plugins |
+| `plugins/sqlbench/`, `plugins/ssh/`, `plugins/sftp/` | The reference plugins |
 
 **Reused as they are:** `DapClient::frame` and `takeMessage` (the framing), `projectsetup`'s runner, `InterpreterProbe`, `launchenv`.
 
