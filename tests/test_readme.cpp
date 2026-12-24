@@ -227,11 +227,11 @@ TEST(readme_feature_screenshots) {
 
     // Run/Debug Configurations, over the window, with two configurations.
     if (Project *p = w.project()) {
-        p->runConfigs = {{"inventory", r + "/inventory.py", "--site iad1 -v", QString(), QString()},
+        p->runConfigs = {{"inventory", r + "/inventory.py", "--site denver -v", QString(), QString()},
                          {"tests", r + "/tests/test_inventory.py", "", QString(), QString()}};
         w.selectRunConfig("inventory");
         // Through the Args box, as a user would; selecting again stores it.
-        w.argsField()->setText("--site iad1 -v");
+        w.argsField()->setText("--site denver -v");
         w.selectRunConfig("inventory");
         if (EvaluateDialog *d = w.evaluateDialog()) d->close();
         for (QWidget *tw : QApplication::topLevelWidgets())

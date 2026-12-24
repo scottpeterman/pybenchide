@@ -25,7 +25,7 @@ class SqlBench(PluginCase):
                 create table devices (id integer primary key, name text not null, mtu int);
                 create table "odd ""name" (a);
                 create view big as select * from devices where mtu > 9000;
-                insert into devices values (1, 'edge1', 9192), (2, 'tor1', 1500);""")
+                insert into devices values (1, 'denver1', 9192), (2, 'seattle1', 1500);""")
         c.close()
         self.app = self.open(MAIN)
 
@@ -44,8 +44,8 @@ class SqlBench(PluginCase):
         self.assertEqual([n["text"] for n in names], ["devices", 'odd "name', "big (view)"])
         self.assertEqual([n["text"] for n in self.app.children("schema", names[0]["key"])],
                          ["id  INTEGER  \u00b7 key", "name  TEXT", "mtu  INT"])
-        for n, want in ((names[0], [[1, "edge1", 9192], [2, "tor1", 1500]]), (names[1], []),
-                        (names[2], [[1, "edge1", 9192]])):
+        for n, want in ((names[0], [[1, "denver1", 9192], [2, "seattle1", 1500]]), (names[1], []),
+                        (names[2], [[1, "denver1", 9192]])):
             self.app.event("schema", "activate", node=n["key"])
             self.assertEqual(self.app.rows("result"), want)
         self.app.event("schema", "menu", node=names[0]["key"], item="Show CREATE")

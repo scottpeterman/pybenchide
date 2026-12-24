@@ -51,6 +51,9 @@ public:
     // *error set, when it can't be.
     static QString moduleDir(QString *error);
 
+    // What it was started with.
+    QString python() const { return python_; }
+
 Q_SIGNALS:
     // host/message, host/confirm, host/pickFile or host/openFile. The plugin
     // waits for answer() or refuse().
@@ -70,6 +73,7 @@ protected:
 private:
     PluginManifest plugin_;
     QString pythonVersion_;
+    QString python_;
     QTimer startTimer_;
     QSet<QString> secrets_;  // names of password fields this plugin has shown
 };

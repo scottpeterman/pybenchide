@@ -7,6 +7,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDir>
+#include <QDockWidget>
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QItemSelectionModel>
@@ -20,6 +21,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTreeWidget>
@@ -31,6 +33,7 @@
 #include "mainwindow.h"
 #include "plugintab.h"
 #include "plugintable.h"
+#include "qtpyte/terminalwidget.h"
 #include "testutil.h"
 #include "valueviewer.h"
 
@@ -59,7 +62,7 @@ QString sampleDb() {
                  "c.executemany('insert into macs values (?,?,?,?)', ((i, '%012x' % i, 'xe-0/0/%d' % (i % 48), i % 4094)"
                  " for i in range(1000000)))\n"
                  "c.execute('create table devices (name text, note text, mtu int)')\n"
-                 "c.execute('insert into devices values (?,?,?)', ('edge1', None, 9192))\n"
+                 "c.execute('insert into devices values (?,?,?)', ('denver1', None, 9192))\n"
                  "c.execute('insert into devices values (?,?,?)', ('a&b', 'x' * 5000, 1500))\n"
                  "c.commit()\n",
                  path});
@@ -160,7 +163,7 @@ TEST(plugintab_sql_bench_browses_and_queries) {
     CHECK(tree->topLevelItem(0)->child(0)->text(0) == "devices");
     Q_EMIT tree->itemActivated(tree->topLevelItem(0)->child(0), 0);
     CHECK(t.rowsAre(2));
-    CHECK(waitFor([&] { return t.cell(0, 0) == "edge1"; }, 5000));
+    CHECK(waitFor([&] { return t.cell(0, 0) == "denver1"; }, 5000));
     CHECK(t.cell(0, 1) == "NULL");
     CHECK(t.cell(0, 2) == "9192");
     CHECK(t.table()->model()->index(0, 2).data(Qt::TextAlignmentRole).toInt() & Qt::AlignRight);
@@ -196,7 +199,7 @@ TEST(plugintab_cells_open_whole_and_copy) {
     t.table()->copySelection();
     CHECK(waitFor([&] { return t.tab->status().startsWith("Copied 2 rows"); }, 5000));
     CHECK(t.tab->status().contains("cut"));
-    CHECK(QGuiApplication::clipboard()->text().startsWith("edge1\t\t9192\na&b\txxx"));
+    CHECK(QGuiApplication::clipboard()->text().startsWith("denver1\t\t9192\na&b\txxx"));
     // Not setCurrentIndex(): Qt still holds the made-up Ctrl+Enter's Ctrl, and
     // would take it for a Ctrl+click.
     t.table()->selectionModel()->select(t.table()->model()->index(1, 1),
@@ -323,26 +326,26 @@ TEST(plugintab_forms_send_typed_values) {
             "@plugin.on('f', 'submit')\n"
             "def submit(ctx, event):\n"
             "    ctx.update('said', text=repr(sorted(event.values.items())))\n"
-            "    ctx.update('f', values={'host': 'tor1'})\n"
+            "    ctx.update('f', values={'host': 'seattle1'})\n"
             "    print('hello from the plugin')\n");
     Window t;
     if (!t.open(own.dir.path(), "own")) { CHECK(false); return; }
     auto *said = t.part<QLabel>("said");
     CHECK(said->textFormat() == Qt::PlainText);
     auto field = [&](const char *n) { return t.tab->findChild<QWidget *>(QStringLiteral("field:") + n); };
-    static_cast<QLineEdit *>(field("host"))->setText("edge1");
+    static_cast<QLineEdit *>(field("host"))->setText("denver1");
     auto *pw = static_cast<QLineEdit *>(field("pw"));
     CHECK(pw->echoMode() == QLineEdit::Password);
     pw->setText("s3cret");
     t.w.findChild<QAction *>("logTraffic")->setChecked(true);
     t.tab->findChild<QPushButton *>("formSubmit")->click();
     CHECK(waitFor([&] { return said->text().startsWith("["); }, 10000));
-    CHECK(said->text() == "[('host', 'edge1'), ('how', 'password'), ('port', 22), ('pw', 's3cret'), ('save', True)]");
-    CHECK(waitFor([&] { return static_cast<QLineEdit *>(field("host"))->text() == "tor1"; }, 5000));
+    CHECK(said->text() == "[('host', 'denver1'), ('how', 'password'), ('port', 22), ('pw', 's3cret'), ('save', True)]");
+    CHECK(waitFor([&] { return static_cast<QLineEdit *>(field("host"))->text() == "seattle1"; }, 5000));
     CHECK(waitFor([&] { return t.tab->logView()->toPlainText().contains("hello from the plugin"); }, 5000));
     // The traffic is in the Debugger Log, the password not.
     const QString log = t.w.debugLogView()->toPlainText();
-    CHECK(log.contains("own >>>") && log.contains("edge1"));
+    CHECK(log.contains("own >>>") && log.contains("denver1"));
     // The label's text is the plugin's own doing; what was sent is not shown.
     CHECK(!log.section("ui/event", 1, 1).section('\n', 0, 0).contains("s3cret"));
     t.w.findChild<QAction *>("logTraffic")->setChecked(false);
@@ -391,22 +394,112 @@ TEST(plugintab_linking) {
     CHECK(t.w.linkedPlugins().isEmpty());
 }
 
-TEST(plugintab_screenshot) {
+// The plugins' pictures for the docs. PYBENCHIDE_SHOT is where they go, and
+// PYBENCHIDE_SHOT_DEVICE the address the made-up switch of
+// tests/fixtures/demo_device.py listens on, port 22: an RFC 5737 one put on
+// the loopback interface looks better than 127.0.0.1. Nothing in them is real.
+TEST(readme_plugin_screenshots) {
     const QString shot = qEnvironmentVariable("PYBENCHIDE_SHOT");
     if (shot.isEmpty()) return;
-    for (const auto mode : {appearance::Mode::Light, appearance::Mode::Dark}) {
+    const auto quiet = [](MainWindow &w) {
+        w.setAppearance(appearance::Mode::Dark);
+        w.resize(1200, 700);
+        // Nothing is being debugged: as anyone would close them.
+        for (QDockWidget *d : w.findChildren<QDockWidget *>())
+            if (w.dockWidgetArea(d) == Qt::RightDockWidgetArea) d->hide();
+        w.statusBar()->clearMessage();
+    };
+    {
+        QTemporaryDir dir;
+        const QString db = dir.filePath("network.db");
+        QProcess p;
+        p.start(DebugSession::interpreterPath(testPython()),
+                {"-c",
+                 "import sqlite3, sys\n"
+                 "c = sqlite3.connect(sys.argv[1])\n"
+                 "c.execute('create table devices (name text primary key, site text, address text, role text, mtu int, notes text)')\n"
+                 "c.execute('create table interfaces (device text, name text, status text, mtu int)')\n"
+                 "n = 0\n"
+                 "for site in ('Denver', 'Miami', 'Seattle', 'Tampa'):\n"
+                 "    for i in range(1, 9):\n"
+                 "        n += 1\n"
+                 "        c.execute('insert into devices values (?,?,?,?,?,?)', (f'{site.lower()}{i}', site,\n"
+                 "            f'192.0.2.{10 + n}', 'router' if i < 3 else 'switch', 9214 if i < 7 else 1500,\n"
+                 "            'Replace in spring' if i == 8 else None))\n"
+                 "        for j in range(1, 5):\n"
+                 "            c.execute('insert into interfaces values (?,?,?,?)', (f'{site.lower()}{i}', f'Ethernet{j}', 'up' if j < 4 else 'down', 9214))\n"
+                 "c.commit()\n",
+                 db});
+        p.waitForFinished(30000);
         Window t;
-        t.w.setAppearance(mode);
-        if (!t.open(kBench, "sqlbench") || !t.openSample()) { CHECK(false); return; }
+        quiet(t.w);
+        if (!t.open(kBench, "sqlbench")) { CHECK(false); return; }
+        t.tab->setHostHandler([db](const QString &, const QJsonObject &, QJsonValue *r) {
+            *r = db;
+            return true;
+        });
+        t.part<QPushButton>("open")->click();
         auto *tree = t.part<QTreeWidget>("schema");
-        waitFor([&] { return tree->topLevelItemCount() == 1; }, 5000);
-        tree->topLevelItem(0)->setExpanded(true);
-        waitFor([&] { return tree->topLevelItem(0)->childCount() == 2; }, 5000);
-        tree->topLevelItem(0)->child(1)->setExpanded(true);
-        t.sql("-- MAC addresses learned on each access port\nselect id, mac, port, vlan, "
-              "nullif(vlan % 5, 0) as spare\nfrom macs\nwhere port like 'xe-0/0/%'\norder by id;\n");
-        waitFor([&] { return t.table()->model()->rowCount() > 100 && t.cell(0, 0) == "0"; }, 10000);
-        pump(500);
-        t.w.grab().save(shot + (mode == appearance::Mode::Dark ? "-plugin-dark.png" : "-plugin.png"));
+        CHECK(waitFor([&] { return tree->topLevelItemCount() >= 1; }, 10000));
+        QTreeWidgetItem *top = tree->topLevelItem(tree->topLevelItemCount() - 1);
+        top->setExpanded(true);
+        CHECK(waitFor([&] { return top->childCount() == 2; }, 10000));
+        top->child(0)->setExpanded(true);
+        t.sql("-- What still has a small MTU?\nselect d.name, d.site, d.address, d.role, d.mtu, d.notes,\n"
+              "       count(i.name) as ports\nfrom devices d join interfaces i on i.device = d.name\n"
+              "group by d.name\norder by d.mtu, d.site, d.name;\n");
+        CHECK(t.rowsAre(32));
+        CHECK(waitFor([&] { return t.cell(0, 0) == "denver7"; }, 5000));
+        pump(400);
+        t.w.grab().save(shot + "-plugin-sqlbench.png");
     }
+    const QString host = qEnvironmentVariable("PYBENCHIDE_SHOT_DEVICE", "127.0.0.1");
+    QProcess device;
+    device.start(DebugSession::interpreterPath(testPython()),
+                 {fixture("demo_device.py"), host, host == "127.0.0.1" ? "0" : "22"});
+    if (!device.waitForReadyRead(20000)) {
+        std::fprintf(stderr, "%s\n", device.readAllStandardError().constData());
+        CHECK(false);
+        return;
+    }
+    const QByteArray port = device.readLine().trimmed().split(' ').value(1);
+    QTemporaryDir dir;
+    QByteArray yaml;
+    const char *sites[] = {"Denver", "Miami", "Seattle", "Tampa"};
+    int n = 10;
+    for (const char *site : sites) {
+        yaml += QByteArray("- folder_name: ") + site + "\n  sessions:\n";
+        for (int i = 1; i <= 3; ++i) {
+            const bool first = ++n == 11;
+            yaml += "  - {display_name: " + QByteArray(site).toLower() + QByteArray::number(i) + ", host: " +
+                    (first ? host.toLatin1() : "192.0.2." + QByteArray::number(n)) +
+                    (first ? ", port: " + port : QByteArray()) + ", username: admin}\n";
+        }
+    }
+    put(dir.filePath("sessions.yaml"), yaml);
+    Window t;
+    quiet(t.w);
+    if (!t.open(QStringLiteral(PYBENCHIDE_PLUGINS "/ssh"), "ssh")) { CHECK(false); return; }
+    t.tab->setHostHandler([&](const QString &m, const QJsonObject &, QJsonValue *r) {
+        *r = m == "host/pickFile" ? QJsonValue(dir.filePath("sessions.yaml")) : QJsonValue(true);
+        return true;
+    });
+    t.part<QPushButton>("file")->click();
+    auto *tree = t.part<QTreeWidget>("sessions");
+    CHECK(waitFor([&] { return tree->topLevelItemCount() == 4; }, 10000));
+    for (int i = 0; i < tree->topLevelItemCount(); ++i) tree->topLevelItem(i)->setExpanded(true);
+    CHECK(waitFor([&] { return tree->topLevelItemCount() == 4 && tree->topLevelItem(0)->childCount() == 3; }, 10000));
+    Q_EMIT tree->itemActivated(tree->topLevelItem(0)->child(0), 0);
+    auto *term = t.part<qtpyte::TerminalWidget>("term");
+    CHECK(waitFor([&] { return term->screenText().contains("password:"); }, 20000));
+    term->send("demo\r");
+    CHECK(waitFor([&] { return term->screenText().contains("denver1#"); }, 20000));
+    for (const char *c : {"show version", "show ip bgp summary", "show lldp neighbors"}) {
+        term->send(QString::fromLatin1(c) + "\r");
+        pump(300);
+    }
+    pump(400);
+    t.w.grab().save(shot + "-plugin-ssh.png");
+    device.kill();
+    device.waitForFinished(5000);
 }

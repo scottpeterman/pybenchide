@@ -1,6 +1,7 @@
 // src/toolssetupdialog.cpp
 #include "toolssetupdialog.h"
 
+#include <QCheckBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -69,6 +70,11 @@ ToolsSetupDialog::ToolsSetupDialog(const QString &venvDir, const InterpreterFind
     get->setOpenExternalLinks(true);
     row->addWidget(get);
     lp->addLayout(row);
+    plugins_ = new QCheckBox(listPage);
+    plugins_->setObjectName("toolsPlugins");
+    plugins_->setChecked(true);
+    plugins_->hide();
+    lp->addWidget(plugins_);
     stack_->addWidget(listPage);
     outputPage_ = new QWidget(stack_);
     (new QVBoxLayout(outputPage_))->setContentsMargins(0, 0, 0, 0);
@@ -140,6 +146,14 @@ ToolsSetupDialog::~ToolsSetupDialog() {
     if (term_) term_->disconnect(this);
     finder_->disconnect(this);
     probe_->disconnect(this);
+}
+
+void ToolsSetupDialog::setPluginPackages(const QStringList &requires_) {
+    pluginPackages_ = requires_;
+    plugins_->setText(tr("Also install the packages &plugins need: %1")
+                          .arg(toolssetup::packageNames(requires_)));
+    plugins_->setToolTip(requires_.join(QLatin1Char('\n')));
+    plugins_->setVisible(!requires_.isEmpty());
 }
 
 void ToolsSetupDialog::setStatus(const QString &text, bool bad) {
@@ -253,12 +267,16 @@ void ToolsSetupDialog::install() {
     outputPage_->layout()->addWidget(term_);
     stack_->setCurrentWidget(outputPage_);
     installing_ = true;
-    setStatus(tr("Installing. This downloads about 20 MB and can take a minute."));
+    const QStringList extra = plugins_->isChecked() ? pluginPackages_ : QStringList();
+    setStatus(tr("Installing. This downloads about %1 MB and can take a minute.")
+                  .arg(extra.isEmpty() ? 20 : 30));
     updateButtons();
     connect(term_, &TerminalTab::finished, this, &ToolsSetupDialog::finishInstall,
             Qt::QueuedConnection);
     const QStringList env{QStringLiteral("PYBENCHIDE_SETUP_STEPS=") +
                               projectsetup::stepsJson(toolssetup::steps(python, venvDir_)),
+                          QStringLiteral("PYBENCHIDE_SETUP_EXTRA=") +
+                              projectsetup::stepsJson(toolssetup::pluginSteps(venvDir_, extra)),
                           QStringLiteral("PYTHONUNBUFFERED=1"),
                           QStringLiteral("PIP_DISABLE_PIP_VERSION_CHECK=1")};
     if (runner.isEmpty() ||
@@ -273,14 +291,20 @@ void ToolsSetupDialog::install() {
 void ToolsSetupDialog::finishInstall(int code) {
     if (!installing_) return;
     installing_ = false;
-    bool ok = code == 0;
+    const bool extraFailed = code == projectsetup::kExtraFailed;
+    bool ok = code == 0 || extraFailed;
     if (ok) {
         const QFileInfo fi(venvDir_);
         QString err;
         ok = !installed_ ||
              installed_(projectsetup::venvPython(fi.absolutePath(), fi.fileName()), &err);
         done_ = ok;
-        if (ok)
+        if (ok && extraFailed)
+            setStatus(tr("Debugging, code completion and error checking are set up, but the "
+                         "plugins' packages did not install. The output above says why. Help > "
+                         "Set Up Python Tools tries again."),
+                      true);
+        else if (ok)
             setStatus(tr("Ready. Debugging, code completion and error checking are set up."));
         else
             setStatus(tr("Installed, but the setting could not be saved: %1").arg(err), true);

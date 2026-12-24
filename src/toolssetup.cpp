@@ -3,7 +3,12 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
 #include <QVersionNumber>
 
 #include "projectsetup.h"
@@ -92,6 +97,41 @@ QVector<QStringList> steps(const QString &python, const QString &dir) {
          QStringLiteral("import debugpy, jedi_language_server.cli, ruff; print('debugpy, "
                         "jedi-language-server and ruff are ready')")},
     };
+}
+
+QVector<QStringList> pluginSteps(const QString &dir, const QStringList &requires_) {
+    if (requires_.isEmpty()) return {};
+    const QFileInfo fi(dir);
+    // --prefer-binary: an older cryptography that has a wheel for this
+    // machine, rather than a newer one that needs a Rust compiler.
+    return {QStringList{projectsetup::venvPython(fi.absolutePath(), fi.fileName()),
+                        QStringLiteral("-m"), QStringLiteral("pip"), QStringLiteral("install"),
+                        QStringLiteral("--prefer-binary")} +
+            requires_};
+}
+
+QStringList sshPluginRequires() {
+    QFile f(QStringLiteral(":/plugins/ssh/plugin.json"));
+    QStringList out;
+    if (f.open(QIODevice::ReadOnly))
+        for (const QJsonValue &v :
+             QJsonDocument::fromJson(f.readAll()).object().value("requires").toArray())
+            out << v.toString();
+    return out;
+}
+
+QString packageNames(const QStringList &requires_) {
+    static const QRegularExpression name(QStringLiteral("^[A-Za-z0-9._-]+"));
+    QStringList names;
+    for (const QString &r : requires_) {
+        const QString n = name.match(r).captured();
+        if (!names.contains(n.isEmpty() ? r : n, Qt::CaseInsensitive)) names << (n.isEmpty() ? r : n);
+    }
+    constexpr int kShown = 5;
+    if (names.size() <= kShown) return names.join(QStringLiteral(", "));
+    return tr("%1 and %2 more")
+        .arg(QStringList(names.mid(0, kShown)).join(QStringLiteral(", ")))
+        .arg(names.size() - kShown);
 }
 
 }  // namespace toolssetup

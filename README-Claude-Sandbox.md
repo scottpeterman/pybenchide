@@ -8,6 +8,7 @@ Standing pybenchide up in a Claude sandbox from cold, so changes get built and t
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y cmake qt6-base-dev
 python3 -m pip install --break-system-packages debugpy jedi-language-server ruff
+python3 -m pip install --break-system-packages "paramiko==4.0.0" "cryptography>=42,<52" "PyYAML>=6"
 ```
 
 `qt6-base-dev` includes QtNetwork and the offscreen platform plugin. If `apt-get update` reports a 403 from a third-party repo (nodesource on this image), ignore it. The Ubuntu archives are the ones that matter.
@@ -28,7 +29,7 @@ Run the binary directly to see the case count that ctest hides on success:
 ./build/pybenchide_tests
 ```
 
-Expected output: `428 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
+Expected output: `430 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
 
 ## 3. Looking at the window
 
@@ -56,15 +57,17 @@ PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1400x900
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests findfiles_window_menu
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests settings_dialog_screenshot
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1400x900x24" ./build/pybenchide_tests fileops_screenshot
-PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests plugintab_screenshot
 ```
 
-The README's images come from two cases, run under Xvfb with the real xcb platform so fonts render as on a desktop and the shots can include tooltips, the completion list and separate dialogs (they grab the screen, not the window):
+The README's images come from three cases, run under Xvfb with the real xcb platform so fonts render as on a desktop and the shots can include tooltips, the completion list and separate dialogs (they grab the screen, not the window):
 
 ```bash
 PYBENCHIDE_SHOT=/tmp/readme QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests window_readme_screenshots
 PYBENCHIDE_SHOT=/tmp/readme QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests readme_feature_screenshots
-for f in light dark terminal completion hover hover-value references evaluate; do cp /tmp/readme-$f.png screenshots/pybenchide-$f.png; done
+ip addr add 192.0.2.11/32 dev lo
+PYBENCHIDE_SHOT_DEVICE=192.0.2.11 PYBENCHIDE_SHOT=/tmp/readme QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests readme_plugin_screenshots
+ip addr del 192.0.2.11/32 dev lo
+for f in light dark terminal completion hover hover-value references evaluate runs editor-menu runconfigs plugin-sqlbench plugin-ssh; do cp /tmp/readme-$f.png screenshots/pybenchide-$f.png; done
 ```
 
 These write `/tmp/shot.png` (paused inside `add()`, with variables and watches filled in), `/tmp/shot-exception.png`, `/tmp/shot-project.png` (a project open, with the tree following the tab) and `/tmp/shot-project-dark.png` (the same in View → Appearance → Dark), and from `panel_screenshot` `/tmp/shot-panel.png` and `-panel-dark.png` (a terminal tab in front, in each appearance). The last one writes the README's `/tmp/readme-light.png` and `/tmp/readme-dark.png`: `tests/fixtures/netdemo/inventory.py` paused on the third pass through its loop. Under Xvfb with `QT_QPA_PLATFORM=xcb` the fonts render as on a desktop; copy the two files to `screenshots/pybenchide-light.png` and `-dark.png`.
@@ -87,6 +90,7 @@ These write `/tmp/shot.png` (paused inside `add()`, with variables and watches f
 - **Tools-interpreter cases make bare venvs.** `tests/test_tools.cpp` builds `--without-pip` venvs, so nothing from the test interpreter leaks into them. `PYBENCHIDE_TARGET_PYTHON=/usr/bin/python3.11 ./build/pybenchide_tests tools` runs the project side on another version (this image has 3.11, 3.12 and 3.13).
 - **Probing debugpy by hand:** a small Python script speaking DAP over a socket is the quickest way to find out what debugpy actually does. That is how both handshake quirks in `src/debugsession.h` were found. Pass a non-empty `arguments` object to `attach`.
 - **The plugin module's Python tests** run inside the suite (`plugin_module_python_tests`). By themselves, in three seconds: `python3 -m unittest discover -s tests/python`. A new file in `resources/python/pybenchide_plugin` has to be added to `resources/resources.qrc`, or the app ships without it; a test compares the two.
+- **The SSH plugin's tests** (`tests/python/test_ssh_plugin.py`) run against servers made with paramiko itself, and are skipped without paramiko and PyYAML. For a real server: `apt-get install openssh-server`, then `/usr/sbin/sshd -f /dev/null -p 2222 -h KEY` with a key from `ssh-keygen`.
 
 ## 5. What the sandbox cannot tell you
 

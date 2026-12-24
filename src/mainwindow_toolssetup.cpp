@@ -20,12 +20,24 @@ ToolsSetupDialog *MainWindow::openToolsSetup() {
     auto *d = new ToolsSetupDialog(toolssetup::venvDir(settings_.path()),
                                    InterpreterPicker::searchRoots(), this);
     d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setPluginPackages(toolsPluginPackages());
     d->setTerminalStyler([this](TerminalTab *t) { applyTerminalColors(t); });
     d->setBeforeInstall([this](QString *error) {
         // A debug run and the language server may be running from the venv
         // about to be replaced; Windows will not even delete it then.
         if (isRunning()) {
             *error = tr("Stop the running programs first.");
+            return false;
+        }
+        // So may a plugin.
+        const QString venv = toolssetup::venvDir(settings_.path()) + QLatin1Char('/');
+        for (PluginTab *t : pluginTabs()) {
+            const auto state = t->client()->state();
+            const bool running = state == JsonRpcProcess::State::Starting ||
+                                 state == JsonRpcProcess::State::Ready;
+            if (!running || !QDir::fromNativeSeparators(t->client()->python()).startsWith(venv)) continue;
+            *error = tr("Close the %1 tab first: it runs in the environment being replaced.")
+                         .arg(t->plugin().name);
             return false;
         }
         // It is asked to shut down and killed after two seconds; wait for it.
