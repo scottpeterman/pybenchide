@@ -1,0 +1,11 @@
+{
+  "id": "ssh",
+  "name": "SSH",
+  "version": "0.1.0",
+  "description": "An SSH terminal for network gear, old gear included",
+  "protocol": 1,
+  "main": "main.py",
+  "python": ">=3.10",
+  "requires": ["paramiko==4.0.0", "cryptography>=42,<52", "PyYAML>=6"],
+  "homepage": "https://github.com/scottpeterman/pybenchide"
+}

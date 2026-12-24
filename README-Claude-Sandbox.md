@@ -8,6 +8,7 @@ Standing pybenchide up in a Claude sandbox from cold, so changes get built and t
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y cmake qt6-base-dev
 python3 -m pip install --break-system-packages debugpy jedi-language-server ruff
+python3 -m pip install --break-system-packages "paramiko==4.0.0" "cryptography>=42,<52" "PyYAML>=6"
 ```
 
 `qt6-base-dev` includes QtNetwork and the offscreen platform plugin. If `apt-get update` reports a 403 from a third-party repo (nodesource on this image), ignore it. The Ubuntu archives are the ones that matter.
@@ -87,6 +88,7 @@ These write `/tmp/shot.png` (paused inside `add()`, with variables and watches f
 - **Tools-interpreter cases make bare venvs.** `tests/test_tools.cpp` builds `--without-pip` venvs, so nothing from the test interpreter leaks into them. `PYBENCHIDE_TARGET_PYTHON=/usr/bin/python3.11 ./build/pybenchide_tests tools` runs the project side on another version (this image has 3.11, 3.12 and 3.13).
 - **Probing debugpy by hand:** a small Python script speaking DAP over a socket is the quickest way to find out what debugpy actually does. That is how both handshake quirks in `src/debugsession.h` were found. Pass a non-empty `arguments` object to `attach`.
 - **The plugin module's Python tests** run inside the suite (`plugin_module_python_tests`). By themselves, in three seconds: `python3 -m unittest discover -s tests/python`. A new file in `resources/python/pybenchide_plugin` has to be added to `resources/resources.qrc`, or the app ships without it; a test compares the two.
+- **The SSH plugin's tests** (`tests/python/test_ssh_plugin.py`) run against servers made with paramiko itself, and are skipped without paramiko and PyYAML. For a real server: `apt-get install openssh-server`, then `/usr/sbin/sshd -f /dev/null -p 2222 -h KEY` with a key from `ssh-keygen`.
 
 ## 5. What the sandbox cannot tell you
 

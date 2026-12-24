@@ -20,6 +20,16 @@ Two reference plugins shape the design, because they need opposite things: a **d
 2. **Open Database** in its tab. SQLite only, so far, and read-only until you allow changes on the database's right-click menu.
 3. Ctrl+Enter (Cmd+Enter on a Mac) runs the statement the caret is in, or what is selected. **Stop** ends a long one.
 
+**SSH** (`plugins/ssh`) is linked the same way, but needs packages first, in a venv of its own:
+
+```bash
+cd plugins/ssh
+python3 -m venv .venv
+.venv/bin/pip install "paramiko==4.0.0" "cryptography>=42,<52" "PyYAML>=6"
+```
+
+On Windows that last line starts with `.venv\Scripts\pip`. Then **New**, or **Session File** for the folder/sessions YAML that terminaltelemetry2 uses, and a double click connects. Questions are asked in the terminal, as `ssh` does. **Defaults** sets the user, key file and jump host for sessions that don't have their own.
+
 A linked plugin runs under the venv in its own folder (`.venv` or `venv`) if it has one, and otherwise under the tools interpreter. pybenchide doesn't install what it requires yet.
 
 ## The decisions
@@ -266,7 +276,7 @@ What pybenchide does do:
 - `host/openFile` opens a file in the editor. It never runs one.
 - `password` fields are blanked in the traffic log. So is what a terminal is sent and what is typed in it.
 
-**Passwords.** A plugin that saves one uses the system's keychain, through the `keyring` package. Where there isn't one, as on many small Linux machines, it asks each time. It never writes a password to `data/`. The reference plugins do this, since others will copy them.
+**Passwords.** A plugin that saves one uses the system's keychain, through the `keyring` package. Where there isn't one, as on many small Linux machines, it asks each time. It never writes a password to `data/`. Of the reference plugins, SQL Bench has none to save yet and SSH always asks.
 
 ## The reference plugins
 
@@ -281,10 +291,10 @@ What pybenchide does do:
 ### SSH
 
 - **Screen:** saved sessions in a tree, a terminal beside it. Each tab is one connection.
-- **From terminaltelemetry2:** the connection half of `ssh/client.py`: the legacy algorithms old network gear needs, the two-pass connect for devices that claim SHA-2 signatures they can't make, jump hosts, and cancelling. Not its Qt interface, prompt detection or parsing.
-- **Authentication:** key files by default and passwords for devices that need them. Never the SSH agent. paramiko stays below 5, which drops those older algorithms.
-- **To change on the way:** that client accepts any host key it is shown (`AutoAddPolicy`, with no known hosts loaded). That is a fair choice for a collector, but not for something a person types passwords into. The plugin checks `known_hosts`, shows the fingerprint the first time, and refuses a key that has changed.
-- **To add:** passing on the terminal's size, which a collector never needed.
+- **From terminaltelemetry2:** the legacy algorithms old network gear needs, jump hosts, cancelling, and the session files. Not its Qt interface, prompt detection or parsing.
+- **Changed: the two-pass connect.** It was for RSA keys, whose signatures old devices only take with SHA-1, but ran after any failure, so a mistyped password was sent twice. The plugin asks the server first, as OpenSSH does, and most servers then say which signatures they take. Only an RSA key on a server that doesn't say is tried both ways. A password is sent once for each time it is typed.
+- **Authentication:** key files by default and passwords for devices that need them. Never the SSH agent. Passwords are asked for each time, and not saved: `keyring` can come later. paramiko is pinned to 4.0.0, because 5 drops the SHA-1 signatures, and `cryptography` is held below 52, because 3DES comes from it. paramiko 4 has no DSA, so a device with only an `ssh-dss` host key can't be reached.
+- **Changed: host keys.** That client accepts any it is shown, a fair choice for a collector, but not for something a person types passwords into. The plugin checks `~/.ssh/known_hosts` and its own, shows the fingerprint the first time, and refuses a key that has changed.
 - **Proves:** terminals, flow control, `host/confirm`, long-lived connections.
 
 omegasshqt was the other candidate. It works, but brings a Go library that would have to be built for each platform, which is the problem a Python plugin avoids.
@@ -311,7 +321,7 @@ omegasshqt was the other candidate. It works, but brings a Go library that would
 
 ## Build order
 
-Step 3 was started before step 2, because a terminal is the harder test of the protocol. Its `terminal` part is built; the SSH plugin is next.
+Step 3 was started before step 2, because a terminal is the harder test of the protocol. Both halves are built: the `terminal` part and the SSH plugin. It isn't done until it has done that day's work.
 
 Each step is a pull request or two, and leaves something that works.
 

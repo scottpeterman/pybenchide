@@ -1,0 +1,307 @@
+"""One SSH connection, by way of a jump host if there is one.
+
+The connect half began as terminaltelemetry2's. What is different, and why:
+
+RSA KEYS AND OLD DEVICES. Many devices can only check SHA-1 ("ssh-rsa")
+signatures, some of them while claiming otherwise; new servers refuse those.
+terminaltelemetry2 connects twice, SHA-1 first, whatever the first failure was,
+so a mistyped password was sent twice, and an account that locks after three
+was one typo from locked. Here the server is first asked how one may log in, as
+OpenSSH does. Its answer comes after the list of signatures it takes, if it
+has one, and paramiko then picks the right one. Only when there is no list is
+SHA-1 tried and then, on a new connection, SHA-2. A password is only sent when
+it has been typed for it.
+
+HOST KEYS are checked before anything else is said.
+
+NEVER THE AGENT: paramiko's Transport, used directly here, knows nothing of it.
+"""
+import errno
+import os
+import pathlib
+import select
+import socket
+import time
+
+import paramiko
+from paramiko.ssh_exception import (AuthenticationException, BadAuthenticationType,
+                                    PasswordRequiredException, SSHException)
+
+import algorithms
+import hostkeys
+
+CONNECT_TIMEOUT = 20
+KEEPALIVE = 30
+PASSWORD_TRIES = 3
+DEFAULT_KEYS = ("~/.ssh/id_ed25519", "~/.ssh/id_ecdsa", "~/.ssh/id_rsa")
+_IN_PROGRESS = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
+                getattr(errno, "WSAEWOULDBLOCK", -1)}
+
+
+class Closed(Exception):
+    """close() was called, or the user gave up at a prompt."""
+
+
+class Refused(Exception):
+    """It can't go on, for a reason said in words."""
+
+
+class _WantsSha2(Exception):
+    """SHA-1 signatures were refused by a server that doesn't say what it takes."""
+
+
+class Connection:
+    """`ui` has say(text), ask(prompt, echo) and confirm(text): see main.py."""
+
+    def __init__(self, target, keys, known, ui):
+        self._target, self._keys, self._known, self._ui = target, keys, known, ui
+        self._closed = False
+        self._open = []        # sockets and transports, the last opened last
+        self._loaded = {}      # path -> key, so a passphrase is asked for once
+        self.channel = None
+        self.weak = []
+
+    # --- from any thread ---
+
+    def close(self):
+        self._closed = True
+        for thing in reversed(self._open):
+            try:
+                if isinstance(thing, socket.socket):
+                    thing.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                thing.close()
+            except Exception:
+                pass
+
+    @property
+    def closed(self):
+        return self._closed
+
+    # --- connecting ---
+
+    def open(self, size, term="xterm-256color"):
+        """Connects, logs in and starts a shell. Returns its channel."""
+        jump = self._target.jump
+        through = None
+        if jump is not None:
+            self._ui.say(f"Jump host {jump}")
+            through = self._log_in(jump, None)
+        transport = self._log_in(self._target.hop, through)
+        self.weak = algorithms.weak(transport)
+        transport.set_keepalive(KEEPALIVE)
+        self.channel = transport.open_session(timeout=CONNECT_TIMEOUT)
+        self.channel.get_pty(term, *size)
+        self.channel.invoke_shell()
+        self._check()
+        return self.channel
+
+    def _check(self):
+        if self._closed:
+            raise Closed()
+
+    def _track(self, thing):
+        self._open.append(thing)
+        if self._closed:  # closed between making it and this line
+            self.close()
+            raise Closed()
+        return thing
+
+    def _log_in(self, hop, through):
+        for sha2 in (False, True):
+            transport = self._transport(hop, through)
+            try:
+                self._authenticate(transport, hop, sha2)
+                return transport
+            except _WantsSha2:
+                transport.close()
+            except (SSHException, EOFError):
+                self._check()
+                raise
+        raise AssertionError("unreachable")
+
+    def _transport(self, hop, through):
+        """Connected, and the host key accepted."""
+        name = hostkeys.name_for(hop.host, hop.port)
+        known = self._known.find(name)
+        # A server that offers rsa-sha2 for its host key and then signs with
+        # SHA-1 fails here. Nothing has been sent that could count as a login.
+        for disabled in ({}, {"keys": list(algorithms.RSA_SHA2)}):
+            sock = self._socket(hop, through)
+            transport = self._track(algorithms.Transport(sock, disabled_algorithms=disabled))
+            transport.auth_timeout = 600  # a person is answering
+            algorithms.offer(transport, [key.get_name() for _, _, key in known])
+            try:
+                transport.start_client(timeout=CONNECT_TIMEOUT)
+                break
+            except (SSHException, EOFError) as e:
+                transport.close()
+                self._check()
+                if disabled or isinstance(e, paramiko.ssh_exception.IncompatiblePeer):
+                    raise Refused(f"{hop.host}: {e or 'the connection was closed'}") from e
+        self._check_host_key(transport.get_remote_server_key(), name, known)
+        return transport
+
+    def _socket(self, hop, through):
+        self._check()
+        if through is not None:
+            try:
+                return through.open_channel("direct-tcpip", (hop.host, hop.port), ("127.0.0.1", 0),
+                                            timeout=CONNECT_TIMEOUT)
+            except SSHException as e:
+                self._check()
+                raise Refused(f"the jump host could not reach {hop.host}:{hop.port}: {e}") from e
+        # create_connection(), but close() can stop it.
+        end = time.monotonic() + CONNECT_TIMEOUT
+        problem = None
+        for family, kind, proto, _, address in socket.getaddrinfo(hop.host, hop.port,
+                                                                  type=socket.SOCK_STREAM):
+            sock = self._track(socket.socket(family, kind, proto))
+            try:
+                sock.setblocking(False)
+                code = sock.connect_ex(address)
+                if code and code not in _IN_PROGRESS:
+                    raise OSError(code, os.strerror(code))
+                while True:
+                    self._check()
+                    if time.monotonic() > end:
+                        raise TimeoutError(f"no answer from {hop.host}:{hop.port} "
+                                           f"in {CONNECT_TIMEOUT} s")
+                    _, can_write, failed = select.select([], [sock], [sock], 0.2)
+                    if can_write or failed:
+                        break
+                code = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                if code == errno.ECONNREFUSED or code == getattr(errno, "WSAECONNREFUSED", -1):
+                    raise ConnectionRefusedError(code, f"{hop.host}:{hop.port} refused the connection")
+                if code:
+                    raise OSError(code, f"{hop.host}:{hop.port}: {os.strerror(code)}")
+                sock.setblocking(True)
+                return sock
+            except OSError as e:
+                sock.close()
+                self._check()
+                problem = e
+        raise problem or OSError(f"no address for {hop.host}")
+
+    def _check_host_key(self, key, name, known):
+        shown = f"{key.get_name()} {hostkeys.fingerprint(key)}"
+        if any(k == key for _, _, k in known):
+            return
+        same_type = [(f, n, k) for f, n, k in known if k.get_name() == key.get_name()]
+        if same_type:
+            path, line, old = same_type[0]
+            fix = ("Right-click the session and choose Forget Host Key"
+                   if path == self._known.own else f"Remove line {line} of {path}")
+            raise Refused(
+                f"THE HOST KEY OF {name} HAS CHANGED.\n"
+                f"  It was  {old.get_name()} {hostkeys.fingerprint(old)}\n"
+                f"  and is  {shown}\n"
+                "Either the device was replaced or its keys were made again, or something is "
+                "answering in its place. Nothing was sent to it.\n"
+                f"If you know why it changed: {fix}, and connect again.")
+        text = f"{name} has not been connected to before.\n\nIts host key is\n{shown}\n\n"
+        if known:
+            text = (f"{name} is known, but not with a key of this type.\n\nThis one is\n{shown}\n\n"
+                    "It did not offer the key it is known by.\n\n")
+        if not self._ui.confirm(text + "Trust it from now on?"):
+            raise Closed()
+        self._check()
+        self._known.add(name, key)
+
+    # --- logging in ---
+
+    def _authenticate(self, transport, hop, sha2):
+        user = hop.user
+        try:
+            transport.auth_none(user)
+            return  # some old devices ask in the shell instead
+        except BadAuthenticationType as e:
+            allowed = e.allowed_types
+        if "publickey" in allowed:
+            allowed = self._with_keys(transport, hop, sha2, allowed)
+            if allowed is None:
+                return
+        tries = 0
+        while True:
+            self._check()
+            if "keyboard-interactive" in allowed:
+                def answer(title, instructions, prompts):
+                    for text in (title, instructions):
+                        if text.strip():
+                            self._ui.say(text.strip())
+                    return [self._ui.ask(prompt, echo) for prompt, echo in prompts]
+                login = lambda: transport.auth_interactive(user, answer)
+            elif "password" in allowed:
+                secret = self._ui.ask(f"{user}@{hop.host}'s password: ", False)
+                login = lambda: transport.auth_password(user, secret, fallback=False)
+            else:
+                raise Refused(f"{hop.host} did not accept a key, and takes nothing else "
+                              f"this can do ({', '.join(allowed) or 'no method given'})")
+            try:
+                more = login()
+            except BadAuthenticationType as e:
+                if set(e.allowed_types) == set(allowed):
+                    raise
+                allowed = e.allowed_types
+                continue
+            except AuthenticationException:
+                self._check()
+                tries += 1
+                # It ends the connection itself after its own limit.
+                if tries >= PASSWORD_TRIES or not transport.is_active():
+                    raise Refused(f"{hop.host} did not accept the login for {user}") from None
+                self._ui.say("Not accepted. Try again.")
+                continue
+            if not more:
+                return
+            allowed = more  # that was right, and it wants something else as well
+
+    def _with_keys(self, transport, hop, sha2, allowed):
+        """None when a key was enough, else the methods that are left."""
+        says = "server-sig-algs" in transport.server_extensions
+        for path in self._keys:
+            key = self._load(path)
+            if key is None:
+                continue
+            guessing = key.get_name() == "ssh-rsa" and not says
+            if sha2 and not guessing:
+                continue  # refused on the first connection
+            transport.disabled_algorithms = (
+                {"pubkeys": list(algorithms.RSA_SHA2)} if guessing and not sha2 else {})
+            try:
+                more = transport.auth_publickey(hop.user, key)
+                return more or None
+            except AuthenticationException:
+                self._check()
+                if guessing and not sha2:
+                    raise _WantsSha2() from None
+                if not transport.is_active():
+                    raise Refused(f"{hop.host} closed the connection after {path}") from None
+        return [a for a in allowed if a != "publickey"]
+
+    def _load(self, path):
+        path = pathlib.Path(path).expanduser()
+        if path in self._loaded:
+            return self._loaded[path]
+        key = None
+        secret = None
+        for attempt in range(PASSWORD_TRIES + 1):
+            try:
+                key = paramiko.PKey.from_path(path, secret)
+                break
+            except (PasswordRequiredException, TypeError):
+                pass  # it is encrypted; TypeError is cryptography's word for that
+            except ValueError as e:
+                if secret is None:
+                    self._ui.say(f"{path} was not read: {e}")
+                    break
+                self._ui.say("Not the right passphrase.")
+            except Exception as e:
+                self._ui.say(f"{path} was not read: {e}")
+                break
+            if attempt < PASSWORD_TRIES:
+                secret = self._ui.ask(f"Passphrase for {path}: ", False).encode("utf-8")
+        self._loaded[path] = key
+        return key

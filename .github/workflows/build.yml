@@ -127,6 +127,10 @@ jobs:
         run: |
           "$PY" -m pip install --upgrade pip
           "$PY" -m pip install debugpy jedi-language-server ruff
+          # What plugins/ssh/plugin.json requires. Its tests are skipped without
+          # them, but for the variable, which makes that a failure.
+          "$PY" -m pip install "paramiko==4.0.0" "cryptography>=42,<52" "PyYAML>=6"
+          echo "PYBENCHIDE_NEED_PARAMIKO=1" >> "$GITHUB_ENV"
           "$PY" -c "import debugpy, jedi_language_server, sys; print(sys.executable, 'debugpy', debugpy.__version__)"
           echo "PYBENCHIDE_PYTHON=$PY" >> "$GITHUB_ENV"
 
