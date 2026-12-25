@@ -2,6 +2,10 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## Unreleased
+
+- **File associations.** Settings → File Types says what opens each kind of file from the project tree and Go to File (the editor, the system's app or a program of your choice) and which language the editor colours it as. The syntax half was in the status bar and `settings.json` before; now it can be seen and changed in one place.
+
 ## 0.9.3 (2026-12-24)
 
 - A plugin's table can let its values be edited: a double click, Enter or F2 opens a value in its cell, or in a window if it is more than a line. An addition to protocol 1, which older versions ignore.

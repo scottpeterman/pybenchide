@@ -29,6 +29,11 @@ QString fileManagerName();  // "Finder", "Explorer", "Files"
 // ShellExecute or xdg-open. False if that could not be started.
 bool openWithSystem(const QString &path);
 
+// Starts `command` with path as its last argument, or in place of {file} where
+// that is written. Quoted as run parameters are; no shell sees it. On a Mac an
+// .app is opened with `open -a`. False, with why, if it could not be started.
+bool openWithCommand(const QString &command, const QString &path, QString *error = nullptr);
+
 // How paths and names compare on this platform: case-insensitive on macOS
 // and Windows, sensitive elsewhere.
 constexpr Qt::CaseSensitivity kPathCase =

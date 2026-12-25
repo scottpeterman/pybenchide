@@ -5,6 +5,8 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include "filetypes.h"
+
 #include "messagecolors.h"
 #include "structureview.h"
 
@@ -407,12 +409,19 @@ void MainWindow::buildDocks() {
     // stops at its edge instead of running underneath it.
     setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
     connect(tree_, &ProjectTree::fileOpenRequested, this, [this](const QString &p) {
+        openAssociated(p);
+    });
+    connect(tree_, &ProjectTree::editorRequested, this, [this](const QString &p) {
         openPath(p);
     });
     connect(tree_, &ProjectTree::debugRequested, this, &MainWindow::debugFile);
     connect(tree_, &ProjectTree::runRequested, this, &MainWindow::runFile);
     connect(tree_, &ProjectTree::pathRenamed, this, &MainWindow::onPathRenamed);
     connect(tree_, &ProjectTree::pathRemoved, this, &MainWindow::onPathRemoved);
+    tree_->setOpensElsewhere([this](const QString &p) {
+        const QString how = filetypes::valueFor(p, settings_.fileOpeners());
+        return !how.isEmpty() && how != filetypes::kOpenInEditor;
+    });
     tree_->setUnsavedQuery([this](const QStringList &paths) {
         QStringList out;
         for (auto it = editors_.cbegin(); it != editors_.cend(); ++it) {

@@ -95,6 +95,10 @@ public:
     // Opens `path` in a tab, or brings its tab forward. Null if it cannot be
     // read.
     acedqt::EditorWidget *openPath(const QString &path);
+    // Opens it as settings.json's fileAssociations say, for the places a
+    // person picks a file: the tree and Go to File. openPath() is for the
+    // rest, which need the file in the editor. Null when something else has it.
+    acedqt::EditorWidget *openAssociated(const QString &path);
     acedqt::EditorWidget *editorForPath(const QString &path) const;
     acedqt::EditorWidget *currentEditor() const;
     QString pathOf(acedqt::EditorWidget *ed) const;
@@ -329,6 +333,9 @@ public:
     // also a closed dialog.
     enum class OpenChoice { Cancel, AsText, System, Reveal };
     // Defaults to a message box; tests replace it.
+    void setSystemOpener(std::function<bool(const QString &path)> f) {
+        systemOpener_ = std::move(f);
+    }
     void setOpenQuestion(std::function<OpenChoice(const QString &path, bool binary)> f) {
         openQuestion_ = std::move(f);
     }
@@ -705,6 +712,7 @@ private:
     void updateStatus();        // the caret, coalesced
     void refreshStructure();    // asks the language server
     QString modeForPath(const QString &path) const;
+    QStringList languages() const;  // the grammar's, for a file
     void applyFileTypes();      // to the open tabs, after settings.json changed
     // The tab under `oldKey` is `newKey`'s now: everything kept by path.
     void rekeyEditor(const QString &oldKey, const QString &newKey, acedqt::EditorWidget *ed);
@@ -854,6 +862,7 @@ private:
     bool syncingMarkers_ = false;
 
     std::function<OpenChoice(const QString &, bool)> openQuestion_;
+    std::function<bool(const QString &)> systemOpener_;  // tests
     std::function<bool(const QStringList &)> confirmDiscard_;
     std::function<bool(const QStringList &)> confirmPluginClose_;
     QMenu *pluginMenu_ = nullptr;

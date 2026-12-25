@@ -5,6 +5,7 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include "filetypespage.h"
 #include "settingsdialog.h"
 
 void MainWindow::applyAppSettings() {
@@ -30,6 +31,7 @@ SettingsDialog *MainWindow::openSettingsDialog(int tab) {
     g.noProjectPython = project_ ? appState().value("python").toString()
                                  : pythonEdit_->text().trimmed();
     g.settingsPath = settings_.path();
+    g.languages = languages();
     g.defaultPython = defaultPython_;
     SettingsDialog::ProjectPart p;
     if (project_) {
@@ -55,7 +57,12 @@ SettingsDialog *MainWindow::openSettingsDialog(int tab) {
 }
 
 bool MainWindow::applySettings(SettingsDialog *d, QString *error) {
-    const SettingsDialog::Global g = d->global();
+    SettingsDialog::Global g = d->global();
+    if (!d->fileTypesPage()->isEdited()) {
+        // The language dialog can have changed these since this one opened.
+        g.values.fileTypes = settings_.fileTypes();
+        g.values.fileOpeners = settings_.fileOpeners();
+    }
 
     // settings.json first: if it cannot be written, nothing else changes.
     const QString toolsBefore = settings_.toolsPython();

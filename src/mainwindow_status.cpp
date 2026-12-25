@@ -118,14 +118,20 @@ void MainWindow::setLanguage(EditorWidget *ed, const QString &mode, bool forAll)
     updateStatus();
 }
 
-void MainWindow::languageDialog() {
-    EditorWidget *ed = currentEditor();
-    if (!ed || !grammar_) return;
+QStringList MainWindow::languages() const {
     QStringList modes;
+    if (!grammar_) return modes;
     // Comments inside other languages, not languages for a file.
     static const QSet<QString> parts{"doc_comment", "jsdoc_comment", "js_regex"};
     for (const std::string &m : grammar_->modes())
         if (const QString q = QString::fromStdString(m); !parts.contains(q)) modes << q;
+    return modes;
+}
+
+void MainWindow::languageDialog() {
+    EditorWidget *ed = currentEditor();
+    if (!ed || !grammar_) return;
+    const QStringList modes = languages();
     const QString now = ed->mode();
     LanguageDialog d(modes, modes.contains(now) ? now : QStringLiteral("text"),
                      filetypes::patternFor(pathOf(ed)), this);

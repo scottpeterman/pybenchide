@@ -30,7 +30,7 @@ void MainWindow::showGoToFile() {
                     const EditorWidget *from = currentEditor();
                     const NavPoint was{from ? pathOf(currentEditor()) : QString(),
                                        from ? from->cursor() : aced::Position{}};
-                    EditorWidget *ed = openPath(path);
+                    EditorWidget *ed = row < 0 ? openAssociated(path) : openPath(path);
                     if (!ed) return;
                     ed->setFocus(Qt::OtherFocusReason);
                     if (row < 0) return;

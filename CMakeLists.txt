@@ -194,6 +194,8 @@ add_library(pybenchide_lib STATIC
     src/runargs.h
     src/filetypes.cpp
     src/filetypes.h
+    src/filetypespage.cpp
+    src/filetypespage.h
     src/gotofile.cpp
     src/gotofile.h
     src/languagedialog.cpp

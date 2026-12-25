@@ -75,6 +75,11 @@ public:
     // "syntaxAssociations": {"*.j2": "nunjucks", "running-config": "cisco_ios"}. The
     // languages are not checked here; the window knows the grammar's.
     filetypes::Map fileTypes() const { return fileTypes_; }
+    // "fileAssociations": {"*.png": "system", "*.drawio": "drawio"}: "editor",
+    // "system" or a command line, or an object of those by platform, of which
+    // this is this platform's. Read from here only, never from a project:
+    // one that is cloned must not say what gets run.
+    filetypes::Map fileOpeners() const { return fileOpeners_; }
     // "lint": the ruff rules to report. true, or not there, is
     // defaultLintRules(); false is none; a list is those: ["F", "E711"].
     QStringList lintRules() const { return lintRules_; }
@@ -93,11 +98,14 @@ public:
         FontSpec terminal;
         QString toolsPython;  // as written; ~/ is kept
         bool splash = true;
+        filetypes::Map fileTypes;    // syntaxAssociations
+        filetypes::Map fileOpeners;  // fileAssociations, this platform's
         bool operator==(const Values &o) const {
             return ui.family == o.ui.family && ui.size == o.ui.size &&
                    editor.family == o.editor.family && editor.size == o.editor.size &&
                    terminal.family == o.terminal.family && terminal.size == o.terminal.size &&
-                   toolsPython == o.toolsPython && splash == o.splash;
+                   toolsPython == o.toolsPython && splash == o.splash &&
+                   fileTypes == o.fileTypes && fileOpeners == o.fileOpeners;
         }
         bool operator!=(const Values &o) const { return !(*this == o); }
     };
@@ -148,6 +156,7 @@ private:
     QString toolsPythonRaw_;
     double splashSeconds_ = kSplashSeconds;
     filetypes::Map fileTypes_;
+    filetypes::Map fileOpeners_;
     QStringList lintRules_ = defaultLintRules();
     QFileSystemWatcher watcher_;
     QTimer debounce_;

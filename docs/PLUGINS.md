@@ -301,14 +301,14 @@ What pybenchide does do:
 - `host/openFile` opens a file in the editor. It never runs one.
 - `password` fields are blanked in the traffic log. So is what a terminal is sent and what is typed in it.
 
-**Passwords.** A plugin that saves one uses the system's keychain, through the `keyring` package. Where there isn't one, as on many small Linux machines, it asks each time. It never writes a password to `data/`. Of the reference plugins, SQL Bench has none to save yet and SSH always asks.
+**Passwords.** The reference plugins never save one: SSH and SFTP ask each time, and SQL Bench has none to ask for. Saving them, even in the system's keychain, is deferred for what it would mean for security. A plugin must never write a password to `data/`.
 
 ## The reference plugins
 
 ### SQL Bench
 
 - **First:** SQLite, which needs no driver and no server, so it can be tested anywhere.
-- **Then:** PostgreSQL and MySQL or MariaDB.
+- **Deferred:** PostgreSQL, and MySQL or MariaDB. They need servers to test against, and may not be done.
 - **Screen:** connections and their schemas in a tree, a SQL editor, the results in a table.
 - **Read-only by default** for each connection, opened that way in the database itself rather than by looking at the SQL. Turning it off is a setting on the connection.
 - **Editing** is for results whose every row is known to be one row of one table. Python's `sqlite3` can't say which column a value came from, so the statement is read, and anything but a plain SELECT is left alone. The UPDATE names the row by its rowid or primary key and by every value shown, so a row that has changed is not written over.
@@ -319,7 +319,7 @@ What pybenchide does do:
 - **Screen:** saved sessions in a tree, a terminal beside it. Each tab is one connection.
 - **From terminaltelemetry2:** the legacy algorithms old network gear needs, jump hosts, cancelling, and the session files. Not its Qt interface, prompt detection or parsing.
 - **Changed: the two-pass connect.** It was for RSA keys, whose signatures old devices only take with SHA-1, but ran after any failure, so a mistyped password was sent twice. The plugin asks the server first, as OpenSSH does, and most servers then say which signatures they take. Only an RSA key on a server that doesn't say is tried both ways. A password is sent once for each time it is typed.
-- **Authentication:** key files by default and passwords for devices that need them. Never the SSH agent. Passwords are asked for each time, and not saved: `keyring` can come later. paramiko is pinned to 4.0.0, because 5 drops the SHA-1 signatures, and `cryptography` is held below 52, because 3DES comes from it. paramiko 4 has no DSA, so a device with only an `ssh-dss` host key can't be reached.
+- **Authentication:** key files by default and passwords for devices that need them. Never the SSH agent. Passwords are asked for each time, and not saved. paramiko is pinned to 4.0.0, because 5 drops the SHA-1 signatures, and `cryptography` is held below 52, because 3DES comes from it. paramiko 4 has no DSA, so a device with only an `ssh-dss` host key can't be reached.
 - **Changed: one service request.** paramiko's usual `Transport` sends a new one before each login, which OpenSSH lets pass and stricter servers hang up on. The plugin uses its `ServiceRequestingTransport`, which sends one.
 - **Devices that hang up.** Refused keys count as failed logins, and can use up what a device allows before the password's turn. The plugin then connects again without the keys. It never sends again something that was typed, and says "hung up" rather than "did not accept" when no answer came.
 - **Changed: host keys.** That client accepts any it is shown, a fair choice for a collector, but not for something a person types passwords into. The plugin checks `~/.ssh/known_hosts` and its own, shows the fingerprint the first time, and refuses a key that has changed.
@@ -367,7 +367,7 @@ Each step is a pull request or two, and leaves something that works.
 1. **Prove it.** `JsonRpcProcess`, the client, the tab with every part except `terminal`, `pybenchide_plugin`, and SQL Bench with SQLite. Loaded with Link Folder only. *Done when* a query over a million-row table scrolls smoothly on a desktop, a long query can be cancelled, and killing the plugin leaves the IDE untouched.
 2. **Manage it.** Manage Plugins, venvs, zips, removing. *Done when* someone who has never seen it can add SQL Bench from a zip on Windows.
 3. **SSH.** The `terminal` part and the SSH plugin. *Done when* it does a day's work on real devices, old ones included.
-4. **Freeze it.** PostgreSQL and MySQL for SQL Bench, then whatever those taught us goes into protocol 1. After that it only grows. This page becomes a guide to writing a plugin.
+4. **Freeze it.** A minimum pybenchide version in `plugin.json`, and what SFTP showed about trees: a button's event waits for the tree selection made before it, without each plugin seeing to that, and whether a tree can select several lines is decided. After that protocol 1 only grows. This page becomes a guide to writing a plugin. *Done when* those are in and all three plugins have been added from their zips and used on Windows. Server databases are not part of it.
 
 If step 1 feels wrong, stopping there costs one plugin and one refactor that was worth having anyway.
 
