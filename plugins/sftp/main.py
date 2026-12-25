@@ -11,6 +11,7 @@ client is for one thread at a time, and folders can be opened during a copy.
 """
 import contextlib
 import dataclasses
+import fnmatch
 import json
 import os
 import pathlib
@@ -205,6 +206,9 @@ def start(ctx):
     # Defaults and the session file are the SSH plugin's, if it is here.
     ctx.settings = {**read_settings(ctx.data_dir.parent.parent / "ssh" / "data" / "settings.json"),
                     **read_settings(ctx.data_dir / "settings.json")}
+    ctx.dotfiles = ctx.settings.get("dotfiles") != "hide"
+    ctx.filter = {"local": "", "remote": ""}
+    ctx.count_for = None  # the side whose filter is new, and should say how many match
     ctx.book, problem = None, ""
     if ctx.settings.get("sessions"):
         try:
@@ -229,15 +233,15 @@ def start(ctx):
                     field("key", "Key file", kind="file"), field("jump", "Jump host"),
                     submit="Connect"), id="pane"),
         column(row(button("sessions_shown", "Hide Sessions"), button("disconnect", "Disconnect"),
-                   label("Not connected", id="where")),
+                   button("dotfiles", dotfiles_text(ctx)), label("Not connected", id="where")),
                split(split(column(row(button("local_up", "Up"), button("local_choose", "Choose\u2026"),
-                                      button("local_refresh", "Refresh")),
+                                      form("local_filter", field("name", ""), submit="Filter")),
                                   form("local_go", field("path", "Here", value=ctx.local),
                                        submit="Go"),
                                   tree("local"),
                                   row(button("upload", "Upload \u2192"), label("", id="up"))),
                            column(row(button("remote_up", "Up"), button("remote_home", "Home"),
-                                      button("remote_refresh", "Refresh")),
+                                      form("remote_filter", field("name", ""), submit="Filter")),
                                   form("remote_go", field("path", "There"), submit="Go"),
                                   tree("remote"),
                                   row(button("download", "\u2190 Download"), label("", id="down"))),
@@ -279,6 +283,14 @@ def read_settings(path):
     return {}
 
 
+def save_setting(ctx, name, value):
+    path = ctx.data_dir / "settings.json"
+    part = ctx.data_dir / f"settings.json.{os.getpid()}.part"
+    # Read again: another SFTP tab may have written it.
+    part.write_text(json.dumps({**read_settings(path), name: value}, indent=2), encoding="utf-8")
+    os.replace(part, path)
+
+
 # --- sessions ---
 
 def show_book(ctx):
@@ -306,9 +318,7 @@ def session_file(ctx, event):
     if path is None:
         return
     ctx.book = sessions.Book(path)
-    part = ctx.data_dir / f"settings.json.{os.getpid()}.part"
-    part.write_text(json.dumps({"sessions": str(path.absolute())}, indent=2), encoding="utf-8")
-    os.replace(part, ctx.data_dir / "settings.json")
+    save_setting(ctx, "sessions", str(path.absolute()))
     show_book(ctx)
 
 
@@ -430,6 +440,68 @@ def nodes(entries, action):
     return out
 
 
+def matches(name, wanted):
+    """`wanted` is part of the name, or a pattern when it has a * or a ?"""
+    name, wanted = name.lower(), wanted.lower()
+    return fnmatch.fnmatchcase(name, wanted) if set("*?") & set(wanted) else wanted in name
+
+
+def visible(ctx, part, key, entries):
+    """What the tree shows of a folder. The filter is for the one at the top:
+    a folder that was found by it should not then look empty."""
+    if not ctx.dotfiles:
+        entries = [e for e in entries if not e[1].startswith(".")]
+    wanted = ctx.filter[part]
+    if key is not None or not wanted:
+        return entries
+    found = [e for e in entries if matches(e[1], wanted)]
+    if ctx.count_for == part:
+        ctx.count_for = None
+        ctx.status(f"{len(found)} of {len(entries)} match {wanted}")
+    return found
+
+
+def set_filter(ctx, part, wanted):
+    ctx.filter[part] = wanted
+    ctx.count_for = part if wanted else None
+    ctx.picked[part] = None  # the tree is filled again, with nothing selected
+    ctx.status("")
+    ctx.refresh(part)
+    show_picked(ctx)
+
+
+def clear_filter(ctx, part):
+    """For another folder. The caller fills the tree."""
+    ctx.filter[part] = ""
+    ctx.update(f"{part}_filter", values={"name": ""})
+
+
+@plugin.on("local_filter", "submit")
+def local_filter(ctx, event):
+    set_filter(ctx, "local", event.values["name"].strip())
+
+
+@plugin.on("remote_filter", "submit")
+def remote_filter(ctx, event):
+    connected(ctx)
+    set_filter(ctx, "remote", event.values["name"].strip())
+
+
+def dotfiles_text(ctx):
+    return "Hide Dotfiles" if ctx.dotfiles else "Show Dotfiles"
+
+
+@plugin.on("dotfiles", "click")
+def toggle_dotfiles(ctx, event):
+    ctx.dotfiles = not ctx.dotfiles
+    ctx.update("dotfiles", text=dotfiles_text(ctx))
+    ctx.picked = {"local": None, "remote": None}
+    ctx.refresh("local")  # and what is open in it: the app asks again for each
+    ctx.refresh("remote")
+    show_picked(ctx)
+    save_setting(ctx, "dotfiles", "show" if ctx.dotfiles else "hide")
+
+
 @contextlib.contextmanager
 def reading(ctx, part):
     ctx.reading[part] = float("inf")
@@ -464,7 +536,7 @@ def read_local(ctx, key):
                 folder = e.is_dir()
                 size = e.stat().st_size
             entries.append((e.path, e.name, folder, e.is_symlink(), size))
-    return nodes(entries, UPLOAD)
+    return nodes(visible(ctx, "local", key, entries), UPLOAD)
 
 
 @plugin.children("remote")
@@ -474,7 +546,8 @@ def remote_nodes(ctx, key):
         return []
     try:
         with reading(ctx, "remote"):
-            return nodes(session.list(key or session.folder), DOWNLOAD)
+            return nodes(visible(ctx, "remote", key, session.list(key or session.folder)),
+                         DOWNLOAD)
     except OSError as e:
         raise OSError(f"{key or session.folder}: {transfer.why(e)}") from e
 
@@ -489,6 +562,8 @@ def show_local(ctx, path):
     path = os.path.abspath(os.path.expanduser(path.strip() or "~"))
     if not os.path.isdir(path):
         raise ValueError(f"There is no folder {path}")
+    if path != ctx.local:
+        clear_filter(ctx, "local")
     ctx.local, ctx.picked["local"] = path, None
     ctx.update("local_go", values={"path": path})
     ctx.refresh("local")
@@ -508,6 +583,8 @@ def open_remote(ctx, path):
         raise OSError(f"{path}: {transfer.why(e)}") from e
     if not folder:
         raise ValueError(f"{path} is not a folder")
+    if path != session.folder:
+        clear_filter(ctx, "remote")
     session.folder = path
     show_remote(ctx)
 
@@ -518,7 +595,10 @@ def show_remote(ctx):
     ctx.picked["remote"] = None
     if there or not session:
         ctx.update("remote_go", values={"path": session.folder if there else ""})
-    for part in ("remote_up", "remote_home", "remote_refresh", "remote_go", "upload", "download"):
+    if not there:
+        clear_filter(ctx, "remote")
+    for part in ("remote_up", "remote_home", "remote_go", "remote_filter",
+                 "upload", "download"):
         ctx.update(part, enabled=there)
     ctx.refresh("remote")
     show_picked(ctx)
@@ -607,11 +687,6 @@ def local_choose(ctx, event):
         show_local(ctx, str(path))
 
 
-@plugin.on("local_refresh", "click")
-def local_refresh(ctx, event):
-    show_local(ctx, ctx.local)
-
-
 @plugin.on("local_go", "submit")
 def local_go(ctx, event):
     show_local(ctx, event.values["path"])
@@ -625,11 +700,6 @@ def remote_up(ctx, event):
 @plugin.on("remote_home", "click")
 def remote_home(ctx, event):
     open_remote(ctx, "")
-
-
-@plugin.on("remote_refresh", "click")
-def remote_refresh(ctx, event):
-    open_remote(ctx, connected(ctx).folder)
 
 
 @plugin.on("remote_go", "submit")

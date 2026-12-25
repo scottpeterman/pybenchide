@@ -436,7 +436,8 @@ QWidget *PluginTab::build(const QJsonObject &part, int depth) {
                                           QStringLiteral("editor"), QStringLiteral("split"),
                                           QStringLiteral("terminal"),
                                           QStringLiteral("column")};
-            const bool grows = grow.contains(c.toObject().value("type").toString());
+            const QString kind = c.toObject().value("type").toString();
+            const bool grows = grow.contains(kind) || (across && kind == QLatin1String("form"));
             stretched = stretched || grows;
             box->addWidget(child, grows ? 1 : 0);
         }
@@ -507,7 +508,9 @@ QWidget *PluginTab::buildForm(const QString &id, const QJsonObject &part) {
     const auto submit = [this, id] {
         sendEvent(id, QStringLiteral("submit"), QJsonObject{{"values", formValues(id)}}, true);
     };
-    for (const QJsonValue &v : part.value("fields").toArray()) {
+    const QJsonArray fields = part.value("fields").toArray();
+    QHBoxLayout *line = nullptr;  // of the only field, which the button goes beside
+    for (const QJsonValue &v : fields) {
         const QJsonObject f = v.toObject();
         const QString name = f.value("name").toString();
         const QString kind = f.value("kind").toString();
@@ -565,7 +568,15 @@ QWidget *PluginTab::buildForm(const QString &id, const QJsonObject &part) {
             });
             row->addWidget(browse);
         }
-        form->addRow(plainLabel(f.value("label").toString(name), w), shown);
+        const QString label = f.value("label").toString(name);
+        if (fields.size() == 1) {
+            line = new QHBoxLayout;
+            line->addWidget(shown, 1);
+            if (label.isEmpty()) form->addRow(line);
+            else form->addRow(plainLabel(label, w), line);
+        } else {
+            form->addRow(plainLabel(label, w), shown);
+        }
         // After the widget: a choice has to have its list first.
         const QJsonValue value = f.value("value");
         if (auto *c = qobject_cast<QCheckBox *>(field)) c->setChecked(value.toBool());
@@ -576,7 +587,8 @@ QWidget *PluginTab::buildForm(const QString &id, const QJsonObject &part) {
     auto *ok = new QPushButton(literal(part.value("submit").toString(tr("OK"))), w);
     ok->setObjectName("formSubmit");
     connect(ok, &QPushButton::clicked, this, submit);
-    form->addRow(QString(), ok);
+    if (line) line->addWidget(ok);
+    else form->addRow(QString(), ok);
     return w;
 }
 

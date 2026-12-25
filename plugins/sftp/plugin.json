@@ -1,7 +1,7 @@
 {
   "id": "sftp",
   "name": "SFTP",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Copy files and folders to and from a server",
   "protocol": 1,
   "main": "main.py",
