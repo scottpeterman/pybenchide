@@ -5,9 +5,45 @@
 #include <QClipboard>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QScrollBar>
+#include <QStyledItemDelegate>
 #include <algorithm>
 #include <memory>
+
+namespace {
+
+// A line edit whatever the value is: Qt's own choice for a number is a spin
+// box, which rounds.
+class CellDelegate : public QStyledItemDelegate {
+public:
+    explicit CellDelegate(PluginTable *table) : QStyledItemDelegate(table), table_(table) {}
+
+    QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &,
+                          const QModelIndex &) const override {
+        auto *e = new QLineEdit(parent);
+        e->setObjectName("cellEditor");
+        e->setFrame(false);
+        return e;
+    }
+    void setEditorData(QWidget *editor, const QModelIndex &index) const override {
+        // Once: a page that arrives must not take back what is being typed.
+        if (editor->property("was").isValid()) return;
+        const QString text = index.data(Qt::EditRole).toString();
+        editor->setProperty("was", text);
+        static_cast<QLineEdit *>(editor)->setText(text);
+    }
+    void setModelData(QWidget *editor, QAbstractItemModel *, const QModelIndex &index) const override {
+        const QString text = static_cast<QLineEdit *>(editor)->text();
+        if (text != editor->property("was").toString())
+            Q_EMIT table_->cellEdited(index.row(), index.column(), text);
+    }
+
+private:
+    PluginTable *table_;
+};
+
+}  // namespace
 
 PluginTableModel::PluginTableModel(Ask ask, std::function<void(int)> cancel, QObject *parent)
     : QAbstractTableModel(parent), ask_(std::move(ask)), cancel_(std::move(cancel)) {}
@@ -22,6 +58,8 @@ void PluginTableModel::setResult(const QJsonObject &update) {
         names_ << c.toObject().value("name").toString();
         numbers_ << (c.toObject().value("kind").toString() == QLatin1String("number"));
     }
+    editable_.clear();
+    for (const QJsonValue &c : update.value("editable").toArray()) editable_.insert(c.toInt(-1));
     pages_.clear();
     asked_.clear();
     growing_ = false;
@@ -31,6 +69,40 @@ void PluginTableModel::setResult(const QJsonObject &update) {
     visibleFirst_ = visibleLast_ = 0;
     endResetModel();
     if (!names_.isEmpty()) askPage(0);
+}
+
+void PluginTableModel::setEditable(const QJsonArray &columns) {
+    editable_.clear();
+    for (const QJsonValue &c : columns) editable_.insert(c.toInt(-1));
+}
+
+void PluginTableModel::readAgain(int row) {
+    if (row < 0 || row >= count_) return;
+    const int page = row / kPage;
+    if (!pages_.contains(page)) {
+        // An answer on its way may be from before the change.
+        if (asked_.contains(page)) cancel_(asked_.value(page));
+        else return;  // read when it is scrolled to
+    }
+    // The old rows stay until the new ones are here, so nothing flickers.
+    const int version = version_;
+    ask_(QStringLiteral("table/rows"),
+         QJsonObject{{"version", version}, {"offset", page * kPage}, {"limit", kPage}},
+         [this, page, version](const QJsonObject &answer) {
+             if (version == version_) take(page, answer);
+         });
+}
+
+QJsonValue PluginTableModel::value(int row, int column) const {
+    const auto page = pages_.constFind(row / kPage);
+    if (page == pages_.cend()) return QJsonValue(QJsonValue::Undefined);
+    return page->value(row % kPage).at(column);
+}
+
+Qt::ItemFlags PluginTableModel::flags(const QModelIndex &index) const {
+    Qt::ItemFlags f = QAbstractTableModel::flags(index);
+    if (index.isValid() && canEdit(index.row(), index.column())) f |= Qt::ItemIsEditable;
+    return f;
 }
 
 void PluginTableModel::askPage(int page) {
@@ -221,6 +293,8 @@ QVariant PluginTableModel::data(const QModelIndex &index, int role) const {
         s.replace(QLatin1Char('\n'), QChar(0x23ce));
         return s;
     }
+    case Qt::EditRole:
+        return text(v);
     case Qt::ForegroundRole:
         if (null) return QApplication::palette().brush(QPalette::Disabled, QPalette::Text);
         return {};
@@ -274,7 +348,8 @@ PluginTable::PluginTable(PluginTableModel::Ask ask, std::function<void(int)> can
                                          50, 420));
     });
     connect(this, &QAbstractItemView::doubleClicked, this,
-            [this](const QModelIndex &i) { Q_EMIT cellOpened(i.row(), i.column()); });
+            [this](const QModelIndex &i) { openCell(i.row(), i.column()); });
+    setItemDelegate(new CellDelegate(this));
     setEditTriggers(QAbstractItemView::NoEditTriggers);
 }
 
@@ -282,6 +357,17 @@ void PluginTable::setResult(const QJsonObject &update) {
     sized_ = false;
     model_->setResult(update);
     scrollToTop();
+}
+
+void PluginTable::openCell(int row, int column) {
+    const QJsonValue v = model_->value(row, column);
+    const QString s = PluginTableModel::text(v);
+    const bool plain = !PluginTableModel::isCut(v) &&
+                       std::none_of(s.cbegin(), s.cend(), [](QChar c) {
+                           return c.unicode() < 0x20 || c == QChar(0x2028) || c == QChar(0x2029);
+                       });
+    if (model_->canEdit(row, column) && plain) edit(model_->index(row, column));
+    else Q_EMIT cellOpened(row, column);
 }
 
 void PluginTable::lookAtVisible() {
@@ -309,9 +395,10 @@ void PluginTable::keyPressEvent(QKeyEvent *e) {
         copySelection();
         return;
     }
-    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && currentIndex().isValid() &&
-        !(e->modifiers() & ~Qt::KeypadModifier)) {
-        Q_EMIT cellOpened(currentIndex().row(), currentIndex().column());
+    const bool enter = e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter;
+    if ((enter || e->key() == Qt::Key_F2) && state() != QAbstractItemView::EditingState &&
+        currentIndex().isValid() && !(e->modifiers() & ~Qt::KeypadModifier)) {
+        openCell(currentIndex().row(), currentIndex().column());
         return;
     }
     QTableView::keyPressEvent(e);

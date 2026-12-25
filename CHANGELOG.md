@@ -2,9 +2,20 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased
+## 0.9.3 (2026-12-24)
 
+- A plugin's table can let its values be edited: a double click, Enter or F2 opens a value in its cell, or in a window if it is more than a line. An addition to protocol 1, which older versions ignore.
 - In plugin tabs, a form with one field has its button beside it, not on a line of its own.
+
+**SQL Bench 0.2.0**
+
+- Values can be typed over in the results, once **Allow Changes** is on. It works for a table's own rows and for a plain SELECT from one table, and a row that something else has changed since it was read is refused. **Undo Edit** takes edits back, and **Set to NULL** is on the right-click menu. Editing needs pybenchide 0.9.3; the rest works from 0.9.0.
+- **Allow Changes** is a button now, and not only on the database's right-click menu.
+- **Find** shows the rows of a table with some text in any column.
+- **Export CSV** writes the whole result to a file.
+- **Recent Queries** in the tree has the last 50, to run or to put in the editor.
+- Indexes and triggers are listed under their table, and **Count Rows** is on its menu.
+- An open transaction is shown, and is asked about before it is lost.
 
 **SFTP plugin 0.1.1**
 

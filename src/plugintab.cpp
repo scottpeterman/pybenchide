@@ -680,7 +680,14 @@ QWidget *PluginTab::buildTable(const QString &id) {
         });
     };
     auto *t = new PluginTable(ask, [this](int request) { client_->cancel(request); }, this);
-    connect(t, &PluginTable::cellOpened, this, [this, t](int r, int c) { showCell(t, r, c); });
+    connect(t, &PluginTable::cellOpened, this, [this, t, id](int r, int c) {
+        showCell(id, t, r, c, t->tableModel()->canEdit(r, c));
+    });
+    connect(t, &PluginTable::cellEdited, this, [this, t, id](int r, int c, const QString &text) {
+        sendEvent(id, QStringLiteral("edit"),
+                  QJsonObject{{"row", r}, {"column", c}, {"value", text},
+                              {"version", t->tableModel()->version()}}, true);
+    });
     connect(t, &PluginTable::statusMessage, this, [this](const QString &s) { setStatus(s, false); });
     connect(t, &PluginTable::rowSelected, this, [this, id](int r, int c) {
         sendEvent(id, QStringLiteral("select"), QJsonObject{{"row", r}, {"column", c}});
@@ -692,14 +699,20 @@ QWidget *PluginTab::buildTable(const QString &id) {
         QAction *copy = menu.addAction(tr("Copy"), t, &PluginTable::copySelection);
         copy->setEnabled(t->selectionModel()->hasSelection());
         QAction *open = menu.addAction(tr("View Value"), this,
-                                       [this, t, at] { showCell(t, at.row(), at.column()); });
+                                       [this, t, id, at] { showCell(id, t, at.row(), at.column(), false); });
         open->setEnabled(at.isValid());
+        if (at.isValid() && t->tableModel()->canEdit(at.row(), at.column()))
+            menu.addAction(tr("Edit Value"), this, [t, at] { t->openCell(at.row(), at.column()); });
         const QStringList own = strings(parts_.value(id).props.value("menu"));
         if (!own.isEmpty()) menu.addSeparator();
         for (const QString &item : own)
-            menu.addAction(literal(item), this, [this, id, item, at] {
+            // The version as it is now: the result can change under an open menu.
+            menu.addAction(literal(item), this,
+                           [this, id, item, row = at.row(), column = at.column(),
+                            version = t->tableModel()->version()] {
                 sendEvent(id, QStringLiteral("menu"),
-                          QJsonObject{{"item", item}, {"row", at.row()}, {"column", at.column()}},
+                          QJsonObject{{"item", item}, {"row", row}, {"column", column},
+                                      {"version", version}},
                           true);
             })->setEnabled(at.isValid());
         menu.exec(t->viewport()->mapToGlobal(p));
@@ -707,13 +720,14 @@ QWidget *PluginTab::buildTable(const QString &id) {
     return t;
 }
 
-void PluginTab::showCell(PluginTable *table, int row, int column) {
+void PluginTab::showCell(const QString &id, PluginTable *table, int row, int column, bool edit) {
     const QString name =
         table->tableModel()->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString();
     QPointer<PluginTab> self(this);
-    table->tableModel()->whole(row, column, [self, name](const QJsonValue &v) {
+    const QJsonObject at{{"row", row}, {"column", column}, {"version", table->tableModel()->version()}};
+    table->tableModel()->whole(row, column, [self, name, id, at, edit](const QJsonValue &v) {
         if (!self || v.isUndefined()) return;
-        if (v.isNull()) {
+        if (v.isNull() && !edit) {
             self->setStatus(tr("%1 is NULL").arg(name), false);
             return;
         }
@@ -721,6 +735,22 @@ void PluginTab::showCell(PluginTable *table, int row, int column) {
         viewer->setAttribute(Qt::WA_DeleteOnClose);
         viewer->setFont(self->look_.editorFont);
         viewer->setValue(v.toString());
+        if (edit) {
+            if (!viewer->allowSaving(name))
+                self->setStatus(tr("%1 has characters an editor would change, so it can only be read here").arg(name), false);
+            QPointer<ValueViewer> window(viewer);
+            connect(viewer, &ValueViewer::saveRequested, self, [self, id, at, window](const QString &text) {
+                QJsonObject data = at;
+                data.insert("value", text);
+                self->track(QStringLiteral("ui/event"),
+                            QJsonObject{{"id", id}, {"event", "edit"}, {"data", data}},
+                            [window](const QJsonValue &, const QJsonObject &error) {
+                                if (!window) return;
+                                if (error.isEmpty()) window->accept();
+                                else window->saveFailed(error.value("message").toString());
+                            });
+            });
+        }
         viewer->show();
     });
 }
@@ -898,7 +928,18 @@ void PluginTab::updatePart(const QString &id, const QJsonObject &props) {
         } else if (type == QLatin1String("editor") && key == QLatin1String("language")) {
             if (look_.grammar) static_cast<EditorWidget *>(w)->setMode(v.toString());
         } else if (type == QLatin1String("table") && key == QLatin1String("version")) {
-            static_cast<PluginTable *>(w)->setResult(props);  // with columns and total
+            static_cast<PluginTable *>(w)->setResult(props);  // with columns, total and editable
+        } else if (type == QLatin1String("table") && key == QLatin1String("editable")) {
+            if (!props.contains("version"))
+                static_cast<PluginTable *>(w)->tableModel()->setEditable(v.toArray());
+        } else if (type == QLatin1String("table") && key == QLatin1String("changed")) {
+            QSet<int> pages;  // each once
+            for (const QJsonValue &row : v.toArray()) {
+                const int r = row.toInt(-1);
+                if (r < 0 || pages.contains(r / PluginTableModel::kPage)) continue;
+                pages.insert(r / PluginTableModel::kPage);
+                static_cast<PluginTable *>(w)->tableModel()->readAgain(r);
+            }
         } else if (type == QLatin1String("table") &&
                    (key == QLatin1String("columns") || key == QLatin1String("total") ||
                     key == QLatin1String("menu"))) {

@@ -183,7 +183,8 @@ TEST(plugintab_sql_bench_browses_and_queries) {
     CHECK(key.isArray());
     t.tab->client()->sendEvent("schema", "menu", {{"node", key}, {"item", "Make Read-Only"}}, {});
     pump(300);
-    CHECK(waitFor([&] { return tree->topLevelItemCount() == 1 && tree->topLevelItem(0)->isExpanded() &&
+    // And Recent Queries, by now.
+    CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->isExpanded() &&
                                tree->topLevelItem(0)->childCount() == 2; }, 10000));
 }
 
@@ -207,6 +208,86 @@ TEST(plugintab_cells_open_whole_and_copy) {
                                         QItemSelectionModel::ClearAndSelect);
     t.table()->copySelection();
     CHECK(waitFor([&] { return QGuiApplication::clipboard()->text().size() == 5000; }, 5000));
+}
+
+TEST(plugintab_values_are_edited_in_the_table) {
+    Window t;
+    if (!t.open(kBench, "sqlbench") || !t.openSample()) { CHECK(false); return; }
+    const QString pick = "select name, note, mtu from devices order by rowid";
+    t.sql(pick);
+    CHECK(t.rowsAre(2));
+    CHECK(waitFor([&] { return t.cell(0, 0) == "denver1"; }, 5000));
+    auto *table = t.table();
+    const auto editor = [&] { return table->findChild<QLineEdit *>("cellEditor"); };
+    // Read-only: as before, a window to read it in.
+    table->openCell(0, 0);
+    CHECK(editor() == nullptr);
+    CHECK(waitFor([&] { return t.tab->findChild<ValueViewer *>() != nullptr; }, 5000));
+    if (auto *v = t.tab->findChild<ValueViewer *>()) {
+        CHECK(v->view()->isReadOnly());
+        CHECK(!v->saveButton()->isVisible());
+        delete v;
+    }
+    t.tab->setHostHandler([](const QString &, const QJsonObject &, QJsonValue *r) {
+        *r = true;
+        return true;
+    });
+    t.part<QPushButton>("changes")->click();
+    CHECK(waitFor([&] { return t.rowsAre(2) && table->tableModel()->canEdit(0, 2); }, 10000));
+
+    const auto type = [&](int row, int column, const QString &text) {
+        table->openCell(row, column);
+        QLineEdit *e = editor();
+        CHECK(e != nullptr);
+        if (!e) return;
+        e->setText(text);
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(e, &enter);
+        CHECK(waitFor([&] { return editor() == nullptr; }, 5000));
+    };
+    type(0, 2, "1500");
+    CHECK(waitFor([&] { return t.cell(0, 2) == "1500"; }, 5000));
+    CHECK(waitFor([&] { return !t.tab->isBusy(); }, 5000));
+    type(0, 2, "lots");
+    CHECK(waitFor([&] { return t.tab->status().contains("needs a number"); }, 5000));
+    CHECK(t.cell(0, 2) == "1500");
+    // Opened, and left as it was: NULL is still NULL.
+    CHECK(t.cell(0, 1) == "NULL");
+    type(0, 1, "");
+    pump(200);
+    CHECK(t.cell(0, 1) == "NULL");
+    // Escape changes nothing.
+    table->openCell(0, 0);
+    if (QLineEdit *e = editor()) {
+        e->setText("no");
+        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(e, &esc);
+    }
+    pump(200);
+    CHECK(t.cell(0, 0) == "denver1");
+
+    // More than a line has a window, and its line ends stay as they are.
+    CHECK(waitFor([&] { return !t.tab->isBusy(); }, 5000));
+    t.sql("update devices set note = 'one' || char(13, 10) || 'two' where rowid = 1");
+    CHECK(waitFor([&] { return t.tab->status().contains("1 row changed"); }, 10000));
+    t.sql(pick);
+    CHECK(waitFor([&] { return t.cell(0, 1).startsWith("one"); }, 10000));
+    table->openCell(0, 1);
+    CHECK(editor() == nullptr);
+    CHECK(waitFor([&] { return t.tab->findChild<ValueViewer *>() != nullptr; }, 5000));
+    QPointer<ValueViewer> v = t.tab->findChild<ValueViewer *>();
+    if (!v) return;
+    CHECK(!v->view()->isReadOnly());
+    CHECK(!v->saveButton()->isEnabled());
+    v->view()->appendPlainText("three");
+    CHECK(v->saveButton()->isEnabled());
+    v->reject();  // the first time it only says that there are changes
+    CHECK(v && v->isVisible());
+    v->saveButton()->click();
+    CHECK(waitFor([&] { return v.isNull() || !v->isVisible(); }, 5000));
+    CHECK(waitFor([&] { return t.cell(0, 1).contains("three"); }, 5000));
+    t.sql("select hex(note) from devices order by rowid");
+    CHECK(waitFor([&] { return t.cell(0, 0) == "6F6E650D0A74776F0D0A7468726565"; }, 10000));
 }
 
 TEST(plugintab_a_million_rows_scroll) {
@@ -285,7 +366,7 @@ TEST(plugintab_stop_ends_a_query_and_a_killed_plugin_leaves_the_window) {
     CHECK(waitFor([&] { return t.tab->client()->state() == State::Ready &&
                                !t.tab->endedBar()->isVisibleTo(t.tab); }, 30000));
     CHECK(waitFor([&] { return t.part<QTreeWidget>("schema") &&
-                               t.part<QTreeWidget>("schema")->topLevelItemCount() == 1; }, 10000));
+                               t.part<QTreeWidget>("schema")->topLevelItemCount() == 2; }, 10000));
     CHECK(t.part<EditorWidget>("query")->text() == endless);
 }
 
@@ -527,8 +608,8 @@ TEST(readme_plugin_screenshots) {
         Window t;
         quiet(t.w);
         if (!t.open(kBench, "sqlbench")) { CHECK(false); return; }
-        t.tab->setHostHandler([db](const QString &, const QJsonObject &, QJsonValue *r) {
-            *r = db;
+        t.tab->setHostHandler([db](const QString &m, const QJsonObject &, QJsonValue *r) {
+            *r = m == "host/pickFile" ? QJsonValue(db) : QJsonValue(true);
             return true;
         });
         t.part<QPushButton>("open")->click();
@@ -538,11 +619,24 @@ TEST(readme_plugin_screenshots) {
         top->setExpanded(true);
         CHECK(waitFor([&] { return top->childCount() == 2; }, 10000));
         top->child(0)->setExpanded(true);
-        t.sql("-- What still has a small MTU?\nselect d.name, d.site, d.address, d.role, d.mtu, d.notes,\n"
-              "       count(i.name) as ports\nfrom devices d join interfaces i on i.device = d.name\n"
-              "group by d.name\norder by d.mtu, d.site, d.name;\n");
-        CHECK(t.rowsAre(32));
+        t.part<QPushButton>("changes")->click();
+        CHECK(waitFor([&] { return t.part<QPushButton>("changes")->text() == "Make Read-Only"; }, 5000));
+        t.sql("-- What still has a small MTU?\nselect name, site, address, role, mtu, notes\n"
+              "from devices\nwhere mtu < 9000\norder by site, name;\n");
+        CHECK(t.rowsAre(8));
         CHECK(waitFor([&] { return t.cell(0, 0) == "denver7"; }, 5000));
+        top = tree->topLevelItem(0);
+        CHECK(waitFor([&] { return top->isExpanded() && top->childCount() == 2; }, 5000));
+        if (top->childCount()) top->child(0)->setExpanded(true);
+        CHECK(waitFor([&] { return !t.tab->isBusy(); }, 5000));
+        t.table()->openCell(0, 4);
+        if (auto *e = t.table()->findChild<QLineEdit *>("cellEditor")) {
+            e->setText("9214");
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(e, &enter);
+        }
+        CHECK(waitFor([&] { return t.cell(0, 4) == "9214"; }, 5000));
+        t.table()->openCell(2, 4);
         pump(400);
         t.w.grab().save(shot + "-plugin-sqlbench.png");
     }
