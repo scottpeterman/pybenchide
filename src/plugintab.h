@@ -144,7 +144,7 @@ private:
 
     void loadChildren(const QString &id, QTreeWidgetItem *item);
     void runEditor(const QString &id);
-    void showCell(PluginTable *table, int row, int column);
+    void showCell(const QString &id, PluginTable *table, int row, int column, bool edit);
     void note(const QString &text);
 
     Launch launch_;

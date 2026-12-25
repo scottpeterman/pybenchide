@@ -37,10 +37,34 @@ def columns(db, table):
             if r[6] != 1]  # 1: a virtual table's hidden column
 
 
-def create_sql(db, name):
-    row = db.execute("select sql from sqlite_master where name = ? and type in ('table', 'view')",
-                     (name,)).fetchone()
+def extras(db, table):
+    """[(name, "index" or "trigger", what to say of it)]"""
+    out = []
+    for r in db.execute(f"pragma index_list({quote(table)})").fetchall():
+        if r[3] != "c":  # made by a UNIQUE or PRIMARY KEY, which CREATE TABLE shows
+            continue
+        on = ", ".join(c[2] or "(expression)" for c in db.execute(f"pragma index_info({quote(r[1])})"))
+        out.append((r[1], "index", f"({on})  \u00b7 {'unique ' if r[2] else ''}index"))
+    out.sort()
+    out += [(r[0], "trigger", " \u00b7 trigger") for r in db.execute(
+        "select name from sqlite_master where type = 'trigger' and tbl_name = ? collate nocase "
+        "order by name collate nocase", (table,))]
+    return out
+
+
+def create_sql(db, name, kind=None):
+    kinds = [kind] if kind else ["table", "view"]
+    row = db.execute("select sql from sqlite_master where name = ? and type in "
+                     f"({', '.join('?' * len(kinds))})", (name, *kinds)).fetchone()
     return row[0] if row else None
+
+
+def rows_with(db, table, text):
+    """A SELECT of the rows with `text` in any column, in any case."""
+    like = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("'", "''")
+    tests = [f"{quote(name)} like '%{like}%' escape '\\'" for name, declared, _ in columns(db, table)
+             if "BLOB" not in declared.upper()]
+    return f"select * from {quote(table)} where " + ("\n   or ".join(tests) or "0")
 
 
 def split(text):

@@ -184,6 +184,24 @@ class Table:
     def clear(self):
         self._show(_table.rows_source([], [], ()))
 
+    @property
+    def version(self):
+        """Of the result shown now. An `edit` or `menu` event has the version
+        it was made in: with another one, event.row is a row of something else."""
+        with self._ctx._plugin._lock:
+            return self._ctx._versions[self._id]
+
+    def editable(self, columns):
+        """The columns, by number, whose values can be typed over. An `edit`
+        event then has row, column, value (always text) and version. Nothing
+        changes on the screen until changed() is called."""
+        self._ctx.update(self._id, editable=list(columns))
+
+    def changed(self, *rows):
+        """These rows, by number, are to be read again. show_rows() given lists
+        reads the same lists, so change those first."""
+        self._ctx.update(self._id, changed=list(rows))
+
     def _cancels(self):
         job = getattr(self._ctx._plugin._running, "job", None)
         return tuple(job.on_cancel) if job else ()

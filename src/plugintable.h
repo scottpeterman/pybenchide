@@ -51,6 +51,14 @@ public:
     void whole(int row, int column, std::function<void(const QJsonValue &)> done);
     static bool isCut(const QJsonValue &value);
 
+    // Columns whose values the user may change. The model never changes one
+    // itself: the plugin does, and says which rows to read again.
+    void setEditable(const QJsonArray &columns);
+    bool canEdit(int row, int column) const { return editable_.contains(column) && hasRow(row); }
+    void readAgain(int row);
+    // Not QJsonValue::Null for a row that isn't here: undefined.
+    QJsonValue value(int row, int column) const;
+
     bool hasRow(int row) const { return pages_.contains(row / kPage); }
     int keptPages() const { return static_cast<int>(pages_.size()); }
     bool isNumber(int column) const { return numbers_.value(column); }
@@ -59,6 +67,7 @@ public:
     int rowCount(const QModelIndex &parent = {}) const override;
     int columnCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
+    Qt::ItemFlags flags(const QModelIndex &index) const override;
     QVariant headerData(int section, Qt::Orientation o, int role) const override;
     bool canFetchMore(const QModelIndex &parent) const override;
     void fetchMore(const QModelIndex &parent) override;
@@ -73,6 +82,7 @@ private:
     int version_ = 0;
     QStringList names_;
     QVector<bool> numbers_;
+    QSet<int> editable_;
     int count_ = 0;
     bool more_ = false;
     bool growing_ = false;
@@ -91,11 +101,16 @@ public:
     PluginTableModel *tableModel() const { return model_; }
     void setResult(const QJsonObject &update);
     void copySelection();
+    // The value's own editor, in its cell, if it is one line and all here;
+    // otherwise cellOpened, for a window.
+    void openCell(int row, int column);
     static constexpr int kMostCopied = 100000;  // rows
 
 Q_SIGNALS:
     // A cell opened with a double click or Enter.
     void cellOpened(int row, int column);
+    // Typed into a cell. Not in the model yet: see setEditable().
+    void cellEdited(int row, int column, const QString &text);
     void rowSelected(int row, int column);
     void statusMessage(const QString &text);
 

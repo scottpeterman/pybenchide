@@ -17,10 +17,16 @@ Two reference plugins shape the design, because they need opposite things: a **d
 ## Trying it
 
 1. Download `pybenchide-plugin-sqlbench-….zip` from the [releases page](https://github.com/scottpeterman/pybenchide/releases), then **View → Plugins → Manage Plugins → Add from Zip**. If your browser has unzipped it, as Safari does, use **Add from Folder**; `plugins/sqlbench` in a checkout of this repository works too.
-2. **Open Database** in its tab. SQLite only, so far, and read-only until you allow changes on the database's right-click menu.
+2. **Open Database** in its tab. SQLite only, so far, and read-only until you press **Allow Changes**.
 3. Ctrl+Enter (Cmd+Enter on a Mac) runs the statement the caret is in, or what is selected. **Stop** ends a long one.
+4. Double-click a table to see its rows. **Find** then keeps those with some text in any column, and **Export CSV** writes all of the result to a file.
+5. With changes allowed, double-click a value to type over it (Enter and F2 do the same, and Escape leaves it). **Set to NULL** is on the right-click menu, and **Undo Edit** goes back one edit at a time until you change databases or go back to read-only.
 
-![SQL Bench: a query over a made-up network's devices, with its tables in a tree](../screenshots/pybenchide-plugin-sqlbench.png)
+What can be edited is a table's own rows, and a plain `select` of columns from one table, with any `where`, `order by` and `limit`. A join, a `group by`, a view or a computed column can't be, and nor can a row's key (an `INTEGER PRIMARY KEY`, or the primary key of a `WITHOUT ROWID` table) or bytes. An edit is saved at once, unless you have run `BEGIN`. It is refused if the row has changed since it was read.
+
+**Recent Queries**, at the end of the tree, keeps the last 50 statements in the plugin's data folder, as they were typed. Its right-click menu removes them.
+
+![SQL Bench: a value being edited in a query over a made-up network's devices](../screenshots/pybenchide-plugin-sqlbench.png)
 
 **SSH** (`plugins/ssh`) is added the same way. pybenchide says which packages it needs (paramiko 4.0.0, the last with the old ciphers, cryptography and PyYAML) and installs them in a venv made for it.
 
@@ -171,7 +177,7 @@ The screen is a tree of parts. Every part has a `type`, and an `id` if anything 
 | `button` | With `runs`, it presses an editor's Run instead | `click` |
 | `form` | Fields: `text`, `password`, `number`, `choice`, `check`, `file` | `change`, `submit`, with the values. With one field, the button is beside it. |
 | `tree` | Objects or saved sessions, loaded as nodes are opened | `select`, `activate`, `menu` |
-| `table` | Query results, loaded in pages. A double click opens the whole value. | `select`, `menu` |
+| `table` | Query results, loaded in pages. A double click opens the whole value. | `select`, `menu`, `edit` |
 | `editor` | anyeditqt, with a language (`"sql"`) | `run` (Ctrl+Enter, Cmd+Enter on a Mac), with the text, the selection and the caret |
 | `terminal` | anytermqt | None: what is typed goes as `terminal/input` |
 
@@ -206,6 +212,7 @@ plugin -> (answer)     {"rows": [["denver1", 9192], ["denver2", 1500]], "count":
 - `total` can be null: counting is often as expensive as the query. `count` is then how many rows have been read, and the table is that long. Reaching its end asks for a page further on, twice as far each time.
 - `null` is drawn differently from an empty string.
 - JSON can't hold everything a database can. `pybenchide_plugin` sends decimals, dates and integers over 2^53 as text, so no digits are lost, and bytes as their length. `kind` still says to align a number to the right.
+- **Editing.** `editable`, a list of column numbers, says which values can be typed over (`ctx.table(id).editable([1, 2])`; a new result starts with none). An `edit` event has `row`, `column`, `value`, which is always text, and `version`. The table shows the old value until the plugin has made the change and sends `changed`, the rows to read again. `edit` and `menu` carry `version` because a result can be replaced while one is on its way, and row 5 of the next one is another row: compare it with `ctx.table(id).version`.
 - A cell is cut at 1,000 characters in the table. Opening it asks for the whole value.
 - `show_cursor` reads forward and keeps what it has read, in the plugin's memory, because a page can be asked for again. A million rows of 12 columns took about 700 MB in a trial. pybenchide itself keeps only the pages around what is on screen.
 - Copy works on the rows that have been loaded. Sorting and filtering are left out of protocol 1: SQL does both better.
@@ -304,7 +311,8 @@ What pybenchide does do:
 - **Then:** PostgreSQL and MySQL or MariaDB.
 - **Screen:** connections and their schemas in a tree, a SQL editor, the results in a table.
 - **Read-only by default** for each connection, opened that way in the database itself rather than by looking at the SQL. Turning it off is a setting on the connection.
-- **Proves:** forms, trees, paging, cancelling a long query, database types surviving JSON.
+- **Editing** is for results whose every row is known to be one row of one table. Python's `sqlite3` can't say which column a value came from, so the statement is read, and anything but a plain SELECT is left alone. The UPDATE names the row by its rowid or primary key and by every value shown, so a row that has changed is not written over.
+- **Proves:** forms, trees, paging, cancelling a long query, database types surviving JSON, editing.
 
 ### SSH
 
