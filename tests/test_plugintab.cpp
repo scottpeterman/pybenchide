@@ -531,11 +531,20 @@ TEST(plugintab_a_document_is_drawn_and_escaped) {
         return most;
     };
     CHECK(waitFor([&] { return widest() > 550; }, 3000));
+    // And is then left alone, at every width: drawing it must not be a reason
+    // to draw it again.
+    for (int w = 640; w < 1120; w += 60) {
+        d.resize(w, 400);
+        pump(400);
+        const int drawn = d.timesDrawn();
+        pump(500);
+        CHECK_EQ(d.timesDrawn(), drawn);
+    }
+    const auto fits = [&d] { return d.view()->horizontalScrollBar()->maximum() == 0; };
     d.resize(450, 400);
-    CHECK(waitFor([&] { return widest() > 300 && widest() < 450; }, 3000));
+    CHECK(waitFor([&] { return fits() && widest() > 300; }, 3000));
     d.resize(700, 400);
-    CHECK(waitFor([&] { return widest() > 550; }, 3000));
-    CHECK_EQ(d.view()->horizontalScrollBar()->maximum(), 0);
+    CHECK(waitFor([&] { return fits() && widest() > 550; }, 3000));
 
     QStringList hrefs;
     QVector<QPair<int, bool>> checks;

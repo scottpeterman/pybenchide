@@ -4,6 +4,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -68,7 +69,10 @@ struct PluginDocument::Html {
     int width;   // for pictures
     bool paper;  // nothing to click but addresses
     QVector<Link> links;
-    QVector<QImage> images;         // "picture:N" in the HTML
+    double scale;  // the screen's, so that a picture is as sharp as it is
+    PictureCache *cache;
+    PictureCache used;              // what the next one starts with
+    QVector<QPixmap> images;        // "picture:N" in the HTML
     QHash<QString, int> imageAt;    // by path
     QString out;
 
@@ -117,15 +121,25 @@ struct PluginDocument::Html {
         if (!imageAt.contains(path)) {
             const QFileInfo fi(path);
             if (!fi.isFile() || fi.size() > kImageBytes) return false;
-            QImageReader r(path);
-            r.setAutoTransform(true);
-            const QSize size = r.size();
-            if (size.isValid() && size.width() > width)
-                r.setScaledSize(size.scaled(width, 1 << 20, Qt::KeepAspectRatio));
-            const QImage read = r.read();
-            if (read.isNull()) return false;
+            const QString stamp = QStringLiteral("%1 %2 %3 %4").arg(fi.lastModified().toMSecsSinceEpoch())
+                                      .arg(fi.size()).arg(width).arg(scale);
+            PictureCache::Made made = cache ? cache->made.value(path) : PictureCache::Made();
+            if (made.stamp != stamp) {
+                QImageReader r(path);
+                r.setAutoTransform(true);
+                const QSize size = r.size();
+                // In the screen's own dots, or each paint would scale it again.
+                const double fit = size.isValid() ? std::min(1.0, double(width) / size.width()) : 1.0;
+                const double by = std::min(1.0, fit * scale);
+                if (size.isValid() && by < 1) r.setScaledSize((QSizeF(size) * by).toSize().expandedTo({1, 1}));
+                QImage read = r.read();
+                if (read.isNull()) return false;
+                read.setDevicePixelRatio(by / fit);
+                made = {stamp, QPixmap::fromImage(std::move(read))};
+            }
+            used.made.insert(path, made);
             imageAt.insert(path, int(images.size()));
-            images << read;
+            images << made.picture;
         }
         out += QStringLiteral("<img src=\"picture:%1\"/>").arg(imageAt.value(path));
         return true;
@@ -263,12 +277,12 @@ struct PluginDocument::Html {
     }
 
     static Html make(const QJsonArray &all, const QFont &code, bool dark, int width,
-                     bool paper = false) {
+                     double scale, PictureCache *cache, bool paper = false) {
         // Quoted: a family can have a space in it.
         QString family = code.family();
         family.remove(QLatin1Char('\'')).remove(QLatin1Char('"')).remove(QLatin1Char(';'));
         Html h{dark ? kDark : kLight, "'" + esc(family) + "',monospace", QFontInfo(code).pointSizeF(),
-               std::max(width, 200), paper, {}, {}, {}, {}};
+               std::max(width, 200), paper, {}, scale, cache, {}, {}, {}, {}};
         h.out = QStringLiteral("<body style=\"color:%1\">").arg(QLatin1String(h.c.text));
         h.blocks(all, 0);
         h.out += QStringLiteral("</body>");
@@ -285,7 +299,7 @@ struct PluginDocument::Html {
 // --- the widget ----------------------------------------------------------------
 
 namespace {
-QVariant picture(const QVector<QImage> &images, const QUrl &url) {
+QVariant picture(const QVector<QPixmap> &images, const QUrl &url) {
     bool ok = false;
     const int n = url.path().toInt(&ok);
     return ok && url.scheme() == QLatin1String("picture") && n >= 0 && n < images.size()
@@ -296,21 +310,21 @@ QVariant picture(const QVector<QImage> &images, const QUrl &url) {
 // Neither fetches anything: a picture is one that was read already, or none.
 class View : public QTextBrowser {
 public:
-    View(const QVector<QImage> *images, QWidget *parent) : QTextBrowser(parent), images_(images) {}
+    View(const QVector<QPixmap> *images, QWidget *parent) : QTextBrowser(parent), images_(images) {}
     QVariant loadResource(int, const QUrl &url) override { return picture(*images_, url); }
 
 private:
-    const QVector<QImage> *images_;
+    const QVector<QPixmap> *images_;
 };
 class Paper : public QTextDocument {
 public:
-    explicit Paper(const QVector<QImage> *images) : images_(images) {}
+    explicit Paper(const QVector<QPixmap> *images) : images_(images) {}
 
 protected:
     QVariant loadResource(int, const QUrl &url) override { return picture(*images_, url); }
 
 private:
-    const QVector<QImage> *images_;
+    const QVector<QPixmap> *images_;
 };
 }  // namespace
 
@@ -342,6 +356,9 @@ PluginDocument::PluginDocument(QWidget *parent) : QWidget(parent), view_(new Vie
     view_->setObjectName("documentView");
     view_->setOpenLinks(false);
     view_->setFrameShape(QFrame::NoFrame);
+    // Always there: coming and going it changes the width, and so what the
+    // pictures have to fit, each time the page is drawn.
+    view_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     view_->setContextMenuPolicy(Qt::CustomContextMenu);
     view_->viewport()->installEventFilter(this);
     view_->installEventFilter(this);
@@ -350,7 +367,9 @@ PluginDocument::PluginDocument(QWidget *parent) : QWidget(parent), view_(new Vie
 
     resized_.setSingleShot(true);
     resized_.setInterval(150);
-    connect(&resized_, &QTimer::timeout, this, &PluginDocument::render);
+    connect(&resized_, &QTimer::timeout, this, [this] {
+        if (pictureWidth() != drawnFor_) render();
+    });
     connect(view_, &QTextBrowser::anchorClicked, this, [this](const QUrl &u) {
         if (u.scheme() == QLatin1String("link")) follow(u.path().toInt());
     });
@@ -397,9 +416,11 @@ void PluginDocument::render() {
     const QTextBlock first = view_->cursorForPosition(QPoint(view_->viewport()->width() / 2, 0)).block();
     const int block = first.blockNumber(), into = bar->value() - topOf(first);
     drawnFor_ = pictureWidth();
-    const Html h = Html::make(blocks_, code_, dark_, drawnFor_);
+    const Html h = Html::make(blocks_, code_, dark_, drawnFor_, devicePixelRatioF(), &cache_);
+    ++timesDrawn_;
     links_ = h.links;
     images_ = h.images;
+    cache_ = h.used;
     view_->document()->clear();
     h.into(view_->document());
     layOut();
@@ -508,7 +529,7 @@ bool PluginDocument::savePdf(const QString &path, QString *error) {
     // Paper is white, whatever the window is.
     QFont f = code_;
     f.setPointSizeF(10);
-    const Html h = Html::make(blocks_, f, false, 640, true);
+    const Html h = Html::make(blocks_, f, false, 640, 2, nullptr, true);
     Paper doc(&h.images);
     h.into(&doc);
     // Beside it first: a failure half way leaves the old one.

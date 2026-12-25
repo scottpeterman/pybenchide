@@ -11,7 +11,8 @@
 #pragma once
 
 #include <QFont>
-#include <QImage>
+#include <QHash>
+#include <QPixmap>
 #include <QJsonArray>
 #include <QTimer>
 #include <QVector>
@@ -21,6 +22,16 @@ class QLabel;
 class QLineEdit;
 class QMenu;
 class QTextBrowser;
+
+// Pictures as they were last made to fit, so that a page drawn again (a tick,
+// a saved file, larger text) doesn't read them all again.
+struct PictureCache {
+    struct Made {
+        QString stamp;  // the file, and the size it was made for
+        QPixmap picture;
+    };
+    QHash<QString, Made> made;  // by path
+};
 
 class PluginDocument : public QWidget {
     Q_OBJECT
@@ -47,6 +58,7 @@ public:
     // As a click on the nth link in the text does. For the tests.
     void follow(int link);
     int linkCount() const { return int(links_.size()); }
+    int timesDrawn() const { return timesDrawn_; }
 
 Q_SIGNALS:
     void linkActivated(const QString &href);
@@ -76,7 +88,9 @@ private:
     QFont code_;
     bool dark_ = false;
     QVector<Link> links_;
-    QVector<QImage> images_;
+    QVector<QPixmap> images_;
+    PictureCache cache_;
+    int timesDrawn_ = 0;
     int drawnFor_ = 0;   // the width the pictures were made to fit
     QTimer resized_;     // after a drag has ended, to fit them again
     int pictureWidth() const;
