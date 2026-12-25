@@ -33,6 +33,9 @@ For old gear, check **Allow legacy ciphers** in New or Defaults, choose **Connec
 **SFTP** (`plugins/sftp`) copies files and folders to and from a server. Connect with **Sessions**, which lists the SSH plugin's sessions if that is installed, or by typing an address. It logs in as the SSH plugin does and asks its questions in the strip at the bottom, where a copy's progress is shown too.
 
 - **Upload** and **Download** copy what is selected on one side to the folder selected on the other, and say beside the button what that is. A double click copies a file, or opens a folder. The same is on the right-click menu.
+- **Go** opens the folder that is typed, and reads it again if it is the same one.
+- **Filter** shows only the names that match: part of a name, or a pattern such as `*.zip`. Press Enter to apply it, and empty it to see everything. It is for the folder at the top of the side, not for those opened below it, and going to another folder clears it.
+- **Hide Dotfiles** is for both sides, and is remembered. It is only about what is shown: a folder is copied with its dotfiles.
 - One file or one folder at a time. Folders can be opened during a copy, and **Stop the Copy** ends it, keeping the files that are done.
 - If files are there already, it asks whether to replace them all, or to copy only the rest.
 - A file is written as `NAME.part` and renamed when it is whole, so a copy that fails or is stopped leaves the old one as it was. That takes room for both on the far end. Permissions and times are kept, except that Windows has no permissions to keep.
@@ -166,7 +169,7 @@ The screen is a tree of parts. Every part has a `type`, and an `id` if anything 
 | `row`, `column`, `split` | Layout. A `split` has a handle to drag. | |
 | `label` | Plain text. No HTML. | |
 | `button` | With `runs`, it presses an editor's Run instead | `click` |
-| `form` | Fields: `text`, `password`, `number`, `choice`, `check`, `file` | `change`, `submit`, with the values |
+| `form` | Fields: `text`, `password`, `number`, `choice`, `check`, `file` | `change`, `submit`, with the values. With one field, the button is beside it. |
 | `tree` | Objects or saved sessions, loaded as nodes are opened | `select`, `activate`, `menu` |
 | `table` | Query results, loaded in pages. A double click opens the whole value. | `select`, `menu` |
 | `editor` | anyeditqt, with a language (`"sql"`) | `run` (Ctrl+Enter, Cmd+Enter on a Mac), with the text, the selection and the caret |

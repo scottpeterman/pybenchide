@@ -318,6 +318,30 @@ TEST(plugintab_closing_asks_when_busy_and_ends_the_process) {
     }, 5000));
 }
 
+// A path and Go take one line. More fields than that, and the button is below.
+TEST(plugintab_a_form_of_one_field_is_one_line) {
+    Own own("@plugin.on_start\n"
+            "def start(ctx):\n"
+            "    ctx.show(column(form('go', field('path', 'Here'), submit='Go'),\n"
+            "                    row(button('up', 'Up'), form('find', field('name', ''), submit='Filter')),\n"
+            "                    form('two', field('a'), field('b'))))\n");
+    Window t;
+    if (!t.open(own.dir.path(), "own")) { CHECK(false); return; }
+    pump(50);
+    const auto beside = [&](const char *form, const char *field) {
+        QWidget *w = t.tab->part(form);
+        auto *edit = w->findChild<QLineEdit *>(QStringLiteral("field:") + field);
+        auto *ok = w->findChild<QPushButton *>("formSubmit");
+        const int middle = ok->mapTo(w, ok->rect().center()).y();
+        return ok->x() > edit->x() && middle > edit->y() && middle < edit->geometry().bottom();
+    };
+    CHECK(beside("go", "path"));
+    CHECK(beside("find", "name"));
+    CHECK(!beside("two", "b"));
+    // In a row it has the room that is left.
+    CHECK(t.tab->part("find")->width() > t.tab->part("go")->width() / 2);
+}
+
 TEST(plugintab_forms_send_typed_values) {
     Own own("@plugin.on_start\n"
             "def start(ctx):\n"

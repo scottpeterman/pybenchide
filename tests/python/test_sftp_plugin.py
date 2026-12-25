@@ -242,6 +242,60 @@ class Sftp(ssh.Ssh):
         self.app.event("local", "activate", node=str(self.here / "zeta"))
         self.assertEqual(self.names("local"), [])
 
+    def test_filters(self):
+        for top in (self.here, self.there):
+            for name in ("login_audit_1", "login_audit_2", ".idea"):
+                (top / name).mkdir()
+            (top / "login_audit_1" / "notes").write_text("n")
+            for name in ("Tool.ZIP", "zipped.txt", "app.py"):
+                (top / name).write_text("x")
+        self.join(self.server())
+        for part, base in (("local", str(self.here) + os.sep), ("remote", "/")):
+            with self.subTest(part):
+                self.names(part)
+                self.pick(part, base + "app.py")
+
+                def find(text):
+                    self.app.event(f"{part}_filter", "submit", values={"name": text})
+                    return self.names(part)
+                self.assertEqual(find("zip"), ["Tool.ZIP", "zipped.txt"])
+                self.app.wait(lambda: self.app.tab["status"] == "2 of 6 match zip", 5, "a count")
+                self.assertEqual(find("*.zip"), ["Tool.ZIP"])
+                with self.assertRaisesRegex(RpcError, "Select a file"):  # it is not shown now
+                    self.app.event("upload" if part == "local" else "download", "click")
+                # What is in a folder that was found is all there.
+                self.assertEqual(find("audit_1"), ["login_audit_1"])
+                self.assertEqual(self.names(part, base + "login_audit_1"), ["notes"])
+                here = self.app.parts[f"{part}_go"].get("values") or {"path": str(self.here)}
+                self.app.event(f"{part}_go", "submit", values=here)  # reads it again
+                self.assertEqual(self.names(part), ["login_audit_1"])
+                self.app.event(part, "activate", node=base + "login_audit_1")
+                self.assertEqual(self.names(part), ["notes"])
+                self.assertEqual(self.app.parts[f"{part}_filter"]["values"], {"name": ""})
+                self.app.event(f"{part}_up", "click")
+                self.assertEqual(len(find("")), 6)
+
+    def test_dotfiles(self):
+        (self.here / "proj").mkdir()
+        for name in (".env", "a"):
+            (self.here / "proj" / name).write_text("x")
+        (self.there / ".ssh").mkdir()
+        (self.data / "settings.json").write_text('{"sessions": "/gone.yaml"}')
+        self.join(self.server())
+        self.assertEqual(self.names("remote"), [".ssh"])
+        self.app.event("dotfiles", "click")
+        self.assertEqual(self.app.parts["dotfiles"]["text"], "Show Dotfiles")
+        self.assertEqual(self.names("remote"), [])
+        proj = str(self.here / "proj")
+        self.names("local")
+        self.assertEqual(self.names("local", proj), ["a"])
+        # Hidden is not left out.
+        self.app.event("local", "menu", node=proj, item="Upload")
+        self.end("Uploaded 2 of 2 files")
+        self.assertTrue((self.there / "proj" / ".env").is_file())
+        self.assertEqual(json.loads((self.data / "settings.json").read_text()),
+                         {"sessions": "/gone.yaml", "dotfiles": "hide"})
+
     def test_a_server_without_sftp(self):
         server = self.server()
         server.sftp = False

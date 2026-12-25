@@ -2,6 +2,17 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## Unreleased
+
+- In plugin tabs, a form with one field has its button beside it, not on a line of its own.
+
+**SFTP plugin 0.1.1**
+
+- A filter for each side: part of a name, or a pattern such as `*.zip`, then Enter.
+- **Hide Dotfiles**, for both sides, which is remembered.
+- **Go** reads a folder again, so the Refresh button is gone.
+- With this version of pybenchide, all of a side's controls take two lines. In 0.9.0 to 0.9.2 it works too, but they take more room.
+
 ## 0.9.2 (2026-12-24)
 
 **New plugin: SFTP 0.1.0**
