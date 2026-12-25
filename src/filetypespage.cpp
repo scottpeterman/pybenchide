@@ -14,8 +14,9 @@
 #include <algorithm>
 
 FileTypesPage::FileTypesPage(const filetypes::Map &openers, const filetypes::Map &types,
-                             const QStringList &languages, QWidget *parent)
-    : QWidget(parent), languages_(languages) {
+                             const QStringList &languages, const QMap<QString, QString> &plugins,
+                             QWidget *parent)
+    : QWidget(parent), languages_(languages), plugins_(plugins) {
     std::sort(languages_.begin(), languages_.end(), [](const QString &a, const QString &b) {
         return filetypes::label(a).compare(filetypes::label(b), Qt::CaseInsensitive) < 0;
     });
@@ -102,6 +103,8 @@ int FileTypesPage::addRow(const QString &pattern, const QString &opener, const Q
     open->addItem(tr("Default"), QString());
     open->addItem(tr("Editor"), filetypes::kOpenInEditor);
     open->addItem(tr("System app"), filetypes::kOpenWithSystem);
+    for (auto it = plugins_.cbegin(); it != plugins_.cend(); ++it)
+        open->addItem(tr("%1 (plugin)").arg(it.value()), filetypes::kOpenInPlugin + it.key());
     if (const int i = open->findData(opener); i >= 0) open->setCurrentIndex(i);
     else open->setEditText(opener);
     open->lineEdit()->setPlaceholderText(tr("Default"));

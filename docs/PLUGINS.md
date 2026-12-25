@@ -10,7 +10,7 @@ pybenchide stays a Python IDE. A database browser or an SSH client is useful bes
 
 **A plugin is** a separate Python program that shows itself in a tab. pybenchide starts it when its tab opens, draws what it describes, and stops it when the tab closes.
 
-**A plugin is not** a way to change the IDE. It can't add to the editor, the debugger, the project tree, menus or toolbars. If a feature needs that, it is an IDE feature and goes on the roadmap.
+**A plugin is not** a way to change the IDE. It can't add to the editor, the debugger, the project tree, menus or toolbars, except to be offered for the files it says it opens. If a feature needs that, it is an IDE feature and goes on the roadmap.
 
 Two reference plugins shape the design, because they need opposite things: a **database** client (forms, trees, big tables, long queries) and an **SSH** client (a live terminal).
 
@@ -49,6 +49,19 @@ For old gear, check **Allow legacy ciphers** in New or Defaults, choose **Connec
 - The server needs an SFTP subsystem. If a device has only SCP, the plugin logs in, says there is no SFTP and disconnects.
 
 ![SFTP: a zip uploaded to the selected folder of a server](../screenshots/pybenchide-plugin-sftp.png)
+
+**Markdown** (`plugins/markdown`) shows Markdown files, to be read. It needs markdown-it-py, and pybenchide 0.9.5.
+
+- Right-click a file in the project tree, or its tab, and choose **Open in Markdown**. In Settings → File Types, `*.md` can be set to open there with a double click.
+- **Contents** lists the headings: a click goes to one, and **Edit Here** on its right-click menu opens the editor at that line. Below it are the files opened lately and the project's own.
+- **Edit** opens the file in the editor. What is saved there shows in the tab a second later, at the same place. What isn't saved yet doesn't.
+- Paragraphs that start with `Validate:`, `Gate:` or `Verify:` are green callouts, `Warning:`, `Caution:` or `Important:` amber, `Danger:` or `Stop:` red, and `Note:`, `Tip:` or `Info:` blue. GitHub's alerts (`> [!WARNING]`) are callouts too.
+- Checklists can be ticked while you work through them. The file isn't changed.
+- A link to another Markdown file opens it in the same tab, and **Back** returns. Other files open in the editor, and web addresses in your browser. Hovering a link shows where it goes. A picture on the web is a link to it.
+- Edit → Find and View → Zoom work in it. **Save as PDF** is on the right-click menu.
+- Files over 2 MB aren't taken.
+
+![Markdown: a made-up switch upgrade, with its contents](../screenshots/pybenchide-plugin-markdown.png)
 
 **Working on a plugin?** **Link Folder** uses it where it is, so Restart in its tab picks up an edit or a `git pull`. Its packages are installed for it just the same, outside its folder. If its `requires` has changed by the next start, you are asked before they are installed again.
 
@@ -114,6 +127,7 @@ flowchart LR
   "protocol": 1,
   "pybenchide": ">=0.9.4",
   "main": "main.py",
+  "opens": ["*.sql"],
   "python": ">=3.10",
   "requires": ["psycopg[binary]>=3.2"],
   "homepage": "https://github.com/..."
@@ -123,6 +137,7 @@ flowchart LR
 - `id` is the folder's name: lower-case letters, digits, `-` and `_`. Anything else is refused, so an id can never be a path.
 - `protocol` is the version it was written for. pybenchide refuses one it doesn't speak, and says which side is too old.
 - `pybenchide` is the oldest version that can run it, for a plugin that uses something added to protocol 1 later. An older one refuses it and says which it needs. Leave it out if any will do. It is read since 0.9.4; before that it is ignored, so a plugin that would do harm in 0.9.3 has to look at `ctx.app_version` as well.
+- `opens` is the files it can be handed, by name or wildcard (0.9.5). They then have **Open in** with its name on the right-click menu of the project tree and of their tab, and Settings → File Types can choose it for a double click. Nothing is opened in it otherwise. Only for a plugin with an `on_open`; leave it out if there is none.
 - `requires` is passed to pip. A plugin with none has no venv.
 - `version` is shown, and compared when a plugin is added over itself: the question then says update, replace, or go back to an older one. It doesn't decide whether packages are installed again: `requires` does.
 - Unknown keys are ignored, so later versions can add some.
@@ -153,6 +168,7 @@ Requests expect an answer; notifications don't. Either side can send `$/cancelRe
 | `ui/set` | plugin | notification | Replaces the whole screen: `{"root": part}`. |
 | `ui/update` | plugin | notification | Changes properties of parts, by id. |
 | `ui/event` | app | request | The user did something: `{"id": "query", "event": "run", "data": {"text": "..."}}`. Answered when the plugin's handler has finished, with its error if it had one. |
+| `file/open` | app | request | The user opened a file in this plugin: `{"path": "/full/path.md"}`. After the first screen, again after a Restart, and in a tab that is open already if it isn't busy. |
 | `table/rows` | app | request | A page of a table. |
 | `table/cell` | app | request | The whole of one value, when its cell is opened. |
 | `tree/children` | app | request | What is under a tree node, asked when it is first opened. |
@@ -178,7 +194,8 @@ The screen is a tree of parts. Every part has a `type`, and an `id` if anything 
 | `label` | Plain text. No HTML. | |
 | `button` | With `runs`, it presses an editor's Run instead | `click` |
 | `form` | Fields: `text`, `password`, `number`, `choice`, `check`, `file` | `change`, `submit`, with the values. With one field, the button is beside it. |
-| `tree` | Objects or saved sessions, loaded as nodes are opened | `select`, `activate`, `menu` |
+| `document` | Formatted text to read. See [Documents](#documents). | `link`, `check` |
+| `tree` | Objects or saved sessions, loaded as nodes are opened. A node with `open` starts open. | `select`, `activate`, `menu` |
 | `table` | Query results, loaded in pages. A double click opens the whole value. | `select`, `menu`, `edit` |
 | `editor` | anyeditqt, with a language (`"sql"`) | `run` (Ctrl+Enter, Cmd+Enter on a Mac), with the text, the selection and the caret |
 | `terminal` | anytermqt | None: what is typed goes as `terminal/input` |
@@ -218,6 +235,36 @@ plugin -> (answer)     {"rows": [["denver1", 9192], ["denver2", 1500]], "count":
 - A cell is cut at 1,000 characters in the table. Opening it asks for the whole value.
 - `show_cursor` reads forward and keeps what it has read, in the plugin's memory, because a page can be asked for again. A million rows of 12 columns took about 700 MB in a trial. pybenchide itself keeps only the pages around what is on screen.
 - Copy works on the rows that have been loaded. Sorting and filtering are left out of protocol 1: SQL does both better.
+
+### Documents
+
+Added in 0.9.5. A document is a list of blocks, and pybenchide draws them in its own fonts and colours, light or dark. There is no HTML in it: all text is shown as it is.
+
+```json
+{"type": "document", "id": "doc", "blocks": [
+  {"type": "heading", "level": 1, "text": ["Upgrade"], "anchor": "upgrade"},
+  {"type": "paragraph", "text": ["Run ", {"text": "show version", "code": true}, " first."]},
+  {"type": "quote", "tone": "warning", "blocks": [{"type": "paragraph", "text": ["One path only."]}]}
+]}
+```
+
+| Block | Has |
+|---|---|
+| `heading` | `level` 1 to 6, `text`, and an `anchor` to go to |
+| `paragraph` | `text` |
+| `code` | `text`, one string. It has a Copy link. |
+| `quote` | `blocks`, and a `tone` if it is a callout: `good`, `note`, `warning` or `danger` |
+| `list` | `items`, each with `blocks`; `ordered` and `start`. An item with `checked` has a box, and its `item` comes back in the `check` event. |
+| `table` | `header`, a list of cells; `rows`, a list of those; `align`, `left`, `center` or `right` for each column. A cell is what `text` is elsewhere. |
+| `rule` | |
+
+`text` is a list of runs. A run is a string, or an object with `text` and any of `bold`, `italic`, `strike`, `code` and `link`. `{"break": true}` is a new line, and `{"image": "/full/path.png", "text": "a map"}` a picture on this machine.
+
+- **Changing `blocks`** keeps the place that is being read. `scroll` goes to an anchor, or to the top when it is empty.
+- **A link** is not followed: the plugin gets `{"href": "..."}`. The exception is `#anchor`, which goes there.
+- **A tick** is not shown by itself either: `{"item": 3, "checked": true}` comes, and the plugin sends the blocks again.
+- **A picture** is only ever a file here. One on the web or on another machine's share is not looked at, since that alone would tell somebody it was read.
+- Edit → Find, View → Zoom, copying and Save as PDF are pybenchide's, for any document.
 
 ### Terminals
 
@@ -340,6 +387,15 @@ omegasshqt was the other candidate for SSH. It works, but brings a Go library th
 - **What it does without:** trees select one line and have one column. Selecting several can be added later as a property, without breaking a plugin that doesn't ask for it.
 - **Proves:** a plugin can be built on another's code, and trees that change under the user.
 
+### Markdown
+
+- **Screen:** contents and files in two trees, a document beside them.
+- **From MOPView:** what it shows, its colours, its callouts, its anchors and following the file. Not its page: that needs a web engine. markdown-it-py takes marked's place.
+- **Proves:** the `document` part, and a plugin that is handed files.
+- **What it does without:** MOPView marks the section being read in its contents, and scrolls a long line of code sideways. Here code wraps, and Copy gives the lines as they were.
+
+`document` bends the rule that a new part needs two plugins: there is one so far. It was added before protocol 1 is frozen, and in place of letting plugins send HTML.
+
 ## What changes in pybenchide
 
 | New | What it is |
@@ -351,10 +407,11 @@ omegasshqt was the other candidate for SSH. It works, but brings a Go library th
 | `src/pluginclient.*` | The process and the wire |
 | `src/plugintab.*` | The tab: parts to widgets, events back |
 | `src/plugintable.*` | The table's model, a page at a time |
+| `src/plugindocument.*` | The document part |
 | `src/pluginterminal.*` | The `PtySession` that is a plugin |
 | `src/mainwindow_plugins.cpp` | The menu, and opening and closing tabs |
 | `resources/python/pybenchide_plugin/` | The Python side |
-| `plugins/sqlbench/`, `plugins/ssh/`, `plugins/sftp/` | The reference plugins |
+| `plugins/sqlbench/`, `plugins/ssh/`, `plugins/sftp/`, `plugins/markdown/` | The reference plugins |
 
 **Reused as they are:** `DapClient::frame` and `takeMessage` (the framing), `projectsetup`'s runner, `InterpreterProbe`, `launchenv`.
 
@@ -371,7 +428,7 @@ Each step is a pull request or two, and leaves something that works.
 1. **Prove it.** `JsonRpcProcess`, the client, the tab with every part except `terminal`, `pybenchide_plugin`, and SQL Bench with SQLite. Loaded with Link Folder only. *Done when* a query over a million-row table scrolls smoothly on a desktop, a long query can be cancelled, and killing the plugin leaves the IDE untouched.
 2. **Manage it.** Manage Plugins, venvs, zips, removing. *Done when* someone who has never seen it can add SQL Bench from a zip on Windows.
 3. **SSH.** The `terminal` part and the SSH plugin. *Done when* it does a day's work on real devices, old ones included.
-4. **Freeze it.** The minimum pybenchide version in `plugin.json` and what SFTP showed about trees are in (0.9.4). After this protocol 1 only grows. This page becomes a guide to writing a plugin. *Done when* all three plugins have been added from their zips and used on Windows. Server databases are not part of it.
+4. **Freeze it.** The minimum pybenchide version in `plugin.json` and what SFTP showed about trees are in (0.9.4), and so is what Markdown needed (0.9.5). After this protocol 1 only grows. This page becomes a guide to writing a plugin. *Done when* all four plugins have been added from their zips and used on Windows. Server databases are not part of it.
 
 If step 1 feels wrong, stopping there costs one plugin and one refactor that was worth having anyway.
 

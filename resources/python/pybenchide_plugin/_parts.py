@@ -61,11 +61,14 @@ def tree(id):
     return _part("tree", id)
 
 
-def node(key, text=None, leaf=False, menu=None):
-    """One line of a tree. `key` comes back in events and names it to you."""
+def node(key, text=None, leaf=False, menu=None, open=False):
+    """One line of a tree. `key` comes back in events and names it to you.
+    `open` opens it when it is first shown."""
     out = {"key": key, "text": str(key) if text is None else text, "leaf": leaf}
     if menu:
         out["menu"] = list(menu)
+    if open:
+        out["open"] = True
     return out
 
 
@@ -82,6 +85,13 @@ def terminal(id):
     """A terminal. Write to it with ctx.terminal(id); what is typed goes to the
     function given to @plugin.on_input(id)."""
     return _part("terminal", id)
+
+
+def document(id, blocks=None):
+    """Formatted text to read: a list of blocks, which docs/PLUGINS.md has.
+    ctx.update(id, blocks=...) shows others, and stays at the place being read;
+    scroll="" goes to the top, and scroll="name" to the heading with that anchor."""
+    return _part("document", id, blocks=blocks)
 
 
 def check_screen(part):

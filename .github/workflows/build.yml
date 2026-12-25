@@ -131,6 +131,9 @@ jobs:
           # them, but for the variable, which makes that a failure.
           "$PY" -m pip install "paramiko==4.0.0" "cryptography>=42,<52" "PyYAML>=6"
           echo "PYBENCHIDE_NEED_PARAMIKO=1" >> "$GITHUB_ENV"
+          # And plugins/markdown.
+          "$PY" -m pip install "markdown-it-py[linkify]>=3,<5"
+          echo "PYBENCHIDE_NEED_MARKDOWN=1" >> "$GITHUB_ENV"
           "$PY" -c "import debugpy, jedi_language_server, sys; print(sys.executable, 'debugpy', debugpy.__version__)"
           echo "PYBENCHIDE_PYTHON=$PY" >> "$GITHUB_ENV"
 

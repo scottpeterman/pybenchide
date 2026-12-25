@@ -1,0 +1,13 @@
+{
+  "id": "markdown",
+  "name": "Markdown",
+  "version": "0.1.0",
+  "description": "Read Markdown: contents, tables, checklists and callouts",
+  "protocol": 1,
+  "pybenchide": ">=0.9.5",
+  "main": "main.py",
+  "opens": ["*.md", "*.markdown", "*.mdown", "*.mkd", "*.mdwn"],
+  "python": ">=3.10",
+  "requires": ["markdown-it-py[linkify]>=3,<5"],
+  "homepage": "https://github.com/scottpeterman/pybenchide"
+}

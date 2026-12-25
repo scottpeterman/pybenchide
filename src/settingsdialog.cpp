@@ -85,7 +85,7 @@ SettingsDialog::SettingsDialog(const Global &g, const ProjectPart &p, QWidget *p
     tabs_->setObjectName("settingsTabs");
     tabs_->addTab(buildGlobal(g), tr("Global"));
     tabs_->addTab(buildProject(p), tr("Project"));
-    fileTypes_ = new FileTypesPage(g.values.fileOpeners, g.values.fileTypes, g.languages, this);
+    fileTypes_ = new FileTypesPage(g.values.fileOpeners, g.values.fileTypes, g.languages, g.plugins, this);
     fileTypes_->setBrowseHandler([this] {
 #if defined(Q_OS_MACOS)
         const QString start = QStringLiteral("/Applications");

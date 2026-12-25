@@ -23,14 +23,18 @@
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QTextBlock>
+#include <QTextBrowser>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 
 #include <memory>
+#include <string>
 
 #include "acedqt/editorwidget.h"
 #include "debugsession.h"
 #include "mainwindow.h"
+#include "plugindocument.h"
 #include "pluginsetupdialog.h"
 #include "plugintab.h"
 #include "plugintable.h"
@@ -477,6 +481,241 @@ TEST(plugintab_open_file_and_unknown_parts) {
     t.part<QPushButton>("go")->click();
     CHECK(waitFor([&] { return t.w.currentEditor() != nullptr; }, 10000));
     if (EditorWidget *ed = t.w.currentEditor()) CHECK_EQ(ed->cursor().row, 2);
+}
+
+TEST(plugintab_a_document_is_drawn_and_escaped) {
+    PluginDocument d;
+    d.resize(700, 400);
+    d.setLook(QFont("monospace", 12), false);
+    const QTemporaryDir tmp;
+    QImage red(2000, 40, QImage::Format_RGB32);
+    red.fill(Qt::red);
+    CHECK(red.save(tmp.filePath("a b.png")));
+    const QJsonArray blocks = QJsonDocument::fromJson(QByteArray(R"([
+        {"type": "heading", "level": 1, "text": ["Top <b>&amp;"], "anchor": "top"},
+        {"type": "paragraph", "text": ["a ", {"text": "<img src=x>", "bold": true}, {"break": true},
+            {"text": "go", "link": "https://example.com/\"><b>"}, {"text": "down", "link": "#low"}]},
+        {"type": "paragraph", "text": [{"image": "IMAGE", "text": "red"}, {"image": "//server/share/x.png", "text": "far"},
+            {"image": "https://example.com/x.png", "text": "web"}, {"image": ":/splash.png", "text": "inside"}]},
+        {"type": "code", "text": "set a\n\n  b <c>  d"},
+        {"type": "list", "ordered": true, "start": 3, "items": [{"blocks": [{"type": "paragraph", "text": ["three"]}]}]},
+        {"type": "list", "items": [{"item": 7, "checked": false, "blocks": [{"type": "paragraph", "text": ["todo"]}]},
+                                   {"item": 8, "checked": true, "blocks": [{"type": "paragraph", "text": ["done"]}]}]},
+        {"type": "quote", "tone": "warning", "blocks": [{"type": "paragraph", "text": ["careful"]}]},
+        {"type": "table", "align": ["", "right"], "header": [["H1"], ["H2"]], "rows": [[["x"], ["1"]], [["y"]]]},
+        {"type": "rule"}, {"type": "gauge"}, 5,
+        {"type": "heading", "level": 2, "text": ["Low"], "anchor": "low"}])").replace(
+            "IMAGE", tmp.filePath("a b.png").toUtf8())).array();
+    CHECK_EQ(blocks.size(), 12);
+    d.setBlocks(blocks);
+    d.show();
+    pump(50);
+    const QString text = d.view()->toPlainText();
+    for (const char *said : {"Top <b>&amp;", "a <img src=x>", "[far]", "[web]", "[inside]", "three", "todo",
+                             "careful", "H2", "Low"})
+        if (!text.contains(QLatin1String(said))) {
+            std::fprintf(stderr, "missing: %s in\n%s\n", said, qUtf8Printable(text));
+            CHECK(false);
+        }
+    CHECK(!text.contains("[red]"));
+    CHECK_EQ(d.view()->verticalScrollBar()->value(), 0);  // filled before it was shown
+    // The picture is made to fit.
+    const auto widest = [&d] {
+        const QImage shot = d.grab().toImage();
+        int most = 0;
+        for (int y = 0; y < shot.height(); ++y) {
+            int reds = 0;
+            for (int x = 0; x < shot.width(); ++x) reds += shot.pixelColor(x, y) == QColor(Qt::red);
+            most = std::max(most, reds);
+        }
+        return most;
+    };
+    CHECK(waitFor([&] { return widest() > 550; }, 3000));
+    d.resize(450, 400);
+    CHECK(waitFor([&] { return widest() > 300 && widest() < 450; }, 3000));
+    d.resize(700, 400);
+    CHECK(waitFor([&] { return widest() > 550; }, 3000));
+    CHECK_EQ(d.view()->horizontalScrollBar()->maximum(), 0);
+
+    QStringList hrefs;
+    QVector<QPair<int, bool>> checks;
+    QObject::connect(&d, &PluginDocument::linkActivated, [&](const QString &h) { hrefs << h; });
+    QObject::connect(&d, &PluginDocument::itemChecked, [&](const QJsonValue &i, bool on) { checks.append({i.toInt(), on}); });
+    CHECK_EQ(d.linkCount(), 5);
+    for (int i = 0; i < 5; ++i) d.follow(i);
+    CHECK(hrefs == QStringList{"https://example.com/\"><b>"});  // #low is followed here
+    CHECK(checks == (QVector<QPair<int, bool>>{{7, true}, {8, false}}));
+    CHECK(QGuiApplication::clipboard()->text() == "set a\n\n  b <c>  d");
+
+    // Drawn again, it stays where it was; in the dark too.
+    d.resize(700, 120);
+    pump(50);
+    d.scrollTo("low");
+    const int at = d.view()->verticalScrollBar()->value();
+    CHECK(at > 100);
+    d.setBlocks(blocks);
+    CHECK(std::abs(d.view()->verticalScrollBar()->value() - at) <= 2);
+    d.setLook(QFont("monospace", 12), true);
+    CHECK(std::abs(d.view()->verticalScrollBar()->value() - at) <= 2);
+    // With larger text, the same paragraph.
+    const auto top = [&d] { return d.view()->cursorForPosition({300, 4}).block().text(); };
+    d.scrollTo("top");
+    d.view()->verticalScrollBar()->setValue(d.view()->verticalScrollBar()->maximum() / 2);
+    const QString before = top();
+    d.setLook(QFont("monospace", 17), true);
+    CHECK(top() == before);
+    d.setLook(QFont("monospace", 12), true);
+    CHECK(top() == before);
+    d.scrollTo("");
+    CHECK_EQ(d.view()->verticalScrollBar()->value(), 0);
+
+    d.showFind();
+    d.findField()->setText("TODO");
+    CHECK(d.view()->textCursor().selectedText() == "todo");
+    d.findField()->setText("careful");
+    CHECK(d.findNext());  // round again to the only one
+    d.findField()->setText("not there");
+    CHECK(!d.findNext());
+
+    QString why;
+    CHECK(d.savePdf(tmp.filePath("out.pdf"), &why));
+    QFile pdf(tmp.filePath("out.pdf"));
+    CHECK(pdf.open(QIODevice::ReadOnly) && pdf.read(5) == "%PDF-");
+    CHECK(!d.savePdf(tmp.filePath("no/such/out.pdf"), &why));
+    CHECK(!why.isEmpty());
+}
+
+TEST(plugintab_a_long_document) {
+    QJsonArray blocks;
+    for (int i = 0; i < 6000; ++i)
+        blocks.append(QJsonObject{{"type", i % 10 ? "paragraph" : "heading"}, {"anchor", QString::number(i)},
+                                  {"text", QJsonArray{QString("Some words of a line, number %1. ").arg(i).repeated(4)}}});
+    PluginDocument d;
+    d.resize(900, 600);
+    d.setLook(QFont("monospace", 11), false);
+    d.show();
+    QElapsedTimer t;
+    t.start();
+    d.setBlocks(blocks);
+    pump(1);
+    std::fprintf(stderr, "  6000 blocks (%.1f MB) in %lld ms\n",
+                 QJsonDocument(blocks).toJson(QJsonDocument::Compact).size() / 1e6, t.elapsed());
+    CHECK(t.elapsed() < 8000);
+}
+
+TEST(plugintab_a_plugin_is_handed_files) {
+    QTemporaryDir d;
+    const QString r = QFileInfo(d.path()).canonicalFilePath();
+    put(r + "/a.md", "# a\n");
+    put(r + "/b.md", "# b\n");
+    put(r + "/c.py", "c = 1\n");
+    Own own("@plugin.on_start\n"
+            "def start(ctx):\n"
+            "    ctx.show(column(label('', id='said'), tree('t'), document('doc')))\n"
+            "@plugin.on_open\n"
+            "def opened(ctx, path):\n"
+            "    ctx.update('said', text=path.name)\n"
+            "    ctx.update('doc', blocks=[{'type': 'paragraph', 'text': ['find me']}])\n"
+            "@plugin.children('t')\n"
+            "def kids(ctx, key):\n"
+            "    return [node('x', open=True), node('y')] if key is None else [node(key + '1', leaf=True)]\n");
+    QFile f(own.dir.filePath("plugin.json"));
+    CHECK(f.open(QIODevice::ReadOnly));
+    QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    o.insert("opens", QJsonArray{"*.md"});
+    put(own.dir.filePath("plugin.json"), QJsonDocument(o).toJson());
+    Window t;
+    QString why;
+    CHECK(t.w.openProject(r));
+    t.w.pythonField()->setText(testPython());
+    CHECK(t.w.linkPlugin(own.dir.path(), &why));
+    CHECK_EQ(t.w.plugins(r + "/a.md").size(), 1);
+    CHECK_EQ(t.w.plugins(r + "/c.py").size(), 0);
+
+    const auto said = [&] {
+        auto *l = t.tab ? qobject_cast<QLabel *>(t.tab->part("said")) : nullptr;
+        return l ? l->text() : QString();
+    };
+    // From a file's own tab.
+    EditorWidget *ed = t.w.openPath(r + "/a.md");
+    CHECK(ed != nullptr);
+    QTabWidget *bar = nullptr;
+    for (QTabWidget *b : t.w.findChildren<QTabWidget *>())
+        if (b->indexOf(ed) >= 0) bar = b;
+    const std::unique_ptr<QMenu> menu(t.w.buildTabMenu(bar->indexOf(ed)));
+    QAction *in = menu->findChild<QAction *>("tabOpenIn:own");
+    CHECK(in != nullptr);
+    if (!in) return;
+    in->trigger();
+    t.tab = t.w.currentPluginTab();
+    CHECK(t.tab != nullptr);
+    CHECK(waitFor([&] { return said() == "a.md"; }, 20000));
+    // The next one goes to the same tab, by a double click once that is set.
+    AppSettings::Values v = t.w.appSettings()->values();
+    v.fileOpeners.insert("*.md", "plugin:own");
+    CHECK(t.w.appSettings()->write(v));
+    CHECK(waitFor([&] { return !t.tab->isBusy(); }, 5000));
+    CHECK(t.w.openAssociated(r + "/b.md") == nullptr);
+    CHECK(waitFor([&] { return said() == "b.md"; }, 10000));
+    CHECK_EQ(t.w.pluginTabs().size(), 1);
+    // A node that asks to be open is, once.
+    auto *tree = t.part<QTreeWidget>("t");
+    CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->childCount() == 1; }, 5000));
+    CHECK(tree->topLevelItem(0)->isExpanded() && !tree->topLevelItem(1)->isExpanded());
+    // Edit > Find is the document's.
+    t.w.findChild<QAction *>("find")->trigger();
+    auto *doc = t.part<PluginDocument>("doc");
+    CHECK(doc && doc->findField()->isVisible());
+    // Restarted, it has the file again.
+    t.tab->client()->stopAndWait(3000);
+    t.tab->start();
+    CHECK(waitFor([&] { return said() == "b.md"; }, 20000));
+    // Without the plugin the file still opens.
+    t.w.unlinkPlugin(own.dir.path());
+    CHECK(t.w.openAssociated(r + "/b.md") != nullptr);
+}
+
+TEST(markdown_plugin_screenshot) {
+    const QString shot = qEnvironmentVariable("PYBENCHIDE_SHOT");
+    if (shot.isEmpty()) return;
+    QTemporaryDir dir;
+    const QString r = QFileInfo(dir.path()).canonicalFilePath() + "/runbooks";
+    for (const char *n : {"upgrade.md", "denver2.md"}) {
+        put(r + "/" + n, "");
+        QFile::remove(r + "/" + n);
+        CHECK(QFile::copy(fixture(("markdown/" + std::string(n)).c_str()), r + "/" + n));
+    }
+    Window t;
+    t.w.resize(1200, 800);
+    for (QDockWidget *d : t.w.findChildren<QDockWidget *>()) d->hide();
+    CHECK(t.w.openProject(r));
+    t.w.pythonField()->setText(testPython());
+    for (QDockWidget *d : t.w.findChildren<QDockWidget *>()) d->hide();
+    const QString md = QStringLiteral(PYBENCHIDE_PLUGINS "/markdown");
+    QString why;
+    CHECK(t.w.linkPlugin(md, &why));
+    // Its packages first, from PyPI.
+    if (!t.w.openPlugin("markdown") && t.w.pluginSetupDialog()) {
+        QPushButton *go = t.w.pluginSetupDialog()->goButton();
+        CHECK(waitFor([&] { return go->isEnabled(); }, 30000));
+        go->click();
+        CHECK(waitFor([&] { return !t.w.pluginTabs().isEmpty(); }, 120000));
+    }
+    for (PluginTab *opened : t.w.pluginTabs()) delete opened;
+    t.tab = t.w.openInPlugin("markdown", r + "/upgrade.md");
+    CHECK(t.tab && t.ready());
+    CHECK(waitFor([&] { return t.tab->title() == "upgrade.md" && !t.tab->isBusy(); }, 20000));
+    for (const bool dark : {false, true}) {
+        t.w.setAppearance(dark ? appearance::Mode::Dark : appearance::Mode::Light);
+        pump(600);
+        t.w.grab().save(shot + (dark ? "-plugin-markdown-dark.png" : "-plugin-markdown.png"));
+    }
+    auto *doc = t.part<PluginDocument>("doc");
+    doc->scrollTo("after");
+    pump(300);
+    t.w.grab().save(shot + "-plugin-markdown-end.png");
+    CHECK(doc->savePdf(shot + "-plugin-markdown.pdf"));
 }
 
 TEST(plugintab_linking) {

@@ -21,9 +21,11 @@ class FileTypesPage : public QWidget {
 public:
     enum Column { Files = 0, OpenWith = 1, Syntax = 2 };
 
-    // `languages`: the grammar's modes.
+    // `languages`: the grammar's modes. `plugins`: id -> name, of those that
+    // open files.
     FileTypesPage(const filetypes::Map &openers, const filetypes::Map &types,
-                  const QStringList &languages, QWidget *parent = nullptr);
+                  const QStringList &languages, const QMap<QString, QString> &plugins = {},
+                  QWidget *parent = nullptr);
 
     filetypes::Map openers() const;
     filetypes::Map types() const;
@@ -54,6 +56,7 @@ private:
     void updateButtons();
 
     QStringList languages_;
+    QMap<QString, QString> plugins_;
     std::function<QString()> browse_;
     QTableWidget *table_;
     QPushButton *remove_;

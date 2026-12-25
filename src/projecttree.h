@@ -116,6 +116,8 @@ public:
     void setOpensElsewhere(std::function<bool(const QString &path)> f) {
         m_opensElsewhere = std::move(f);
     }
+    // Adds what else a file can be opened in: plugins that say they can.
+    void setOpenIn(std::function<void(QMenu *menu, const QString &path)> f) { m_openIn = std::move(f); }
     void setUnsavedQuery(std::function<QStringList(const QStringList &)> query) {
         m_unsavedQuery = std::move(query);
     }
@@ -209,4 +211,5 @@ private:
     std::function<bool()> m_confirmForTests;
     QString m_lastConfirmText;
     std::function<bool(const QString &)> m_opensElsewhere;
+    std::function<void(QMenu *, const QString &)> m_openIn;
 };

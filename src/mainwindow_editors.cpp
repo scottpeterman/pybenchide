@@ -5,6 +5,9 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include "plugindocument.h"
+#include "plugintab.h"
+
 #include <QAbstractButton>
 #include <QClipboard>
 
@@ -63,6 +66,16 @@ EditorWidget *MainWindow::openAssociated(const QString &path) {
     if (how.isEmpty() || how == filetypes::kOpenInEditor || editorForPath(path) ||
         !QFileInfo(path).isFile())
         return openPath(path);
+    if (how.startsWith(filetypes::kOpenInPlugin)) {
+        const QString id = how.mid(filetypes::kOpenInPlugin.size());
+        if (findPlugin(id).isValid()) {
+            openInPlugin(id, path);
+            return nullptr;
+        }
+        appendConsole(tr("[pybenchide] there is no plugin \"%1\" to open %2 with (Settings > File "
+                         "Types); it is in the editor\n").arg(id, path), true);
+        return openPath(path);
+    }
     QString why;
     bool ok = false;
     if (how == filetypes::kOpenWithSystem) {
@@ -346,6 +359,10 @@ QMenu *MainWindow::buildTabMenu(int index) {
         return menu;
     }
     const QString path = pathOf(ed);
+    for (const PluginManifest &m : plugins(path))
+        menu->addAction(tr("Open in %1").arg(QString(m.name).replace(QLatin1Char('&'), QLatin1String("&&"))),
+                        this, [this, id = m.id, path] { openInPlugin(id, path); })
+            ->setObjectName(QStringLiteral("tabOpenIn:") + m.id);
     menu->addAction(tr("Copy Path"), this, [path] {
         QApplication::clipboard()->setText(QDir::toNativeSeparators(path));
     })->setObjectName("tabCopyPath");
@@ -625,6 +642,10 @@ QMenu *MainWindow::buildEditorMenu(EditorWidget *ed, const QPoint &viewportPos) 
 }
 
 void MainWindow::showFind(bool withReplace) {
+    if (PluginTab *t = currentPluginTab()) {
+        if (PluginDocument *d = t->document()) d->showFind();
+        return;
+    }
     EditorWidget *ed = currentEditor();
     if (!ed) return;
     findBar_->setEditor(ed);

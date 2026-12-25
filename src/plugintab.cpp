@@ -32,6 +32,7 @@
 #include "aced/grammar.h"
 #include "acedqt/editorwidget.h"
 #include "messagecolors.h"
+#include "plugindocument.h"
 #include "plugintable.h"
 #include "pluginterminal.h"
 #include "qtpyte/terminalwidget.h"
@@ -205,7 +206,10 @@ void PluginTab::onState(JsonRpcProcess::State s) {
                          p.type == QLatin1String("tree") || p.type == QLatin1String("table")) &&
             !running)
             p.widget->setEnabled(false);
-    if (s == JsonRpcProcess::State::Ready) setStatus(QString(), false);
+    if (s == JsonRpcProcess::State::Ready) {
+        setStatus(QString(), false);
+        sendFile();
+    }
     if (!running) {
         endedText_->setText(client_->lastError().isEmpty() ? tr("%1 has ended.").arg(plugin().name)
                                                            : client_->lastError());
@@ -434,7 +438,7 @@ QWidget *PluginTab::build(const QJsonObject &part, int depth) {
             // What can use the room gets it; a button stays a button's size.
             static const QStringList grow{QStringLiteral("tree"), QStringLiteral("table"),
                                           QStringLiteral("editor"), QStringLiteral("split"),
-                                          QStringLiteral("terminal"),
+                                          QStringLiteral("terminal"), QStringLiteral("document"),
                                           QStringLiteral("column")};
             const QString kind = c.toObject().value("type").toString();
             const bool grows = grow.contains(kind) || (across && kind == QLatin1String("form"));
@@ -479,6 +483,8 @@ QWidget *PluginTab::build(const QJsonObject &part, int depth) {
         w = buildTerminal(id);
     } else if (type == QLatin1String("editor")) {
         w = buildEditor(id, part);
+    } else if (type == QLatin1String("document")) {
+        w = buildDocument(id);
     } else {
         note(tr("[pybenchide] a part this pybenchide does not have: %1\n").arg(type));
         w = plainLabel(tr("(This plugin uses \"%1\", which this pybenchide does not have.)")
@@ -799,6 +805,42 @@ void PluginTab::terminalOutput(const QJsonObject &params) {
     client_->notify(QStringLiteral("terminal/ack"), QJsonObject{{"id", id}, {"bytes", data.size()}});
 }
 
+// --- documents, and files handed over -----------------------------------------
+
+QWidget *PluginTab::buildDocument(const QString &id) {
+    auto *d = new PluginDocument(this);
+    d->setLook(look_.editorFont, look_.dark);
+    connect(d, &PluginDocument::linkActivated, this, [this, id](const QString &href) {
+        sendEvent(id, QStringLiteral("link"), QJsonObject{{"href", href}}, true);
+    });
+    connect(d, &PluginDocument::itemChecked, this, [this, id](const QJsonValue &item, bool on) {
+        sendEvent(id, QStringLiteral("check"), QJsonObject{{"item", item}, {"checked", on}});
+    });
+    return d;
+}
+
+PluginDocument *PluginTab::document() const {
+    PluginDocument *only = nullptr;
+    for (const Part &p : parts_) {
+        auto *d = qobject_cast<PluginDocument *>(p.widget);
+        if (!d) continue;
+        if (d->isAncestorOf(QApplication::focusWidget())) return d;
+        only = d;
+    }
+    return only;
+}
+
+void PluginTab::openFile(const QString &path) {
+    file_ = path;
+    if (client_->state() == JsonRpcProcess::State::Ready) sendFile();
+}
+
+void PluginTab::sendFile() {
+    if (file_.isEmpty()) return;
+    if (statusIsError_) setStatus(QString(), false);
+    track(QStringLiteral("file/open"), QJsonObject{{"path", file_}}, {});
+}
+
 // --- trees -----------------------------------------------------------------
 
 QWidget *PluginTab::buildTree(const QString &id) {
@@ -862,9 +904,12 @@ void PluginTab::loadChildren(const QString &id, QTreeWidgetItem *item) {
                           parent = *it;
                   if (!parent) return;
               }
-              QSet<QString> open;
-              for (QTreeWidgetItemIterator it(tree); *it; ++it)
-                  if ((*it)->isExpanded()) open.insert(keyText((*it)->data(0, kKeyRole).toJsonValue()));
+              QSet<QString> open, known;
+              for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+                  const QString k = keyText((*it)->data(0, kKeyRole).toJsonValue());
+                  known.insert(k);
+                  if ((*it)->isExpanded()) open.insert(k);
+              }
               qDeleteAll(parent->takeChildren());
               if (!error.isEmpty()) {
                   if (!top) {  // opening it again tries again
@@ -874,6 +919,12 @@ void PluginTab::loadChildren(const QString &id, QTreeWidgetItem *item) {
                   return;
               }
               QList<QTreeWidgetItem *> items;
+              // "open" is for a node's first time here: one that the user has
+              // closed stays closed.
+              for (const QJsonValue &v : result.toObject().value("nodes").toArray())
+                  if (const QString k = keyText(v.toObject().value("key"));
+                      v.toObject().value("open").toBool() && !known.contains(k))
+                      open.insert(k);
               for (const QJsonValue &v : result.toObject().value("nodes").toArray()) {
                   const QJsonObject n = v.toObject();
                   auto *i = new QTreeWidgetItem;
@@ -953,6 +1004,11 @@ void PluginTab::updatePart(const QString &id, const QJsonObject &props) {
                 if (!item || !item->data(0, kLoadedRole).toBool()) continue;
             }
             loadChildren(id, item);
+        } else if (type == QLatin1String("document") && key == QLatin1String("blocks")) {
+            static_cast<PluginDocument *>(w)->setBlocks(v.toArray());
+        } else if (type == QLatin1String("document") && key == QLatin1String("scroll")) {
+            // After the blocks, when both are given: keys come in their order.
+            static_cast<PluginDocument *>(w)->scrollTo(v.toString());
         } else if (type == QLatin1String("form") && key == QLatin1String("values")) {
             const QJsonObject values = v.toObject();
             for (QWidget *f : w->findChildren<QWidget *>()) {
@@ -991,6 +1047,8 @@ void PluginTab::setEditorFont(const QFont &font) {
     log_->setFont(font);
     for (const Part &p : std::as_const(parts_))
         if (auto *ed = qobject_cast<EditorWidget *>(p.widget)) ed->setEditorFont(font);
+    for (const Part &p : std::as_const(parts_))
+        if (auto *d = qobject_cast<PluginDocument *>(p.widget)) d->setLook(font, look_.dark);
 }
 
 void PluginTab::setTerminalFont(const QFont &font) {
