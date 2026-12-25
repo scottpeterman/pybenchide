@@ -32,6 +32,20 @@ QString match(const QString &name, const Map &map) {
 
 }  // namespace
 
+QString valueFor(const QString &path, const Map &map) {
+    return match(QFileInfo(path).fileName(), map);
+}
+
+QString platformKey() {
+#if defined(Q_OS_MACOS)
+    return QStringLiteral("mac");
+#elif defined(Q_OS_WIN)
+    return QStringLiteral("windows");
+#else
+    return QStringLiteral("linux");
+#endif
+}
+
 QString modeFor(const QString &path, const Map &map) {
     const QString name = QFileInfo(path).fileName();
     static const Map builtIn{{"*.j2", "nunjucks"},     {"*.jinja", "nunjucks"},

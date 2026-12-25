@@ -4,6 +4,11 @@
 // settings.json, Save As and Save All.
 #include <QAction>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QMenu>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QWheelEvent>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -21,8 +26,12 @@
 #include "acedqt/editorwidget.h"
 #include "appsettings.h"
 #include "filetypes.h"
+#include "filetypespage.h"
+#include "fsutil.h"
 #include "languagedialog.h"
 #include "mainwindow.h"
+#include "projecttree.h"
+#include "settingsdialog.h"
 #include "testutil.h"
 
 using acedqt::EditorWidget;
@@ -222,4 +231,160 @@ TEST(save_all_saves_what_changed_and_nothing_else) {
     CHECK(get(r + "/c.py") == "# a = 1\n");
     CHECK(QFileInfo(r + "/b.py").lastModified() == untouched);
     CHECK(!act->isEnabled());
+}
+
+// --- what opens a kind of file ------------------------------------------------
+
+namespace {
+QJsonObject json(const QString &path) { return QJsonDocument::fromJson(get(path)).object(); }
+}  // namespace
+
+TEST(associations_decide_what_the_tree_opens_and_the_editor_colours) {
+    OwnSettings s(R"({"fileAssociations": {"*.png": "system", "*.dat": "editor", "*.bat": "system",
+                      "*.drw": "pybenchide-no-such-program --view"},
+                      "syntaxAssociations": {"*.dat": "cisco_ios"}})");
+    QTemporaryDir tmp;
+    const QString r = QFileInfo(tmp.path()).canonicalFilePath();
+    put(r + "/a.png", QByteArray("\x89PNG\0", 5));
+    put(r + "/a.dat", QByteArray("hostname x\n\0", 12));
+    put(r + "/a.bat", "echo hi\n");
+    put(r + "/a.drw", "x\n");
+    put(r + "/a.cfg", "x\n");
+    MainWindow w;
+    CHECK(w.openProject(r));
+    QStringList system;
+    w.setSystemOpener([&](const QString &p) { system << QFileInfo(p).fileName(); return true; });
+    int asked = 0;
+    w.setOpenQuestion([&](const QString &, bool) { ++asked; return MainWindow::OpenChoice::Cancel; });
+    const auto tree = [&](const char *n) { emit w.projectTree()->fileOpenRequested(r + "/" + n); };
+
+    tree("a.png");
+    CHECK(system == QStringList{"a.png"});
+    CHECK(!w.editorForPath(r + "/a.png"));
+    // Not text, but it is to open here: no question, and coloured.
+    tree("a.dat");
+    CHECK_EQ(asked, 0);
+    CHECK(w.editorForPath(r + "/a.dat") && w.editorForPath(r + "/a.dat")->mode() == "cisco_ios");
+    // Opening a program with the system runs it: it comes up as text.
+    tree("a.bat");
+    CHECK_EQ(system.size(), 1);
+    CHECK(w.editorForPath(r + "/a.bat") != nullptr);
+    tree("a.drw");
+    CHECK(!w.editorForPath(r + "/a.drw"));
+    CHECK(w.consoleView()->toPlainText().contains("pybenchide-no-such-program could not be started"));
+    // A stack frame or a search result needs the editor, whatever is set.
+    CHECK(w.openPath(r + "/a.drw") != nullptr);
+    // Once it is open here, the tree goes to that tab.
+    w.openPath(r + "/a.cfg");
+    tree("a.drw");
+    CHECK(w.currentEditor() == w.editorForPath(r + "/a.drw"));
+
+    ProjectTree *t = w.projectTree();
+    t->revealPath(r + "/a.png");
+    CHECK(waitFor([&] { return t->itemForPath(r + "/a.png") != nullptr; }));
+    const std::unique_ptr<QMenu> png(t->buildContextMenu(t->itemForPath(r + "/a.png")));
+    CHECK(png->findChild<QAction *>("treeOpenEditor") != nullptr);
+    const std::unique_ptr<QMenu> cfg(t->buildContextMenu(t->itemForPath(r + "/a.cfg")));
+    CHECK(cfg->findChild<QAction *>("treeOpenEditor") == nullptr);
+}
+
+#ifndef Q_OS_WIN
+TEST(associations_command_gets_the_file_whole) {
+    QTemporaryDir tmp;
+    const QString script = tmp.filePath("viewer"), out = tmp.filePath("out"),
+                  file = tmp.filePath("a $(b) 'c.txt");
+    put(script, "#!/bin/sh\nout=\"$1\"; shift\nfor a in \"$@\"; do echo \"$a\"; done > \"$out.tmp\"\n"
+                "mv \"$out.tmp\" \"$out\"\n");
+    QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    put(file);
+    const QString cmd = "\"" + script + "\" \"" + out + "\"";
+    CHECK(fsutil::openWithCommand(cmd, file));
+    CHECK(waitFor([&] { return QFileInfo::exists(out); }));
+    CHECK(get(out) == file.toUtf8() + "\n");
+    QFile::remove(out);
+    CHECK(fsutil::openWithCommand(cmd + " --in={file} -x", file));
+    CHECK(waitFor([&] { return QFileInfo::exists(out); }));
+    CHECK(get(out) == "--in=" + file.toUtf8() + "\n-x\n");
+    QString why;
+    CHECK(!fsutil::openWithCommand("  ", file, &why));
+    CHECK(!why.isEmpty());
+}
+#endif
+
+TEST(associations_by_platform_keep_the_other_platforms) {
+    const QString here = filetypes::platformKey();
+    const QByteArray other = here == "mac" ? "linux" : "mac";
+    OwnSettings s("{\"fileAssociations\": {\"*.a\": {\"" + here.toUtf8() + "\": \"mine\", \"" + other +
+                  "\": \"theirs\"}, \"*.b\": {\"" + other + "\": \"theirs\"}, \"*.c\": \"system\"}}");
+    AppSettings a;
+    CHECK(a.load());
+    CHECK(a.fileOpeners() == (filetypes::Map{{"*.a", "mine"}, {"*.c", "system"}}));
+    AppSettings::Values v = a.values();
+    v.fileOpeners = {{"*.b", "editor"}};
+    CHECK(a.write(v));
+    const QJsonObject o = json(s.path).value("fileAssociations").toObject();
+    CHECK(o.value("*.a").toObject() == (QJsonObject{{QString(other), "theirs"}}));
+    CHECK(o.value("*.b").toObject() == (QJsonObject{{QString(other), "theirs"}, {here, "editor"}}));
+    CHECK(!o.contains("*.c"));
+    CHECK(a.fileOpeners() == v.fileOpeners);
+}
+
+TEST(associations_that_make_no_sense_are_reported) {
+    for (const char *bad : {"{\"fileAssociations\": []}", "{\"fileAssociations\": {\"*.a\": 3}}"}) {
+        OwnSettings s(bad);
+        AppSettings a;
+        QString err;
+        CHECK(!a.load(&err));
+        CHECK(err.contains("fileAssociations"));
+    }
+}
+
+TEST(file_types_page_sets_both_and_recolours_open_tabs) {
+    OwnSettings s(R"({"mine": 7, "syntaxAssociations": {"*.zzz": "klingon"}, "fileAssociations": {"*.png": "system"}})");
+    QTemporaryDir tmp;
+    put(tmp.filePath("a.cfg"), "hostname x\n");
+    MainWindow w;
+    EditorWidget *ed = w.openPath(tmp.filePath("a.cfg"));
+    CHECK(ed->mode() != "cisco_ios");
+    SettingsDialog *d = w.openSettingsDialog(SettingsDialog::FileTypesTab);
+    FileTypesPage *page = d->fileTypesPage();
+    QTableWidget *t = page->table();
+    CHECK_EQ(t->rowCount(), 2);
+    CHECK(!page->isEdited());
+
+    d->findChild<QPushButton *>("fileTypesAdd")->click();
+    CHECK_EQ(t->rowCount(), 3);
+    CHECK(!d->apply());  // no name yet
+    CHECK(d->errorLabel()->text().contains("row 3"));
+    t->item(2, FileTypesPage::Files)->setText("*.PNG");
+    CHECK(!d->apply());  // there twice
+    t->item(2, FileTypesPage::Files)->setText("*.cfg");
+    page->syntaxBox(2)->setCurrentIndex(page->syntaxBox(2)->findData("cisco_ios"));
+    t->setCurrentCell(2, FileTypesPage::Files);
+    d->setBrowseHandler([](const QString &, const QString &) { return QString("/opt/My Viewer/view"); });
+    d->findChild<QPushButton *>("fileTypesProgram")->click();
+    CHECK(d->apply());
+    CHECK(ed->mode() == "cisco_ios");  // at once, in the tab already open
+    QJsonObject o = json(s.path);
+    CHECK_EQ(o.value("mine").toInt(), 7);
+    CHECK(o.value("syntaxAssociations").toObject() == (QJsonObject{{"*.zzz", "klingon"}, {"*.cfg", "cisco_ios"}}));
+    CHECK(o.value("fileAssociations").toObject().value("*.png") == "system");
+    const QString cmd = o.value("fileAssociations").toObject().value("*.cfg").toString();
+    CHECK(cmd == "\"" + QDir::toNativeSeparators("/opt/My Viewer/view") + "\"");
+
+    // The language dialog adds one while this is open and untouched.
+    CHECK(w.appSettings()->setFileType("*.new", "yaml"));
+    CHECK(d->apply());
+    CHECK(json(s.path).value("syntaxAssociations").toObject().contains("*.new"));
+
+    // The wheel over a box scrolls the page, and leaves the box alone.
+    QWheelEvent wheel({5, 5}, {5, 5}, {}, {0, -120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(page->syntaxBox(2), &wheel);
+    CHECK(page->types().value("*.cfg") == "cisco_ios");
+
+    t->setCurrentCell(2, FileTypesPage::Files);
+    page->removeCurrent();
+    CHECK(d->apply());
+    CHECK(ed->mode() != "cisco_ios");
+    d->reject();
 }

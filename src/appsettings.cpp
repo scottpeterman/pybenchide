@@ -166,6 +166,7 @@ bool AppSettings::load(QString *error) {
         toolsPythonRaw_.clear();
         splashSeconds_ = kSplashSeconds;
         fileTypes_.clear();
+        fileOpeners_.clear();
         lintRules_ = defaultLintRules();
         watch();
         return true;
@@ -235,6 +236,28 @@ bool AppSettings::load(QString *error) {
         }
         types.insert(it.key(), it.value().toString().trimmed().toLower());
     }
+    filetypes::Map openers;
+    const QJsonValue fa = doc.object().value("fileAssociations");
+    if (!fa.isUndefined() && !fa.isNull() && !fa.isObject()) {
+        if (error) *error = QDir::toNativeSeparators(path_) + ": fileAssociations is not an object";
+        return false;
+    }
+    const QJsonObject fao = fa.toObject();
+    for (auto it = fao.begin(); it != fao.end(); ++it) {
+        QJsonValue v = it.value();
+        if (v.isObject()) {
+            v = v.toObject().value(filetypes::platformKey());
+            if (v.isUndefined()) continue;  // only other platforms'
+        }
+        if (!v.isString()) {
+            if (error)
+                *error = QStringLiteral("%1: fileAssociations \"%2\" is not \"editor\", \"system\" "
+                                        "or a command")
+                             .arg(QDir::toNativeSeparators(path_), it.key());
+            return false;
+        }
+        if (const QString s = v.toString().trimmed(); !s.isEmpty()) openers.insert(it.key(), s);
+    }
     QStringList rules = defaultLintRules();
     const QJsonValue lint = doc.object().value("lint");
     static const QRegularExpression rule(QStringLiteral("^[A-Z]+[0-9]*$"));
@@ -259,6 +282,7 @@ bool AppSettings::load(QString *error) {
     }
     lintRules_ = rules;
     fileTypes_ = types;
+    fileOpeners_ = openers;
     ui_ = ui;
     editor_ = editor;
     terminal_ = terminal;
@@ -276,6 +300,8 @@ AppSettings::Values AppSettings::values() const {
     v.terminal = terminal_;
     v.toolsPython = toolsPythonRaw_;
     v.splash = splash();
+    v.fileTypes = fileTypes_;
+    v.fileOpeners = fileOpeners_;
     return v;
 }
 
@@ -293,6 +319,35 @@ bool AppSettings::write(const Values &v, QString *error) {
     root.insert("tools", tools);
     // A number of seconds from before stays while the splash stays on.
     if (v.splash != splash() || !root.contains("splash")) root.insert("splash", v.splash);
+    if (v.fileTypes != fileTypes_) {
+        QJsonObject types;
+        for (auto it = v.fileTypes.cbegin(); it != v.fileTypes.cend(); ++it)
+            types.insert(it.key(), it.value());
+        root.insert("syntaxAssociations", types);
+    }
+    if (v.fileOpeners != fileOpeners_) {
+        // An entry that differs by platform keeps the other platforms' part.
+        const QString here = filetypes::platformKey();
+        QJsonObject all = root.value("fileAssociations").toObject();
+        for (auto it = fileOpeners_.cbegin(); it != fileOpeners_.cend(); ++it) {
+            if (v.fileOpeners.contains(it.key())) continue;
+            QJsonObject by = all.value(it.key()).toObject();
+            by.remove(here);
+            if (by.isEmpty()) all.remove(it.key());
+            else all.insert(it.key(), by);
+        }
+        for (auto it = v.fileOpeners.cbegin(); it != v.fileOpeners.cend(); ++it) {
+            const QJsonValue was = all.value(it.key());
+            if (was.isObject()) {
+                QJsonObject by = was.toObject();
+                by.insert(here, it.value());
+                all.insert(it.key(), by);
+            } else {
+                all.insert(it.key(), it.value());
+            }
+        }
+        root.insert("fileAssociations", all);
+    }
 
     return saveRoot(root, error);
 }
@@ -423,7 +478,7 @@ void AppSettings::onFileEvent() {
     if (!QFileInfo::exists(path_)) return;  // mid-rename, or deleted: keep what we have
     const FontSpec ui = ui_, editor = editor_, terminal = terminal_;
     const QString tools = toolsPython_;
-    const filetypes::Map types = fileTypes_;
+    const filetypes::Map types = fileTypes_, openers = fileOpeners_;
     const QStringList lint = lintRules_;
     QString err;
     if (!load(&err)) {
@@ -434,7 +489,7 @@ void AppSettings::onFileEvent() {
         return a.family == b.family && a.size == b.size;
     };
     if (same(ui, ui_) && same(editor, editor_) && same(terminal, terminal_) &&
-        tools == toolsPython_ && types == fileTypes_ &&
+        tools == toolsPython_ && types == fileTypes_ && openers == fileOpeners_ &&
         lint == lintRules_)
         return;
     Q_EMIT changed();

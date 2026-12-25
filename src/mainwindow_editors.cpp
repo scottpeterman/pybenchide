@@ -8,6 +8,7 @@
 #include <QAbstractButton>
 #include <QClipboard>
 
+#include "filetypes.h"
 #include "fsutil.h"
 
 namespace {
@@ -56,6 +57,34 @@ MainWindow::OpenChoice MainWindow::askHowToOpen(const QString &path, bool binary
     return OpenChoice::Cancel;
 }
 
+EditorWidget *MainWindow::openAssociated(const QString &path) {
+    const QString how = filetypes::valueFor(path, settings_.fileOpeners());
+    // A tab that has it open already is where its unsaved changes are.
+    if (how.isEmpty() || how == filetypes::kOpenInEditor || editorForPath(path) ||
+        !QFileInfo(path).isFile())
+        return openPath(path);
+    QString why;
+    bool ok = false;
+    if (how == filetypes::kOpenWithSystem) {
+        // Opening a program this way runs it, which "*" or "*.bat" must not
+        // do to a double click.
+        if (fsutil::isProgram(path)) return openPath(path);
+        ok = systemOpener_ ? systemOpener_(path) : fsutil::openWithSystem(path);
+        if (!ok) why = tr("no application opened it");
+    } else {
+        ok = fsutil::openWithCommand(how, path, &why);
+    }
+    const QString name = QFileInfo(path).fileName();
+    if (ok) {
+        statusBar()->showMessage(tr("Opened %1 outside pybenchide").arg(name), 4000);
+    } else {
+        appendConsole(tr("[pybenchide] cannot open %1: %2 (Settings > File Types)\n").arg(path, why),
+                      true);
+        statusBar()->showMessage(tr("Cannot open %1: %2").arg(name, why), 8000);
+    }
+    return nullptr;
+}
+
 EditorWidget *MainWindow::openPath(const QString &path) {
     const QString key = DebugSession::normalizePath(path);
     if (EditorWidget *ed = editors_.value(key, nullptr)) {
@@ -66,7 +95,10 @@ EditorWidget *MainWindow::openPath(const QString &path) {
     // command line. A tab the last session had open is not asked about again,
     // and a library frame only about not being text.
     if (!restoring_ && QFileInfo(key).isFile()) {
-        const bool binary = fsutil::isBinaryFile(key);
+        // "editor" in fileAssociations has answered the question already.
+        const bool binary =
+            filetypes::valueFor(key, settings_.fileOpeners()) != filetypes::kOpenInEditor &&
+            fsutil::isBinaryFile(key);
         const bool large = !openingLibrary_ && QFileInfo(key).size() > kAskAboveBytes;
         if (binary || large) switch (askHowToOpen(key, binary)) {
             case OpenChoice::AsText:

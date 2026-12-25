@@ -1,6 +1,7 @@
 // src/settingsdialog.cpp
 #include "settingsdialog.h"
 
+#include "filetypespage.h"
 #include "interpreterpicker.h"
 
 #include <QCheckBox>
@@ -84,6 +85,18 @@ SettingsDialog::SettingsDialog(const Global &g, const ProjectPart &p, QWidget *p
     tabs_->setObjectName("settingsTabs");
     tabs_->addTab(buildGlobal(g), tr("Global"));
     tabs_->addTab(buildProject(p), tr("Project"));
+    fileTypes_ = new FileTypesPage(g.values.fileOpeners, g.values.fileTypes, g.languages, this);
+    fileTypes_->setBrowseHandler([this] {
+#if defined(Q_OS_MACOS)
+        const QString start = QStringLiteral("/Applications");
+#elif defined(Q_OS_WIN)
+        const QString start = qEnvironmentVariable("ProgramFiles");
+#else
+        const QString start = QStringLiteral("/usr/bin");
+#endif
+        return browse_(tr("Choose Program"), start);
+    });
+    tabs_->addTab(fileTypes_, tr("File Types"));
 
     error_ = new QLabel(this);
     error_->setObjectName("settingsError");
@@ -402,6 +415,8 @@ SettingsDialog::Global SettingsDialog::global() const {
     g.values.editor = {familyOf(editorFamily_), editorSize_->value()};
     g.values.terminal = {familyOf(termFamily_), termSize_->value()};
     g.values.splash = splash_->isChecked();
+    g.values.fileOpeners = fileTypes_->openers();
+    g.values.fileTypes = fileTypes_->types();
     g.appearance = static_cast<appearance::Mode>(appearance_->currentData().toInt());
     g.noProjectPython = noProject_->text().trimmed();
     return g;
@@ -422,7 +437,9 @@ SettingsDialog::ProjectPart SettingsDialog::project() const {
 
 bool SettingsDialog::apply() {
     QString err;
-    const bool ok = apply_ ? apply_(&err) : true;
+    err = fileTypes_->problem();
+    const bool ok = err.isEmpty() && (apply_ ? apply_(&err) : true);
+    if (ok) fileTypes_->setClean();
     error_->setText(err);
     error_->setVisible(!ok && !err.isEmpty());
     return ok;

@@ -1,6 +1,8 @@
 // src/fsutil.cpp
 #include "fsutil.h"
 
+#include "runargs.h"
+
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -206,6 +208,33 @@ bool revealInFileManager(const QString &path) {
 
 bool openWithSystem(const QString &path) {
     return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+
+bool openWithCommand(const QString &command, const QString &path, QString *error) {
+    QStringList args = runargs::split(command);
+    if (args.isEmpty() || args.first().isEmpty()) {
+        if (error) *error = QStringLiteral("no program is named");
+        return false;
+    }
+    QString program = args.takeFirst();
+    const QString shown = QDir::toNativeSeparators(path);
+    bool placed = false;
+    for (QString &a : args) {
+        if (!a.contains(QLatin1String("{file}"))) continue;
+        a.replace(QLatin1String("{file}"), shown);
+        placed = true;
+    }
+    if (!placed) args << shown;
+#ifdef Q_OS_MACOS
+    if (program.endsWith(QLatin1String(".app")) || program.endsWith(QLatin1String(".app/"))) {
+        args.prepend(program);
+        args.prepend(QStringLiteral("-a"));
+        program = QStringLiteral("/usr/bin/open");
+    }
+#endif
+    if (QProcess::startDetached(program, args, QFileInfo(path).absolutePath())) return true;
+    if (error) *error = QStringLiteral("%1 could not be started").arg(program);
+    return false;
 }
 
 }  // namespace fsutil

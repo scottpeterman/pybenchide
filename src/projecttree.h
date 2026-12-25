@@ -111,6 +111,11 @@ public:
     bool isTransferring() const { return m_queue->isBusy(); }
     // Which of paths (or files under them) are open with unsaved changes.
     // The window answers; Delete names them in its confirmation.
+    // Whether Open hands the file to another program: the menu then has Open in
+    // Editor too.
+    void setOpensElsewhere(std::function<bool(const QString &path)> f) {
+        m_opensElsewhere = std::move(f);
+    }
     void setUnsavedQuery(std::function<QStringList(const QStringList &)> query) {
         m_unsavedQuery = std::move(query);
     }
@@ -137,6 +142,7 @@ public:
 
 signals:
     void fileOpenRequested(const QString &path);
+    void editorRequested(const QString &path);  // here, whatever is set for its kind
     void debugRequested(const QString &path);
     void runRequested(const QString &path);
     void pathRenamed(const QString &from, const QString &to);
@@ -202,4 +208,5 @@ private:
     std::function<QStringList(const QStringList &)> m_unsavedQuery;
     std::function<bool()> m_confirmForTests;
     QString m_lastConfirmText;
+    std::function<bool(const QString &)> m_opensElsewhere;
 };

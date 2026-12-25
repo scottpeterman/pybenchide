@@ -28,6 +28,7 @@
 
 #include "appstate.h"
 #include "appsettings.h"
+#include "filetypespage.h"
 #include "interpreterprobe.h"
 #include "mainwindow.h"
 #include "project.h"
@@ -188,7 +189,7 @@ TEST(settings_dialog_opens_from_file_menu_with_global_and_project_tabs) {
     SettingsDialog *d = w.settingsDialog();
     CHECK(d != nullptr);
     if (!d) return;
-    CHECK_EQ(d->tabs()->count(), 2);
+    CHECK_EQ(d->tabs()->count(), 3);
     CHECK_EQ(tabText(d, 0), QString("Global"));
     CHECK_EQ(tabText(d, 1), QString("Project"));
     // No project: the Project tab says how to get one, and has no fields.
@@ -386,5 +387,13 @@ TEST(settings_dialog_screenshot) {
     d->tabs()->setCurrentIndex(SettingsDialog::ProjectTab);
     pump(300);
     d->grab().save(shot + "-settings-project.png");
+    FileTypesPage *types = d->fileTypesPage();
+    types->addRow("*.cfg", {}, "cisco_ios");
+    types->addRow("*.drawio", "drawio");
+    types->addRow("*.png", "system");
+    types->addRow("running-config", "editor", "cisco_ios");
+    d->tabs()->setCurrentIndex(SettingsDialog::FileTypesTab);
+    pump(300);
+    d->grab().save(shot + "-settings-filetypes.png");
     d->reject();
 }

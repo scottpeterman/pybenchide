@@ -6,6 +6,8 @@
 //   Global    settings.json -- the tools interpreter, fonts, the splash --
 //             with View > Appearance and the interpreter used without a
 //             project (both in QSettings, as before)
+//   File Types   settings.json's fileAssociations and syntaxAssociations
+//             (src/filetypespage.*)
 //   Project   .pybenchide/project.json -- the project's interpreter and its
 //             exclusions; with no project open, says how to get one
 //
@@ -30,6 +32,7 @@
 #include "appsettings.h"
 #include "interpreterprobe.h"
 
+class FileTypesPage;
 class QComboBox;
 class QCheckBox;
 class QDoubleSpinBox;
@@ -48,6 +51,7 @@ public:
         appearance::Mode appearance = appearance::Mode::System;
         QString noProjectPython;  // the Python box without a project
         QString settingsPath;
+        QStringList languages;    // the grammar's, for File Types
         QString defaultPython;    // what an empty box runs: python3
     };
     struct ProjectPart {
@@ -60,7 +64,7 @@ public:
         QStringList exclude;
     };
 
-    enum Tab { GlobalTab = 0, ProjectTab = 1 };
+    enum Tab { GlobalTab = 0, ProjectTab = 1, FileTypesTab = 2 };
 
     SettingsDialog(const Global &g, const ProjectPart &p, QWidget *parent = nullptr);
 
@@ -80,6 +84,7 @@ public:
     bool apply();
 
     QTabWidget *tabs() const { return tabs_; }
+    FileTypesPage *fileTypesPage() const { return fileTypes_; }
     QLineEdit *toolsField() const { return tools_; }
     QLineEdit *noProjectField() const { return noProject_; }
     QLineEdit *projectField() const { return projectPy_; }
@@ -114,6 +119,7 @@ private:
 
     QTabWidget *tabs_ = nullptr;
     QLabel *error_ = nullptr;
+    FileTypesPage *fileTypes_ = nullptr;
 
     QLineEdit *tools_ = nullptr;
     QPushButton *toolsBrowse_ = nullptr;
