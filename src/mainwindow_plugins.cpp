@@ -310,6 +310,41 @@ void MainWindow::refreshPluginManager() {
     pluginManager_->setRows(rows);
 }
 
+QVector<PluginManifest> MainWindow::plugins(const QString &path) const {
+    QVector<PluginManifest> out;
+    QSet<QString> seen;
+    const auto add = [&](const PluginManifest &m) {
+        if (!m.isValid() || seen.contains(m.id)) return;
+        seen << m.id;
+        if (path.isEmpty() || m.canOpen(path)) out << m;
+    };
+    for (const QString &dir : linkedPlugins()) add(PluginManifest::load(dir, nullptr));
+    for (const PluginManifest &m : pluginStore().installed()) add(m);
+    return out;
+}
+
+PluginTab *MainWindow::openInPlugin(const QString &id, const QString &path) {
+    PluginTab *tab = nullptr;
+    for (PluginTab *t : pluginTabs())
+        if (t->plugin().id == id && !t->isBusy()) tab = t;
+    if (tab) {
+        tabs_->setCurrentWidget(tab);
+    } else {
+        const PluginManifest m = findPlugin(id);
+        if (m.isValid() && !pluginStore().env(m).usable()) {
+            installPluginPackages(m, [this, id, path] { openInPlugin(id, path); });
+            return nullptr;
+        }
+        tab = openPlugin(id);
+    }
+    if (!tab) return nullptr;
+    tab->openFile(path);
+    if (EditorWidget *ed = editorForPath(path); ed && ed->isModified())
+        statusBar()->showMessage(tr("%1 has unsaved changes; %2 shows it as it was last saved")
+                                     .arg(QFileInfo(path).fileName(), tab->plugin().name), 8000);
+    return tab;
+}
+
 PluginTab *MainWindow::openPlugin(const QString &id) {
     const PluginManifest m = findPlugin(id);
     if (!m.isValid()) return nullptr;

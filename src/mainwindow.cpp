@@ -418,6 +418,12 @@ void MainWindow::buildDocks() {
     connect(tree_, &ProjectTree::runRequested, this, &MainWindow::runFile);
     connect(tree_, &ProjectTree::pathRenamed, this, &MainWindow::onPathRenamed);
     connect(tree_, &ProjectTree::pathRemoved, this, &MainWindow::onPathRemoved);
+    tree_->setOpenIn([this](QMenu *menu, const QString &path) {
+        for (const PluginManifest &m : plugins(path))
+            menu->addAction(tr("Open in %1").arg(QString(m.name).replace(QLatin1Char('&'), QLatin1String("&&"))),
+                            this, [this, id = m.id, path] { openInPlugin(id, path); })
+                ->setObjectName(QStringLiteral("treeOpenIn:") + m.id);
+    });
     tree_->setOpensElsewhere([this](const QString &p) {
         const QString how = filetypes::valueFor(p, settings_.fileOpeners());
         return !how.isEmpty() && how != filetypes::kOpenInEditor;

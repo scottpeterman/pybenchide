@@ -34,11 +34,11 @@ import threading
 import traceback
 
 from . import _table, _terminal, _wire
-from ._parts import (button, check_screen, column, editor, field, form, label, node, row, split,
+from ._parts import (button, check_screen, column, document, editor, field, form, label, node, row, split,
                      table, terminal, tree)
 from ._wire import RpcError
 
-__all__ = ["Plugin", "Context", "Event", "RpcError", "PROTOCOL", "button", "column", "editor",
+__all__ = ["Plugin", "Context", "Event", "RpcError", "PROTOCOL", "button", "column", "document", "editor",
            "field", "form", "label", "node", "row", "split", "table", "terminal",
            "tree"]
 
@@ -231,6 +231,7 @@ class Plugin:
         self._start = None
         self._stop = None
         self._appearance = None
+        self._open = None
         self._handlers = {}
         self._children = {}
         self._input = {}
@@ -262,6 +263,12 @@ class Plugin:
     def on_appearance(self, call):
         """call(ctx), when light or dark changed: see ctx.dark."""
         self._appearance = call
+        return call
+
+    def on_open(self, call):
+        """call(ctx, path), when the user opens a file in this plugin. For one
+        whose plugin.json has "opens". Comes after on_start."""
+        self._open = call
         return call
 
     def on(self, id, event):
@@ -350,6 +357,12 @@ class Plugin:
                     with self._lock:
                         job.after = tuple(self._selects)
                 self._queue(part, job)
+        elif method == "file/open":
+            if self._open is None:
+                self._refuse(ident, "this plugin doesn't open files")
+            else:
+                path = pathlib.Path(params["path"])
+                self._queue("", _Job(lambda: self._call_open(path), ident))
         elif method == "tree/children":
             part, key = params.get("id"), params.get("node")
             call = self._children.get(part)
@@ -376,6 +389,9 @@ class Plugin:
                                                       self._resize.get(params["id"]))
         elif ident is not None:
             self._refuse(ident, f"not supported: {method}", _wire.NOT_FOUND)
+
+    def _call_open(self, path):
+        self._open(self._ctx, path)
 
     def _call_event(self, call, event):
         call(self._ctx, event)  # what it returns is nobody's business

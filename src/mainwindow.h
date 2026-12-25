@@ -374,6 +374,11 @@ public:
     // there is no such plugin, or its packages have to be installed first:
     // pluginSetupDialog() then asks, and opens it when they are.
     PluginTab *openPlugin(const QString &id);
+    // Opens `path` in that plugin: in its tab, if it has one that is not busy.
+    PluginTab *openInPlugin(const QString &id, const QString &path);
+    // The plugins there are, linked ones first; with a path, those whose
+    // plugin.json says they open such files.
+    QVector<PluginManifest> plugins(const QString &openingPath = QString()) const;
     PluginSetupDialog *pluginSetupDialog() const;
     PluginManager *showPluginManager();
     QList<PluginTab *> pluginTabs() const;

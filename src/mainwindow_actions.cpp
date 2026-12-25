@@ -5,6 +5,9 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include "plugindocument.h"
+#include "plugintab.h"
+
 void MainWindow::buildActions() {
     QMenu *file = menuBar()->addMenu(tr("&File"));
     newProjectAct_ = file->addAction(tr("&New Project..."), this, [this] { newProject(); });
@@ -659,6 +662,10 @@ void MainWindow::buildEditMenu() {
     prevKeys << QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_G);
 #endif
     findAction(&findNextAct_, tr("Find &Next"), "findNext", nextKeys, [this] {
+        if (PluginTab *t = currentPluginTab()) {
+            if (PluginDocument *d = t->document()) d->findNext(false);
+            return;
+        }
         if (findBar_->searchText().isEmpty()) {
             showFind(false);
             return;
@@ -668,6 +675,10 @@ void MainWindow::buildEditMenu() {
         findBar_->findNext();
     });
     findAction(&findPrevAct_, tr("Find Pre&vious"), "findPrevious", prevKeys, [this] {
+        if (PluginTab *t = currentPluginTab()) {
+            if (PluginDocument *d = t->document()) d->findNext(true);
+            return;
+        }
         if (findBar_->searchText().isEmpty()) {
             showFind(false);
             return;
@@ -694,6 +705,8 @@ void MainWindow::buildEditMenu() {
 
 // Greyed out says something: Cut with nothing selected would do nothing.
 void MainWindow::syncEditActions() {
+    // Find is for a plugin's document too.
+    const bool document = currentPluginTab() && currentPluginTab()->document();
     if (QLineEdit *le = qobject_cast<QLineEdit *>(QApplication::focusWidget())) {
         const bool rw = !le->isReadOnly();
         undoAct_->setEnabled(rw && le->isUndoAvailable());
@@ -706,7 +719,8 @@ void MainWindow::syncEditActions() {
             a->setEnabled(false);
         // The search field is a line edit too: F3 from it still steps.
         const bool have = currentEditor() != nullptr;
-        for (QAction *a : {findAct_, replaceAct_, findNextAct_, findPrevAct_}) a->setEnabled(have);
+        for (QAction *a : {findAct_, findNextAct_, findPrevAct_}) a->setEnabled(have || document);
+        replaceAct_->setEnabled(have);
         return;
     }
     if (QApplication::focusWidget() == tree_) {
@@ -736,8 +750,8 @@ void MainWindow::syncEditActions() {
     commentAct_->setEnabled(rw && !editcmd::lineCommentFor(ed->mode()).isEmpty());
     duplicateAct_->setEnabled(rw);
     goToLineAct_->setEnabled(have);
-    findAct_->setEnabled(have);
+    findAct_->setEnabled(have || document);
     replaceAct_->setEnabled(rw);
-    findNextAct_->setEnabled(have);
-    findPrevAct_->setEnabled(have);
+    findNextAct_->setEnabled(have || document);
+    findPrevAct_->setEnabled(have || document);
 }

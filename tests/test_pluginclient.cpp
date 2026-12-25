@@ -145,6 +145,13 @@ TEST(plugin_manifest_refuses_what_it_cannot_trust) {
     CHECK(f.errorWith("main", "link.py").contains("outside"));
 #endif
 
+    CHECK(f.errorWith("opens", QJsonArray{"*.md", "README"}).isEmpty());
+    const PluginManifest opens = PluginManifest::load(f.app, nullptr);
+    CHECK(opens.canOpen("/x/a.MD") && opens.canOpen("/x/README") && !opens.canOpen("/x.md/a.txt"));
+    CHECK(!f.errorWith("opens", "*.md").isEmpty());
+    for (const QJsonValue &v : {QJsonValue(""), QJsonValue("docs/*.md"), QJsonValue(3)})
+        CHECK(!f.errorWith("opens", QJsonArray{v}).isEmpty());
+
     CHECK(f.errorWith("requires", QJsonArray{"psycopg[binary]>=3.2"}).isEmpty());
     CHECK(!f.errorWith("requires", QJsonArray{"--index-url https://x.example"}).isEmpty());
     CHECK(!f.errorWith("requires", QJsonArray{"a", 3}).isEmpty());

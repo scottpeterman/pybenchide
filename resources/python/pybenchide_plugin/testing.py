@@ -85,6 +85,10 @@ class FakeApp:
         """Does it, without waiting. Returns a Pending."""
         return self.request("ui/event", {"id": id, "event": name, "data": data})
 
+    def open(self, path):
+        """Opens a file in the plugin, and waits for it to have done that."""
+        return self.request("file/open", {"path": str(path)}).wait()
+
     def children(self, id, node=None):
         return self.request("tree/children", {"id": id, "node": node}).wait()["nodes"]
 

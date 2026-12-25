@@ -32,6 +32,8 @@ SettingsDialog *MainWindow::openSettingsDialog(int tab) {
                                  : pythonEdit_->text().trimmed();
     g.settingsPath = settings_.path();
     g.languages = languages();
+    for (const PluginManifest &m : plugins())
+        if (!m.opens.isEmpty()) g.plugins.insert(m.id, m.name);
     g.defaultPython = defaultPython_;
     SettingsDialog::ProjectPart p;
     if (project_) {

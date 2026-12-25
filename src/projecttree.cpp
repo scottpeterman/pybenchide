@@ -645,6 +645,7 @@ QMenu *ProjectTree::buildContextMenu(QTreeWidgetItem *item) {
                 menu->addAction(tr("Open in Editor"), this,
                                 [this, path] { emit editorRequested(path); })
                     ->setObjectName("treeOpenEditor");
+            if (m_openIn) m_openIn(menu, path);
             menu->addAction(tr("Open with System App"), this, [this, path] {
                 if (!fsutil::openWithSystem(path))
                     emit errorOccurred(tr("no application opened %1")

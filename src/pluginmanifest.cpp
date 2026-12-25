@@ -1,6 +1,8 @@
 // src/pluginmanifest.cpp
 #include "pluginmanifest.h"
 
+#include "filetypes.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -54,6 +56,12 @@ bool PluginManifest::allowsPython(const QString &version) const {
         if (m.captured(1) == QLatin1String("<") ? order >= 0 : order < 0) return false;
     }
     return true;
+}
+
+bool PluginManifest::canOpen(const QString &path) const {
+    filetypes::Map map;
+    for (const QString &p : opens) map.insert(p, id);
+    return !filetypes::valueFor(path, map).isEmpty();
 }
 
 PluginManifest PluginManifest::load(const QString &dir, QString *error) {
@@ -128,6 +136,18 @@ PluginManifest PluginManifest::load(const QString &dir, QString *error) {
             if (!pythonClause().match(clause).hasMatch())
                 return bad(tr("The \"python\" in plugin.json has to be like \">=3.10\" or "
                               "\">=3.10,<3.14\"."));
+
+    const QJsonValue opens = o.value("opens");
+    if (!opens.isUndefined() && (!opens.isArray() || opens.toArray().size() > 50))
+        return bad(tr("The \"opens\" in plugin.json has to be a list, of at most 50."));
+    for (const QJsonValue &v : opens.toArray()) {
+        const QString p = v.toString().trimmed();
+        if (p.isEmpty() || p.size() > 100 || !oneLine(p) || p.contains(QLatin1Char('/')) ||
+            p.contains(QLatin1Char('\\')))
+            return bad(tr("The \"opens\" in plugin.json has something that is not a file name or "
+                          "a wildcard: \"%1\".").arg(p.left(100)));
+        m.opens << p;
+    }
 
     const QJsonValue req = o.value("requires");
     if (!req.isUndefined() && !req.isArray())

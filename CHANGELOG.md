@@ -2,6 +2,23 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## 0.9.5 (2026-12-25)
+
+**New plugin: Markdown 0.1.0**
+
+- Read Markdown in a tab: contents down the side, tables, checklists, code with a Copy link, pictures, and callouts for `Validate:`, `Warning:` and GitHub's `> [!NOTE]` alerts. From MOPView.
+- It follows the file. Save it in the editor and the tab shows the change at the place you were reading.
+- Right-click a `.md` file in the project tree, or its tab, and choose **Open in Markdown**. To have a double click do that, set `*.md` to Markdown in Settings → File Types.
+- Edit → Find and View → Zoom work in it, and its right-click menu saves a PDF.
+
+**For plugin writers**
+
+- A `document` part, for formatted text to read.
+- `"opens": ["*.md"]` in `plugin.json`, and `@plugin.on_open`, for a plugin that opens files.
+- `node(..., open=True)`, for a tree node that starts open.
+
+All three are additions to protocol 1, and need 0.9.5.
+
 ## 0.9.4 (2026-12-25)
 
 - **File associations.** Settings → File Types says what opens each kind of file from the project tree and Go to File (the editor, the system's app or a program of your choice) and which language the editor colours it as. The syntax half was in the status bar and `settings.json` before; now it can be seen and changed in one place.

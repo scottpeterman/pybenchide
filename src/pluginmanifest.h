@@ -19,6 +19,7 @@ struct PluginManifest {
     QString homepage;     // http(s), or empty
     QString main;         // the script, relative to dir
     QStringList requires_;
+    QStringList opens;    // the files it can be handed: names or wildcards
     QString python;       // ">=3.10", ">=3.10,<3.14", or empty for any
     QString pybenchide;   // the oldest that can run it, "0.9.4", or empty
     QString dir;          // where plugin.json was, absolute
@@ -31,5 +32,7 @@ struct PluginManifest {
     // `dir`/plugin.json. Not valid, with *error saying what is wrong in words
     // for the person adding the plugin, when it can't be used.
     static PluginManifest load(const QString &dir, QString *error);
+    // Whether `opens` has something for the file's name.
+    bool canOpen(const QString &path) const;
     static bool isValidId(const QString &id);
 };

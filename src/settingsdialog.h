@@ -25,6 +25,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QMap>
 #include <QStringList>
 #include <functional>
 
@@ -52,6 +53,7 @@ public:
         QString noProjectPython;  // the Python box without a project
         QString settingsPath;
         QStringList languages;    // the grammar's, for File Types
+        QMap<QString, QString> plugins;  // id -> name, of those that open files
         QString defaultPython;    // what an empty box runs: python3
     };
     struct ProjectPart {

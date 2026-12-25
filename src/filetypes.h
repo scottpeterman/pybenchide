@@ -23,6 +23,8 @@ QString valueFor(const QString &path, const Map &map);
 // "fileAssociations" values that are not a command line.
 inline const QString kOpenInEditor = QStringLiteral("editor");
 inline const QString kOpenWithSystem = QStringLiteral("system");
+// "plugin:markdown": a plugin's tab, by its id.
+inline const QString kOpenInPlugin = QStringLiteral("plugin:");
 // The key for this platform where an association differs by platform:
 // {"*.drawio": {"mac": "open -a draw.io", "linux": "drawio"}}.
 QString platformKey();  // "mac", "windows" or "linux"

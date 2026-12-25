@@ -25,6 +25,7 @@
 #include "pluginclient.h"
 #include "pluginmanifest.h"
 
+class PluginDocument;
 class PluginTable;
 class QBoxLayout;
 class QFrame;
@@ -73,6 +74,11 @@ public:
     // Starts it, or starts it again. A linked plugin's plugin.json is read
     // again, so an edit counts; SQL typed in its editors stays.
     void start();
+    // Hands it a file, as soon as it is ready for one, and again after a
+    // Restart. What it does with it is up to the plugin.
+    void openFile(const QString &path);
+    // The document a find is for: the one with the focus, or the only one.
+    PluginDocument *document() const;
     // Something would be lost by closing now: it says so, or it is working.
     bool isBusy() const { return busy_ || !active_.isEmpty(); }
     // Whether the tab should look busy: not for work too short to stop.
@@ -138,6 +144,8 @@ private:
     QWidget *buildTree(const QString &id);
     QWidget *buildTable(const QString &id);
     QWidget *buildTerminal(const QString &id);
+    QWidget *buildDocument(const QString &id);
+    void sendFile();
     void terminalOutput(const QJsonObject &params);
     void updatePart(const QString &id, const QJsonObject &props);
     QJsonObject formValues(const QString &id) const;
@@ -155,6 +163,7 @@ private:
     bool closing_ = false;
     bool logTraffic_ = false;
     bool statusIsError_ = false;
+    QString file_;            // the last one handed over
     bool restarted_ = false;  // the next screen is the first after a Restart
 
     QFrame *ended_ = nullptr;
