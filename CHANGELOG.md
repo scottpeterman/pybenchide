@@ -2,7 +2,7 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased (0.9.6)
+## 0.9.6 (2026-12-25)
 
 - **Packages.** View → Packages lists what is installed for the project's interpreter, and installs, upgrades and uninstalls. Uninstall says which packages still need the one you picked. Check for Updates asks PyPI, only when you click it. Works with pip, and with uv in venvs that have no pip.
 
