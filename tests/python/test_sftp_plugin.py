@@ -357,6 +357,13 @@ class Sftp(ssh.Ssh):
         self.assertEqual(int(up.stat().st_mtime), 1_700_000_000)
         self.assertEqual(os.listdir(self.here), ["tool.zip"])
 
+    def test_an_older_pybenchide_is_told(self):
+        (self.tmp / "old").mkdir()
+        app = FakeApp(ROOT / "plugins" / "sftp" / "main.py", self.tmp / "old", app_version="0.9.3")
+        self.addCleanup(app.close)
+        self.assertIn("needs pybenchide 0.9.4", app.tab["status"])
+        self.assertIsNone(app.root)
+
     def test_a_folder_selected_while_another_is_still_being_read(self):
         (self.here / "a").write_text("a")
         for name in ("d1", "d2"):

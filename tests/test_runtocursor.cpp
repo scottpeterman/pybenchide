@@ -266,3 +266,23 @@ TEST(runargs_expand_the_home_folder_as_a_shell_does) {
     // A home folder with a space in it is still one argument.
     CHECK_EQ(runargs::split("~/a b").size(), 2);
 }
+
+TEST(runargs_quotes) {
+    const auto one = [](const QString &s) { return runargs::split(s).join('|').toStdString(); };
+    CHECK_EQ(one("--filter 'a b' c"), std::string("--filter|a b|c"));
+    CHECK_EQ(one("--filter='a b' c"), std::string("--filter=a b|c"));
+    CHECK_EQ(one("--filter=\"a b\" c"), std::string("--filter=a b|c"));
+    CHECK_EQ(one("'say \"hi\"' '~/x' 'C:\\new dir\\'"),
+             std::string("say \"hi\"|~/x|C:\\new dir\\"));
+    CHECK_EQ(one("\"it's here\" 'x'"), std::string("it's here|x"));
+    // An apostrophe, not a quote.
+    CHECK_EQ(one("C:\\Users\\O'Brien\\a.txt D:\\O'Neil b"),
+             std::string("C:\\Users\\O'Brien\\a.txt|D:\\O'Neil|b"));
+    CHECK_EQ(one("'tis the season"), std::string("'tis|the|season"));
+    // Empty ones count.
+    CHECK(runargs::split("--password '' --user \"\" x") ==
+          (QStringList{"--password", "", "--user", "", "x"}));
+    // As before.
+    CHECK_EQ(one("a\"b c\"d  \t e"), std::string("ab cd|e"));
+    CHECK_EQ(one("\"open to the end"), std::string("open to the end"));
+}

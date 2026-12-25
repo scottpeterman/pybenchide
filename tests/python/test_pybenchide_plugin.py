@@ -190,6 +190,48 @@ class Module(PluginCase):
             p.wait()
         self.assertEqual(app.parts["said"]["text"], "[0, 0, 1, 1, 2, 2, 3, 3, 4, 4]")
 
+    TREE = """
+            import threading, time
+            gate = threading.Event()
+            picked = []
+            @plugin.children("t")
+            def kids(ctx, key):
+                gate.wait(20)
+                return []
+            @plugin.on("t", "select")
+            def select(ctx, event):
+                time.sleep(0.3)
+                picked.append(event.node)
+            @plugin.on("go", "click")
+            def go(ctx, event):
+                ctx.update("said", text=repr(picked))
+            @plugin.on("other", "click")
+            def other(ctx, event):
+                gate.set()
+            """
+
+    def test_a_button_knows_what_was_selected_before_it(self):
+        # While a folder is still being read, and with a select that is slow.
+        app = self.plugin(self.TREE)
+        reading = app.request("tree/children", {"id": "t", "node": None})
+        sent = [app.send_event("t", "select", node=n) for n in ("a", "b")]
+        app.event("go", "click")
+        self.assertEqual(app.parts["said"]["text"], "['a', 'b']")
+        self.assertIsNone(reading.answer)
+        app.event("other", "click")
+        for p in (*sent, reading):
+            p.wait(5)
+
+    def test_one_that_waits_for_a_selection_can_be_stopped(self):
+        app = self.plugin(self.TREE.replace("time.sleep(0.3)", "gate.wait(20)"))
+        selecting = app.send_event("t", "select", node="a")
+        going = app.send_event("go", "click")
+        going.cancel()
+        with self.assertRaises(RpcError):
+            going.wait(5)
+        self.assertEqual(app.parts["said"]["text"], "")
+        self.assertIsNone(selecting.answer)
+
     def test_the_user_is_asked_and_answers(self):
         app = self.plugin("""
             @plugin.on("go", "click")

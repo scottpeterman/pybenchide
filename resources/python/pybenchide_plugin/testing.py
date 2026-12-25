@@ -41,7 +41,8 @@ class Pending:
 
 
 class FakeApp:
-    def __init__(self, main, data_dir, python=sys.executable, project_dir=None, dark=False):
+    def __init__(self, main, data_dir, python=sys.executable, project_dir=None, dark=False,
+                 app_version="9999"):
         self.root = None    # the last ui/set
         self.parts = {}     # id -> its properties, updates applied
         self.tab = {}       # title, status, error, busy
@@ -65,7 +66,7 @@ class FakeApp:
         self._reader.start()
         try:
             self.info = self.request("initialize", {
-                "protocol": PROTOCOL, "app": {"name": "pybenchide", "version": "test"},
+                "protocol": PROTOCOL, "app": {"name": "pybenchide", "version": app_version},
                 "dataDir": str(data_dir), "projectDir": str(project_dir) if project_dir else None,
                 "appearance": "dark" if dark else "light"}).wait()
             # The first screen, or on_start's error.

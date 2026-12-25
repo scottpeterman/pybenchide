@@ -20,6 +20,7 @@ struct PluginManifest {
     QString main;         // the script, relative to dir
     QStringList requires_;
     QString python;       // ">=3.10", ">=3.10,<3.14", or empty for any
+    QString pybenchide;   // the oldest that can run it, "0.9.4", or empty
     QString dir;          // where plugin.json was, absolute
 
     bool isValid() const { return !id.isEmpty(); }

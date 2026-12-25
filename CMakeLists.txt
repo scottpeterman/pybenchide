@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.9.3 LANGUAGES C CXX)
+project(pybenchide VERSION 0.9.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -357,6 +357,7 @@ if(PYBENCHIDE_BUILD_TESTS)
     target_link_libraries(pybenchide_tests PRIVATE pybenchide_lib)
     target_compile_definitions(pybenchide_tests PRIVATE
         PYBENCHIDE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+        PYBENCHIDE_VERSION="${PROJECT_VERSION}"
         PYBENCHIDE_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/plugins"
         PYBENCHIDE_PYTHON_TESTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/python"
         PYBENCHIDE_SOURCE_GRAMMARS="${PYBENCHIDE_GRAMMARS}")
