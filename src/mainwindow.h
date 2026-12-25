@@ -55,6 +55,7 @@ class QDockWidget;
 class QMenu;
 class ProjectTree;
 class PluginManager;
+class PackagesView;
 class PluginSetupDialog;
 class PluginStore;
 class PluginTab;
@@ -240,6 +241,9 @@ public:
     // one is already running, or the interpreter cannot be started.
     bool startProjectSetup(const projectsetup::Options &o);
     TerminalTab *setupTerminal() const { return setupTerm_; }
+    // View > Packages: the bottom panel's tab, made on first use.
+    PackagesView *showPackages();
+    PackagesView *packagesView() const { return packages_; }
     // The open project has requirements.txt or pyproject.toml, no venv and no
     // interpreter set: what the venv bar offers to fix.
     bool projectNeedsVenv() const;
@@ -527,6 +531,12 @@ private:
     void restoreWorkspace();
     void setWatches(const QStringList &expressions);
     void updatePythonPlaceholder();
+    // The interpreter that the project's code runs under, or the Python box's.
+    QString projectPython() const;
+    // Runs the steps in the Setup tab with `python` running the runner, in
+    // `folder`. What it was is what the status line calls it.
+    bool runInSetupTab(const QVector<QStringList> &steps, const QString &python,
+                       const QString &folder, const QString &what);
     void applyEditorColors(bool dark);
     void rebuildRecentMenu();
     void openFolderDialog();
@@ -826,6 +836,7 @@ private:
     QAction *findPrevAct_ = nullptr;
     FindBar *findBar_ = nullptr;
     FindInFilesPanel *findFiles_ = nullptr;  // made on first use
+    PackagesView *packages_ = nullptr;       // the same
     QPointer<SettingsDialog> settingsDialog_;
     QPointer<ToolsSetupDialog> toolsSetup_;
     QPointer<PluginSetupDialog> pluginSetup_;

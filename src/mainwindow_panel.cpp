@@ -6,6 +6,7 @@
 #include "mainwindow_p.h"
 
 #include "findinfiles.h"
+#include "packagesview.h"
 
 void MainWindow::appendConsole(const QString &text, bool isError) {
     appendTo(console_, text, isError);
@@ -160,7 +161,7 @@ void MainWindow::closePanelTab(int index) {
         return;
     }
     if (w == problems_) return;
-    if (w == refs_ || (w && w == findFiles_)) {
+    if (w == refs_ || (w && (w == findFiles_ || w == packages_))) {
         panel_->removeTab(index);
         return;
     }
@@ -172,6 +173,11 @@ void MainWindow::closePanelTab(int index) {
         panel_->removeTab(index);
         t->terminate();
         t->deleteLater();
+        // Its finished() may not come any more.
+        if (packages_ && t == setupTerm_) {
+            packages_->setBusy(false);
+            packages_->refresh();
+        }
     }
 }
 
