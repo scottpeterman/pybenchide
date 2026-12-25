@@ -10,18 +10,17 @@ import threading
 import time
 import traceback
 import urllib.parse
-import urllib.request
 import webbrowser
 
 from pybenchide_plugin import (Plugin, RpcError, button, column, document, label, node, row,
                                split, tree)
 
 import blocks
+from pictures import Pictures, local
 
 plugin = Plugin()
 
 SUFFIXES = {".md", ".markdown", ".mdown", ".mkd", ".mdwn"}
-PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg", ".ico"}
 LARGEST = 2 * 1024 * 1024
 RECENT, PROJECT = "recent", "project"
 RECENTS, LISTED = 12, 300
@@ -115,7 +114,7 @@ def show(ctx, path, anchor="", going_back=False):
             text = read(path)
         except FileNotFoundError:
             raise ValueError(f"There is no file {path}") from None
-        page = blocks.parse(text, lambda src: picture(path, src))
+        page = blocks.parse(text, Pictures(path))
         if ctx.path and ctx.path != path and not going_back:
             ctx.back.append(ctx.path)
             del ctx.back[:-50]
@@ -135,7 +134,8 @@ def again(ctx):
     the ticks of items that still say what they said."""
     text = read(ctx.path)
     before, ticked = ctx.page, {}
-    new = blocks.parse(text, lambda src: picture(ctx.path, src))
+    found = Pictures(ctx.path)
+    new = blocks.parse(text, found)
     left = list(enumerate(new.tasks))
     for number, on in ctx.ticked.items():
         said = before.tasks[number]
@@ -144,7 +144,7 @@ def again(ctx):
         if nth < len(same):
             ticked[same[nth]] = on
     ctx.ticked = ticked
-    ctx.page = blocks.parse(text, lambda src: picture(ctx.path, src), ticked) if ticked else new
+    ctx.page = blocks.parse(text, found, ticked) if ticked else new
     ctx.update("doc", blocks=ctx.page.blocks)
     if ctx.page.headings != before.headings:
         ctx.refresh("contents")
@@ -191,34 +191,7 @@ def tick(all_of, number, on):
         tick(b.get("blocks", ()), number, on)
 
 
-# --- where links and pictures lead ---
-
-def local(base, address):
-    """(path, anchor) of an address that is a file here, or None."""
-    if address.startswith(("//", "\\")):  # another machine's
-        return None
-    parts = urllib.parse.urlsplit(address)
-    if parts.scheme == "file":
-        if parts.netloc not in ("", "localhost"):
-            return None
-        path = urllib.request.url2pathname(parts.path)
-    elif parts.scheme and len(parts.scheme) > 1:  # one letter is a drive
-        return None
-    else:
-        path, _, _ = address.partition("#")
-        path = urllib.parse.unquote(path.partition("?")[0])
-    path = os.path.normpath(os.path.join(base.parent, path))
-    if path.startswith(("//", "\\\\")) and not str(base).startswith(("//", "\\\\")):
-        return None
-    return pathlib.Path(path), urllib.parse.unquote(parts.fragment)
-
-
-def picture(base, address):
-    found = local(base, address)
-    if found and found[0].suffix.lower() in PICTURES and found[0].is_file():
-        return str(found[0])
-    return None
-
+# --- where links lead ---
 
 @plugin.on("doc", "link")
 def link(ctx, event):

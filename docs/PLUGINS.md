@@ -57,7 +57,7 @@ For old gear, check **Allow legacy ciphers** in New or Defaults, choose **Connec
 - **Edit** opens the file in the editor. What is saved there shows in the tab a second later, at the same place. What isn't saved yet doesn't.
 - Paragraphs that start with `Validate:`, `Gate:` or `Verify:` are green callouts, `Warning:`, `Caution:` or `Important:` amber, `Danger:` or `Stop:` red, and `Note:`, `Tip:` or `Info:` blue. GitHub's alerts (`> [!WARNING]`) are callouts too.
 - Checklists can be ticked while you work through them. The file isn't changed.
-- A link to another Markdown file opens it in the same tab, and **Back** returns. Other files open in the editor, and web addresses in your browser. Hovering a link shows where it goes. A picture on the web is a link to it.
+- A link to another Markdown file opens it in the same tab, and **Back** returns. Other files open in the editor, and web addresses in your browser. Hovering a link shows where it goes. A picture on the web is a link to it, unless its address is a file on GitHub of the repository the page is in: then it is shown from your checkout, as that is now. Of an animation, the first picture is shown.
 - Edit → Find and View → Zoom work in it. **Save as PDF** is on the right-click menu.
 - Files over 2 MB aren't taken.
 

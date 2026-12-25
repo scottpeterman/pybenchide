@@ -104,6 +104,68 @@ class Blocks(unittest.TestCase):
             json.dumps(self.parse(text).blocks)
 
 
+class Pictures(unittest.TestCase):
+    """The addresses a README has for PyPI's sake, of files that are here."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("markdown_pictures", PLUGIN / "pictures.py")
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name).resolve()
+        self.top = self.tmp / "repo"
+        (self.top / "docs").mkdir(parents=True)
+        (self.top / "shots").mkdir()
+        (self.top / "shots" / "a b.png").write_bytes(b"x")
+        (self.top / "secret.txt").write_text("x")
+        (self.tmp / "out.png").write_bytes(b"x")
+        self.config("https://github.com/Someone/Tool.git")
+
+    def config(self, url):
+        (self.top / ".git").mkdir(exist_ok=True)
+        (self.top / ".git" / "config").write_text(
+            f'[core]\n\tbare = false\n[remote "origin"]\n\turl = {url}\n\tfetch = +refs/heads/*:x\n')
+
+    def find(self, address):
+        return self.module.Pictures(self.top / "docs" / "README.md")(address)
+
+    def test_the_repositorys_own(self):
+        here = str(self.top / "shots" / "a b.png")
+        raw = "https://raw.githubusercontent.com/someone/tool/"
+        for address in (raw + "main/shots/a%20b.png", raw + "refs/heads/main/shots/a%20b.png",
+                        raw + "refs/heads/feature/x/shots/a%20b.png", raw + "refs/tags/v1/shots/a%20b.png",
+                        "https://github.com/someone/tool/blob/main/shots/a%20b.png?raw=true",
+                        "https://github.com/Someone/Tool/raw/main/shots/a%20b.png", "../shots/a%20b.png"):
+            self.assertEqual(self.find(address), here, address)
+        for url in ("git@github.com:someone/tool.git", "ssh://git@github.com/someone/tool",
+                    "https://user@github.com/someone/tool/"):
+            self.config(url)
+            self.assertEqual(self.find(raw + "main/shots/a%20b.png"), here, url)
+
+    def test_anything_else_is_not_looked_for(self):
+        raw = "https://raw.githubusercontent.com/"
+        for address in (raw + "other/tool/main/shots/a%20b.png", raw + "someone/tool/main/shots/gone.png",
+                        raw + "someone/tool/main/secret.txt", raw + "someone/tool/main/../../out.png",
+                        raw + "someone/tool/main/%2e%2e/out.png", raw + "someone/tool",
+                        "https://example.com/someone/tool/main/shots/a%20b.png",
+                        "https://img.shields.io/badge/a-b.svg", "//server/share/a.png"):
+            self.assertIsNone(self.find(address), address)
+        self.config("https://gitlab.example/someone/tool.git")
+        self.assertIsNone(self.find(raw + "someone/tool/main/shots/a%20b.png"))
+
+    def test_a_worktree(self):
+        tree = self.tmp / "tree"
+        tree.mkdir()
+        (tree / "c.png").write_bytes(b"x")
+        inside = self.top / ".git" / "worktrees" / "tree"
+        inside.mkdir(parents=True)
+        (inside / "commondir").write_text("../..\n")
+        (tree / ".git").write_text(f"gitdir: {inside}\n")
+        self.assertEqual(self.module.Pictures(tree / "README.md")(
+            "https://raw.githubusercontent.com/someone/tool/main/c.png"), str(tree / "c.png"))
+
+
 @unittest.skipUnless(READY, "needs markdown-it-py[linkify]")
 class Tab(unittest.TestCase):
     def setUp(self):
