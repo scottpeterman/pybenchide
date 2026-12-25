@@ -82,6 +82,21 @@ PluginManifest PluginManifest::load(const QString &dir, QString *error) {
     if (protocol.toInt() > kProtocol)
         return bad(tr("This plugin needs a newer pybenchide: it uses protocol %1, and this one "
                       "speaks %2.").arg(protocol.toInt()).arg(kProtocol));
+    // Next, for the same reason: what follows may lean on something newer.
+    const QJsonValue app = o.value("pybenchide");
+    if (!app.isUndefined()) {
+        static const QRegularExpression least(
+            QStringLiteral("\\A\\s*>=\\s*(\\d+(?:\\.\\d+){0,2})\\s*\\z"));
+        const auto want = least.match(app.toString());
+        if (!want.hasMatch())
+            return bad(tr("The \"pybenchide\" in plugin.json has to be like \">=0.9.4\"."));
+        m.pybenchide = want.captured(1);
+        const QString have = QStringLiteral(PYBENCHIDE_VERSION);
+        if (QVersionNumber::compare(QVersionNumber::fromString(have).normalized(),
+                                    QVersionNumber::fromString(m.pybenchide).normalized()) < 0)
+            return bad(tr("This plugin needs pybenchide %1 or newer, and this is %2.")
+                           .arg(m.pybenchide, have));
+    }
     m.id = o.value("id").toString();
     if (!isValidId(m.id))
         return bad(tr("The \"id\" in plugin.json has to be lower-case letters, digits, - and _, "

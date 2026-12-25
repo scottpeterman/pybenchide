@@ -2,9 +2,13 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased
+## 0.9.4 (2026-12-25)
 
 - **File associations.** Settings → File Types says what opens each kind of file from the project tree and Go to File (the editor, the system's app or a program of your choice) and which language the editor colours it as. The syntax half was in the status bar and `settings.json` before; now it can be seen and changed in one place.
+- **Single quotes in run arguments.** `--filter 'a b'` is one argument now, as in a shell, and so is `--filter='a b'`. An apostrophe inside a word, as in `C:\Users\O'Brien`, stays one. Empty quotes give the script an empty argument, where they used to give it none.
+- **For plugin writers:** `"pybenchide": ">=0.9.4"` in `plugin.json` says which version a plugin needs, and an older one refuses it with the reason. A button's handler now always knows of the line selected before it, and a click in a tree no longer waits for a slow folder.
+
+**SFTP plugin 0.1.2:** needs pybenchide 0.9.4. It uses the fix above in place of its own, so the buttons don't wait for folders that are being read.
 
 ## 0.9.3 (2026-12-24)
 

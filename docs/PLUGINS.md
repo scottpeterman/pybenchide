@@ -112,6 +112,7 @@ flowchart LR
   "version": "0.1.0",
   "description": "Browse and query databases",
   "protocol": 1,
+  "pybenchide": ">=0.9.4",
   "main": "main.py",
   "python": ">=3.10",
   "requires": ["psycopg[binary]>=3.2"],
@@ -121,6 +122,7 @@ flowchart LR
 
 - `id` is the folder's name: lower-case letters, digits, `-` and `_`. Anything else is refused, so an id can never be a path.
 - `protocol` is the version it was written for. pybenchide refuses one it doesn't speak, and says which side is too old.
+- `pybenchide` is the oldest version that can run it, for a plugin that uses something added to protocol 1 later. An older one refuses it and says which it needs. Leave it out if any will do. It is read since 0.9.4; before that it is ignored, so a plugin that would do harm in 0.9.3 has to look at `ctx.app_version` as well.
 - `requires` is passed to pip. A plugin with none has no venv.
 - `version` is shown, and compared when a plugin is added over itself: the question then says update, replace, or go back to an older one. It doesn't decide whether packages are installed again: `requires` does.
 - Unknown keys are ignored, so later versions can add some.
@@ -271,7 +273,8 @@ plugin.run()
 What the module takes care of:
 
 - **`print()` doesn't break anything.** stdout is the protocol, so the module keeps the real one for itself and points descriptor 1 at stderr. A stray print ends up in the log, from a C library or a child process too.
-- **Slow work doesn't block the tab.** Handlers run on worker threads, one at a time for each part. A handler can check `ctx.cancelled`, or give `ctx.on_cancel` something to call, such as `connection.interrupt`. A result shown by the handler keeps that, so reading a later page can be stopped too.
+- **Slow work doesn't block the tab.** Handlers run on worker threads, one at a time for each part. Filling a tree is apart from the tree's events, so a click in it doesn't wait for a slow folder. A handler can check `ctx.cancelled`, or give `ctx.on_cancel` something to call, such as `connection.interrupt`. A result shown by the handler keeps that, so reading a later page can be stopped too.
+- **What was selected is known.** Any event waits for the `select` handlers of what was selected before it, so a button acts on the line the user sees selected. Keep those handlers quick.
 - **An exception in a handler** is a message in the tab and a traceback in the log, not the end of the process.
 
 ## Adding and removing
@@ -333,7 +336,8 @@ omegasshqt was the other candidate for SSH. It works, but brings a Go library th
 - **From sftpqt:** scanning before copying, one question about what is there already, and `.part` files.
 - **Shared with SSH by copying.** An added plugin has to hold all its own files, whether it came from a zip or a folder, so `algorithms`, `connection`, `hostkeys`, `prompter` and `sessions` are in both. The ones in `plugins/ssh` are the ones to edit, and a test fails when the copies differ.
 - **Two channels on one connection,** so that folders can be opened during a copy. A server that allows only one gets one, and folders wait.
-- **What protocol 1 made harder:** a tree's events wait behind the folders it is reading, but a button's don't, so Upload could copy to the folder selected before. The plugin waits for the trees first. Trees select one line and have one column.
+- **What it changed in protocol 1's module:** a tree's events waited behind the folders it was reading, but a button's didn't, so Upload could copy to the folder selected before. The plugin worked around that itself until `pybenchide_plugin` saw to it, in 0.9.4.
+- **What it does without:** trees select one line and have one column. Selecting several can be added later as a property, without breaking a plugin that doesn't ask for it.
 - **Proves:** a plugin can be built on another's code, and trees that change under the user.
 
 ## What changes in pybenchide
@@ -367,7 +371,7 @@ Each step is a pull request or two, and leaves something that works.
 1. **Prove it.** `JsonRpcProcess`, the client, the tab with every part except `terminal`, `pybenchide_plugin`, and SQL Bench with SQLite. Loaded with Link Folder only. *Done when* a query over a million-row table scrolls smoothly on a desktop, a long query can be cancelled, and killing the plugin leaves the IDE untouched.
 2. **Manage it.** Manage Plugins, venvs, zips, removing. *Done when* someone who has never seen it can add SQL Bench from a zip on Windows.
 3. **SSH.** The `terminal` part and the SSH plugin. *Done when* it does a day's work on real devices, old ones included.
-4. **Freeze it.** A minimum pybenchide version in `plugin.json`, and what SFTP showed about trees: a button's event waits for the tree selection made before it, without each plugin seeing to that, and whether a tree can select several lines is decided. After that protocol 1 only grows. This page becomes a guide to writing a plugin. *Done when* those are in and all three plugins have been added from their zips and used on Windows. Server databases are not part of it.
+4. **Freeze it.** The minimum pybenchide version in `plugin.json` and what SFTP showed about trees are in (0.9.4). After this protocol 1 only grows. This page becomes a guide to writing a plugin. *Done when* all three plugins have been added from their zips and used on Windows. Server databases are not part of it.
 
 If step 1 feels wrong, stopping there costs one plugin and one refactor that was worth having anyway.
 

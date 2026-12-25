@@ -2,15 +2,14 @@
 
 PyCharm's debugger is the reference for how pybenchide should feel. With anytermqt's terminal (Phase 2) and a language server (Phase 4) beside it, the debugger grows into a small Python IDE built from the same pieces: anyeditqt's editor, anyfileqt's tree, anytermqt's terminal. For every feature below, debugpy already does the work: the `initialize` response captured on the work Mac (debugpy 1.8.22) advertises each capability named here. What's left in each case is UI.
 
-Status as of 0.9.3 (0.4.0 was the last release as anydebugqt): Phases 1 (projects and recents), 2 (the bottom panel and terminals), the parts of 3 in use (Evaluate Expression, View Value, hover values), 4's first stages (the language server: definition, references, diagnostics, completion, hover) and 6a (Run and Debug, several at once) are done, as is 7's run as module, with most of 10 (the file watcher, the Edit menu, Find / Replace, Find in Files, the editor context menu, Structure), 12's Settings dialog, and 13's copy and paste in the tree, pulled forward. Run configurations carry environment variables and an env file. Phase 5's breakpoint properties, the Breakpoints window, Mute and the exception breakpoints are in, and Phase 11's New Project, interpreter picker and Create venv. A debugged script's child processes are debugged with it (0.5.9). Set Up Python Tools makes the tools interpreter on the first run (0.7.0). Builds and packages for Linux (x86_64 and 64-bit Raspberry Pi) and Windows come from CI; the macOS one is built by hand. Plugins are in, with SQL Bench and SSH as the first two (0.9.0) and SFTP as the third (0.9.2). In daily use on the work Mac against live devices through netmiko, and tried on Linux and Windows.
+Status as of 0.9.4 (0.4.0 was the last release as anydebugqt): Phases 1 (projects and recents), 2 (the bottom panel and terminals), the parts of 3 in use (Evaluate Expression, View Value, hover values), 4's first stages (the language server: definition, references, diagnostics, completion, hover) and 6a (Run and Debug, several at once) are done, as is 7's run as module, with most of 10 (the file watcher, the Edit menu, Find / Replace, Find in Files, the editor context menu, Structure), 12's Settings dialog, and 13's copy and paste in the tree, pulled forward. Run configurations carry environment variables and an env file. Phase 5's breakpoint properties, the Breakpoints window, Mute and the exception breakpoints are in, and Phase 11's New Project, interpreter picker and Create venv. A debugged script's child processes are debugged with it (0.5.9). Set Up Python Tools makes the tools interpreter on the first run (0.7.0). Builds and packages for Linux (x86_64 and 64-bit Raspberry Pi) and Windows come from CI; the macOS one is built by hand. Plugins are in, with SQL Bench and SSH as the first two (0.9.0) and SFTP as the third (0.9.2). In daily use on the work Mac against live devices through netmiko, and tried on Linux and Windows.
 
 **Frozen on 2026-12-23** for [Phase 14, plugins](#phase-14-plugins-in-progress). Until plugin protocol 1 is frozen, no other phase gets new features; bug fixes and releases go on as before. What is still open below stays as written, and is picked up in this order:
 
-1. Single quotes in run parameters (Phase 7)
-2. Packages view (Phase 11)
-3. Then the rest: the thread selector and attaching (Phase 8), rename and format (Phase 4), Replace in Files (Phase 10), Set Next Statement and Smart Step Into (Phase 6)
+1. Packages view (Phase 11)
+2. Then the rest: the thread selector and attaching (Phase 8), rename and format (Phase 4), Replace in Files (Phase 10), Set Next Statement and Smart Step Into (Phase 6)
 
-File associations (Phase 13), which were second, were built during the freeze.
+File associations (Phase 13) and single quotes in run parameters (Phase 7) were built during the freeze.
 
 **Deferred, and may not be done:** PostgreSQL and MySQL in SQL Bench, which need servers to test against, and saved passwords in plugins, for what they would mean for security.
 
@@ -168,7 +167,7 @@ Tests: `tests/test_runs.cpp` -- a Run with no debugger loaded and stdin closed, 
 | Feature | PyCharm | DAP | Notes |
 |---|---|---|---|
 | Named configurations | Script or module, parameters, interpreter, working directory, environment variables, kept per project | launch: `program` or `module`, `args`, `python`, `cwd`, `env` | Done for scripts and modules: the toolbar box, Current File, Edit Configurations, `run` in `project.json`. Environment variables too, in 0.5.7: typed `KEY=VALUE` lines and an env file read at each start (`src/envvars.*`), typed over file over pybenchide's own, sent as debugpy's launch `env` and set on the process for Run. |
-| `~` and quoting in parameters (`~` done) | Handled like a shell | n/a | `src/runargs.*`: a `~` that starts an unquoted argument. Still to do: single quotes, which are ordinary characters today. |
+| `~` and quoting in parameters (done) | Handled like a shell | n/a | `src/runargs.*`: a `~` that starts an unquoted argument, double and single quotes, and empty arguments. A single quote opens only at the start of an argument or after `=`, and only if another closes it, so `C:\Users\O'Brien` keeps its apostrophe. |
 | Interpreter picker | Lists project venvs and system interpreters | n/a | Moved to Phase 11, with New Project. Run configurations get it for their Interpreter field. |
 | Run as module (done) | `-m package` | launch `module` | `RunProcess::startModule()` and `DebugSession::startModule()` (debugpy's `module` launch); a configuration's `module` in `project.json` in place of `script`. Edit Configurations has Run: Script / Module (python -m), Module a dotted name, checked; switching a package's `__main__.py` fills in its name. The working directory defaults to the project root, first on `sys.path`, so the package imports without `PYTHONPATH`. A package's `__main__.py` starts as its module from the tree, the editor menu and Current File (`Project::moduleFor()`), and the menus say `Run 'sc2'`. Not checked on disk: a module can be installed in the venv. |
 | Django, Flask, pytest | Run configuration types | launch `django: true`, `jinja: true`, or `module: pytest` | Later. |
@@ -215,7 +214,7 @@ Takes over Phase 7's interpreter picker. debugpy and jedi-language-server stay i
 | Interpreter picker (done) | Add Interpreter: lists system, pyenv, Homebrew, conda interpreters | Built: `src/interpreterfinder.*` and the ▾ of `src/interpreterpicker.*`, beside the toolbar's Python box, the three interpreter fields in Settings and a run configuration's Interpreter. Looks on `PATH`, in `~/.pyenv/versions`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/Library/Frameworks/Python.framework`, uv's managed Pythons, conda installs and their envs (on Windows: pyenv-win, `%LOCALAPPDATA%\Programs\Python`, uv's, conda's; not the Store aliases), and venvs in and beside the project. One file is listed once, except venvs. Versions from `python -I -c ...`, four at a time with a timeout; one scan shared by every picker until Search Again. The fields stay editable. |
 | Create venv for an open folder (done) | PyCharm offers it when a folder has `requirements.txt` and no interpreter | A bar above the editor when a project opens with `requirements.txt` or `pyproject.toml`, no venv and no interpreter set; Dismiss hides it for the session. Also File → Create Virtual Environment. The same dialog in its venv-only mode. |
 | Package output (done) | Shown in a run window | The steps run in a **Setup** tab in the bottom panel: `python -m venv` and `pip install`, or with uv on `PATH` and its box checked, `uv venv` and `uv pip install`. A small Python runner started with the base interpreter runs them in turn (each an argv, passed as JSON in the environment), prints each command, and stops at the first failure with its exit code; no shell quoting on any platform. The language server restarts on success. |
-| Packages view | Python Packages tool window | Second after the plugin freeze: `pip list --format json` for the project interpreter, with install / uninstall. |
+| Packages view | Python Packages tool window | First after the plugin freeze: `pip list --format json` for the project interpreter, with install / uninstall. |
 
 ### First-run setup: the tools interpreter (done, apart from the uv download)
 
@@ -270,7 +269,7 @@ Things that are useful beside a Python IDE but not part of one, starting with a 
 | 2. Manage it: adding from zips and folders, venvs, removing | Built: View → Plugins → Manage Plugins. **To be tested on Windows.** |
 | 3. SSH: the `terminal` part and the SSH plugin | Built, ahead of step 2. To be used on real devices, old ones included. **To be tested on Windows.** |
 | SFTP, a third plugin | Built on protocol 1 as it was: a second plugin that needs the SSH plugin's connection code, and trees that change under the user. **To be tested on Windows.** |
-| 4. Freeze protocol 1 | A minimum pybenchide version in `plugin.json`, the tree gaps SFTP showed, and the Windows tests above. Ends the roadmap freeze. |
+| 4. Freeze protocol 1 | The minimum pybenchide version in `plugin.json` and the tree gaps SFTP showed are done (0.9.4). **Left: the Windows tests above.** Ends the roadmap freeze. |
 
 ## Known issues
 

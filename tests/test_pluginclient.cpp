@@ -128,6 +128,14 @@ TEST(plugin_manifest_refuses_what_it_cannot_trust) {
     CHECK(!f.errorWith("protocol", QJsonValue()).isEmpty());
     CHECK(!f.errorWith("protocol", "1").isEmpty());
 
+    CHECK(f.errorWith("pybenchide", ">=0.9").isEmpty());
+    CHECK(f.errorWith("pybenchide", " >= 0.9.4 ").isEmpty());
+    const QString old = f.errorWith("pybenchide", ">=99.1");
+    CHECK(old.contains("needs pybenchide 99.1 or newer") && old.contains(PYBENCHIDE_VERSION));
+    for (const QJsonValue &v : {QJsonValue("0.9.4"), QJsonValue("<2"), QJsonValue(">=0.9.4,<2"),
+                                QJsonValue(1), QJsonValue(">=x"), QJsonValue()})
+        CHECK(f.errorWith("pybenchide", v).contains("has to be like"));
+
     writeFile(f.tmp.filePath("outside.py"), "pass\n");
     CHECK(f.errorWith("main", "../outside.py").contains("outside"));
     CHECK(!f.errorWith("main", f.app + "/main.py").isEmpty());

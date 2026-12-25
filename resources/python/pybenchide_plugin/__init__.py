@@ -18,7 +18,10 @@
     plugin.run()
 
 Handlers run on worker threads, one at a time for each part, so a slow one
-does not hold up the tab. The design is in pybenchide's docs/PLUGINS.md.
+does not hold up the tab. A tree's children() is apart from its events, which
+don't wait for it. Whatever the user does after selecting something waits for
+the `select` handlers, so what they noted down is there; keep those quick.
+The design is in pybenchide's docs/PLUGINS.md.
 
 Standard library only: this runs in the plugin's own venv.
 """
@@ -66,6 +69,8 @@ class _Job:
         self.request = request
         self.cancelled = False
         self.on_cancel = []
+        self.after = ()                # jobs that have to have ended first
+        self.done = threading.Event()
 
 
 class Context:
@@ -234,8 +239,10 @@ class Plugin:
         self._ctx = None
         self._lock = threading.RLock()
         self._running = threading.local()
-        self._queues = {}   # part id -> deque of _Job; there while its thread runs
+        self._queues = {}   # part id -> deque of _Job; there while its thread runs.
+                            # (id, "children") is a tree's, for filling it
         self._jobs = {}     # request id -> _Job
+        self._selects = []  # the `select` jobs that have not ended
         self._waiting = {}  # our request id -> [Event, answer]
         self._next_id = 1
         self._closing = False
@@ -334,14 +341,25 @@ class Plugin:
                 self._wire.send({"id": ident, "result": None})
             else:
                 event = Event(part, name, params.get("data") or {})
-                self._queue(part, _Job(lambda: self._call_event(call, event), ident))
+                job = _Job(lambda: self._call_event(call, event), ident)
+                # Only ever on what came before, so nothing waits in a circle.
+                if name == "select":
+                    with self._lock:
+                        self._selects.append(job)
+                else:
+                    with self._lock:
+                        job.after = tuple(self._selects)
+                self._queue(part, job)
         elif method == "tree/children":
             part, key = params.get("id"), params.get("node")
             call = self._children.get(part)
             if call is None:
                 self._refuse(ident, f"nothing fills the tree {part!r}")
             else:
-                self._queue(part, _Job(lambda: {"nodes": list(call(self._ctx, key))}, ident))
+                # Not in the tree's own queue: a click in it would not be known
+                # of until a slow folder had been read.
+                self._queue((part, "children"),
+                            _Job(lambda: {"nodes": list(call(self._ctx, key))}, ident))
         elif method in ("table/rows", "table/cell"):
             job = _Job(lambda: self._table_answer(method, params), ident)
             with self._lock:
@@ -394,10 +412,20 @@ class Plugin:
                     del self._queues[part]
                     return
                 job = queue.popleft()
-            self._run_job(job)
+            try:
+                self._run_job(job)
+            finally:
+                with self._lock:
+                    if job in self._selects:
+                        self._selects.remove(job)
+                job.done.set()
 
     def _run_job(self, job):
         error = result = None
+        for earlier in job.after:
+            while not job.cancelled and not earlier.done.wait(0.05):
+                pass
+        job.after = ()
         if not job.cancelled:
             self._running.job = job
             try:

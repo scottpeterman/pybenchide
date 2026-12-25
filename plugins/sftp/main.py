@@ -16,6 +16,7 @@ import json
 import os
 import pathlib
 import posixpath
+import re
 import stat
 import threading
 import time
@@ -201,6 +202,12 @@ class Session:
 @plugin.on_start
 def start(ctx):
     ctx.session = None
+    # plugin.json says it too, but pybenchide only reads that since 0.9.4.
+    if tuple(map(int, re.findall(r"\d+", ctx.app_version)[:3])) < (0, 9, 4):
+        # Before that a button could be ahead of the selection made before it,
+        # and copy to another folder.
+        raise RuntimeError("This SFTP plugin needs pybenchide 0.9.4 or newer. "
+                           "Version 0.1.1 of it works with this one.")
     ctx.known = hostkeys.KnownHosts(ctx.data_dir / "known_hosts",
                                     os.environ.get("PYBENCHIDE_SSH_KNOWN_HOSTS"))
     # Defaults and the session file are the SSH plugin's, if it is here.
@@ -217,7 +224,6 @@ def start(ctx):
             problem = f"Sessions not read: {e}"
     ctx.local = str(ctx.project_dir or pathlib.Path.home())
     ctx.picked = {"local": None, "remote": None}
-    ctx.reading = {"local": 0.0, "remote": 0.0}  # when each last read a folder; inf: it is
     ctx.moving = threading.Lock()  # held by the copy that is running
     ctx.stopping = threading.Event()
     ctx.connect_shown = True
@@ -502,32 +508,8 @@ def toggle_dotfiles(ctx, event):
     save_setting(ctx, "dotfiles", "show" if ctx.dotfiles else "hide")
 
 
-@contextlib.contextmanager
-def reading(ctx, part):
-    ctx.reading[part] = float("inf")
-    try:
-        yield
-    finally:
-        ctx.reading[part] = time.monotonic()
-
-
-def let_selecting_catch_up(ctx):
-    """A tree's events and its folders come one after the other, so a line that
-    was clicked while a folder was being read is not known of until that is
-    done. A button is, at once, and would copy to where nobody meant."""
-    while max(ctx.reading.values()) > time.monotonic() - 0.1:
-        if ctx.cancelled:
-            raise ValueError("Stopped")
-        time.sleep(0.02)
-
-
 @plugin.children("local")
 def local_nodes(ctx, key):
-    with reading(ctx, "local"):
-        return read_local(ctx, key)
-
-
-def read_local(ctx, key):
     entries = []
     with os.scandir(key or ctx.local) as found:
         for e in found:
@@ -545,9 +527,7 @@ def remote_nodes(ctx, key):
     if session is None or not session.ready:
         return []
     try:
-        with reading(ctx, "remote"):
-            return nodes(visible(ctx, "remote", key, session.list(key or session.folder)),
-                         DOWNLOAD)
+        return nodes(visible(ctx, "remote", key, session.list(key or session.folder)), DOWNLOAD)
     except OSError as e:
         raise OSError(f"{key or session.folder}: {transfer.why(e)}") from e
 
@@ -711,7 +691,6 @@ def remote_go(ctx, event):
 
 @plugin.on("upload", "click")
 def upload(ctx, event):
-    let_selecting_catch_up(ctx)
     if ctx.picked["local"] is None:
         raise ValueError("Select a file or folder here first")
     copy(ctx, True, ctx.picked["local"])
@@ -719,7 +698,6 @@ def upload(ctx, event):
 
 @plugin.on("download", "click")
 def download(ctx, event):
-    let_selecting_catch_up(ctx)
     if ctx.picked["remote"] is None:
         raise ValueError("Select a file or folder there first")
     copy(ctx, False, ctx.picked["remote"])
@@ -731,7 +709,6 @@ def stop_copy(ctx, event):
 
 
 def copy(ctx, up, source):
-    let_selecting_catch_up(ctx)
     session = connected(ctx)
     to = upload_to(ctx) if up else download_to(ctx)
     if not ctx.moving.acquire(blocking=False):

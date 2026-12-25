@@ -1,10 +1,11 @@
 {
   "id": "sftp",
   "name": "SFTP",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Copy files and folders to and from a server",
   "protocol": 1,
   "main": "main.py",
+  "pybenchide": ">=0.9.4",
   "python": ">=3.10",
   "requires": ["paramiko==4.0.0", "cryptography>=42,<52", "PyYAML>=6"],
   "homepage": "https://github.com/scottpeterman/pybenchide"
