@@ -45,8 +45,9 @@ set(CMAKE_AUTORCC ON)
 # CMakeLists, which would build the editor app as well.
 #
 # PINNED TO A COMMIT, not a branch: a build has to be reproducible, and a
-# moving pin turns anyeditqt's next push into a surprise here. 63936d9 is
-# anyeditqt PR #6: EditorWidget::addUnderline(), the squiggles. Before it, PR
+# moving pin turns anyeditqt's next push into a surprise here. 54d05aa is
+# anyeditqt PR #8: a save replaces the file whole and keeps CRLF. Before it,
+# PR #6: EditorWidget::addUnderline(), the squiggles. Before it, PR
 # #5: PCRE2 is built without its JIT for ARM before
 # ARMv7, whose JIT segfaulted opening any file on 32-bit Raspberry Pi OS. And
 # PR #4 (EditorWidget's read-only mode, for library files the debugger
@@ -54,7 +55,7 @@ set(CMAKE_AUTORCC ON)
 include(FetchContent)
 FetchContent_Declare(anyeditqt
     GIT_REPOSITORY https://github.com/scottpeterman/anyeditqt.git
-    GIT_TAG 63936d9af2d7ced89ca2729d2437985362702a65
+    GIT_TAG 54d05aa6643786140746659cabed06fc612fbd66
 )
 FetchContent_GetProperties(anyeditqt)
 if(NOT anyeditqt_POPULATED)

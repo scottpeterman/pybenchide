@@ -5,6 +5,9 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include <QTextBlock>
+#include <functional>
+
 #include "findinfiles.h"
 #include "packagesview.h"
 
@@ -16,21 +19,33 @@ void MainWindow::appendRun(RunInstance *inst, const QString &text, bool isError)
     if (inst && inst->console) appendTo(inst->console, text, isError);
 }
 
-void MainWindow::appendTo(QPlainTextEdit *view, const QString &text, bool isError) {
+namespace {
+
+// Appends with `insert`, and follows the end only if the view was at it:
+// scrolled back, it stays on the lines being read. By line and not by scroll
+// position, since a full view drops its oldest lines for the new ones.
+void appendFollowing(QPlainTextEdit *view, const std::function<void(QTextCursor &)> &insert) {
+    QScrollBar *bar = view->verticalScrollBar();
+    const bool atEnd = bar->value() >= bar->maximum();
+    const QTextCursor top = view->cursorForPosition(QPoint(0, 0));
+    const int into = bar->value() - top.block().firstLineNumber();
     QTextCursor c(view->document());
     c.movePosition(QTextCursor::End);
+    insert(c);
+    bar->setValue(atEnd ? bar->maximum() : top.block().firstLineNumber() + into);
+}
+
+}  // namespace
+
+void MainWindow::appendTo(QPlainTextEdit *view, const QString &text, bool isError) {
     QTextCharFormat fmt;
     // A red that reads on either background.
     if (isError) fmt.setForeground(dark_ ? QColor(0xff, 0x6b, 0x6b) : QColor(0xc6, 0x28, 0x28));
-    c.insertText(text, fmt);
-    view->verticalScrollBar()->setValue(view->verticalScrollBar()->maximum());
+    appendFollowing(view, [&](QTextCursor &c) { c.insertText(text, fmt); });
 }
 
 void MainWindow::appendLog(const QString &text) {
-    QTextCursor c(debugLog_->document());
-    c.movePosition(QTextCursor::End);
-    c.insertText(text);
-    debugLog_->verticalScrollBar()->setValue(debugLog_->verticalScrollBar()->maximum());
+    appendFollowing(debugLog_, [&](QTextCursor &c) { c.insertText(text); });
 }
 
 // --- terminals ---------------------------------------------------------------

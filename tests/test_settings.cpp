@@ -10,6 +10,12 @@
 #include <QPlainTextEdit>
 #include <QTemporaryDir>
 
+#ifdef Q_OS_UNIX
+#include <signal.h>
+#include <sys/resource.h>
+#endif
+
+#include "fsutil.h"
 #include "mainwindow.h"
 #include "qtpyte/terminalwidget.h"
 #include "terminaltab.h"
@@ -122,3 +128,30 @@ TEST(a_broken_settings_json_is_reported_and_left_alone) {
                   5000));
     delete w;
 }
+
+#ifdef Q_OS_UNIX
+// A limit on the size of a file stands in for a full disk: writes fail the
+// same way. The first size stays in QFile's buffer until the flush.
+TEST(a_settings_file_survives_a_full_disk) {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("settings.json");
+    const auto put = [&](const QByteArray &b) { return fsutil::saveFileAtomically(path, b, nullptr); };
+    for (int size : {2000, 100000}) {
+        CHECK(put("old"));
+        rlimit was{};
+        getrlimit(RLIMIT_FSIZE, &was);
+        rlimit now = was;
+        now.rlim_cur = 1000;
+        auto handler = signal(SIGXFSZ, SIG_IGN);
+        setrlimit(RLIMIT_FSIZE, &now);
+        QString why;
+        const bool ok = fsutil::saveFileAtomically(path, QByteArray(size, 'b'), &why);
+        setrlimit(RLIMIT_FSIZE, &was);
+        signal(SIGXFSZ, handler);
+        CHECK(!ok);
+        CHECK(!why.isEmpty());
+        QFile f(path);
+        CHECK(f.open(QIODevice::ReadOnly) && f.readAll() == "old");
+    }
+}
+#endif

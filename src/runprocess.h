@@ -68,7 +68,9 @@ public:
     bool startModule(const QString &module, const QStringList &args, const QString &workingDir);
     // Asks the script to end (SIGTERM; on Windows, which has no such thing
     // for a console program, a kill), then kills it if it is still there
-    // after two seconds.
+    // after two seconds. What the script started goes with it: subprocesses
+    // and multiprocessing workers. A script that ends by itself may leave
+    // them running, as from a shell.
     void stop();
 
     State state() const { return state_; }
@@ -89,8 +91,17 @@ private:
     bool startArgv(const QStringList &argv, const QString &cwd, const QString &tabName);
     void setState(State s);
     void finish(int exitCode);
+    // The script and everything it started (not in a terminal tab, which has
+    // the pty to do it).
+    void endTree(bool force);
 
     QProcess process_;
+    // The script leads a session of its own (Unix), so its pid is also its
+    // process group's, and it is still that once the script itself has gone.
+    qint64 group_ = 0;
+#ifdef Q_OS_WIN
+    void *job_ = nullptr;  // the same job done by a job object
+#endif
     QPointer<TerminalTab> terminal_;
     QTimer killTimer_;
     QStringDecoder outDecoder_{QStringDecoder::Utf8};
