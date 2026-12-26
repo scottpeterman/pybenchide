@@ -204,11 +204,10 @@ RunInstance *MainWindow::createRun(const QString &key, const QString &title) {
     connect(inst, &RunInstance::stateChanged, this,
             [this, inst](DebugSession::State s) { onRunState(inst, s); });
     connect(inst, &RunInstance::output, this, [this, inst](const QString &text, bool isError) {
+        // No tab is raised for stderr: logging writes its INFO lines there,
+        // and each one took the panel from the terminal being typed in. A run
+        // that fails comes to the front when it ends: onTerminated().
         appendRun(inst, text, isError);
-        // The selected program's stderr is worth seeing even with a terminal
-        // in front. Another run's is not a reason to take the panel away.
-        if (isError && inst == current_ && panel_->currentWidget() != inst->box)
-            panel_->setCurrentWidget(inst->box);
     });
     connect(inst, &RunInstance::errorOccurred, this, [this, inst](const QString &m) {
         appendRun(inst, tr("[pybenchide] %1\n").arg(m), true);
@@ -803,6 +802,10 @@ void MainWindow::onTerminated(RunInstance *inst, int exitCode, bool killed) {
     const QString msg = killed ? tr("stopped (killed by pybenchide)")
                                : tr("exited with code %1").arg(exitCode);
     appendRun(inst, QStringLiteral("--- %1\n").arg(msg), !killed && exitCode != 0);
+    // The selected run failed: its traceback is worth seeing even with a
+    // terminal in front. One that ran in a terminal has it there.
+    if (!killed && exitCode != 0 && inst == current_ && !inst->terminal)
+        panel_->setCurrentWidget(inst->box);
     const QString status = msg.left(1).toUpper() + msg.mid(1);
     statusBar()->showMessage(runs_.size() > 1 ? QStringLiteral("%1: %2").arg(inst->title(), msg)
                                               : status,

@@ -16,6 +16,8 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPlainTextEdit>
+#include <QScrollBar>
+#include <QTextBlock>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -458,6 +460,126 @@ TEST(runprocess_stop_ends_a_script_that_would_run_forever) {
     CHECK(waitFor([&] { return !p.isActive(); }, 10000));
     CHECK(killed);
     CHECK(code != -2);
+}
+
+// The children each add to a file of their own: one that outlived the Stop
+// makes it grow. One of them ignores SIGTERM, and has to go all the same.
+TEST(runprocess_stop_ends_what_the_script_started) {
+    QTemporaryDir dir;
+    put(dir.filePath("beat.py"),
+        "import signal, sys, time\n"
+        "if sys.argv[2] == 'deaf':\n"
+        "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "def beat(path):\n"
+        "    for _ in range(600):\n"
+        "        with open(path, 'a') as f: f.write('x')\n"
+        "        time.sleep(0.05)\n"
+        "beat(sys.argv[1])\n");
+    put(dir.filePath("parent.py"),
+        "import multiprocessing, subprocess, sys, time\n"
+        "def beat(path):\n"
+        "    for _ in range(600):\n"
+        "        with open(path, 'a') as f: f.write('x')\n"
+        "        time.sleep(0.05)\n"
+        "if __name__ == '__main__':\n"
+        "    subprocess.Popen([sys.executable, 'beat.py', 'a.beat', '-'])\n"
+        "    subprocess.Popen([sys.executable, 'beat.py', 'b.beat', 'deaf'])\n"
+        "    with multiprocessing.get_context('spawn').Pool(1) as pool:\n"
+        "        pool.map(beat, ['c.beat'])\n");
+    const auto size = [&](const char *n) { return QFileInfo(dir.filePath(n)).size(); };
+    const char *const beats[] = {"a.beat", "b.beat", "c.beat"};
+    RunProcess p;
+    p.setPython(testPython());
+    CHECK(p.start(dir.filePath("parent.py")));
+    for (const char *b : beats) CHECK(waitFor([&] { return size(b) > 1; }, 20000));
+    p.stop();
+    CHECK(waitFor([&] { return !p.isActive(); }, 10000));
+    pump(300);  // a write under way when it was killed
+    qint64 at[3];
+    for (int i = 0; i < 3; ++i) at[i] = size(beats[i]);
+    pump(600);
+    for (int i = 0; i < 3; ++i) CHECK_EQ(size(beats[i]), at[i]);
+}
+
+TEST(a_script_that_ends_by_itself_may_leave_a_child_running) {
+    QTemporaryDir dir;
+    put(dir.filePath("child.py"),
+        "import time\ntime.sleep(1.5)\nopen('done.txt', 'w').close()\n");
+    put(dir.filePath("parent.py"),
+        "import subprocess, sys\n"
+        "subprocess.Popen([sys.executable, 'child.py'], stdout=subprocess.DEVNULL,\n"
+        "                 stderr=subprocess.DEVNULL)\n");
+    RunProcess p;
+    p.setPython(testPython());
+    CHECK(p.start(dir.filePath("parent.py")));
+    CHECK(waitFor([&] { return !p.isActive(); }, 15000));
+    CHECK(!QFile::exists(dir.filePath("done.txt")));
+    CHECK(waitFor([&] { return QFile::exists(dir.filePath("done.txt")); }, 15000));
+}
+
+TEST(logging_leaves_the_terminal_in_front_and_a_failure_does_not) {
+    Window win;
+    CHECK(win.ok);
+    if (!win.ok) return;
+    MainWindow *w = win.w;
+    const QString script = win.proj.root + "/logs.py";
+    put(script,
+        "import logging, os, sys, time\n"
+        "logging.basicConfig(level=logging.INFO)\n"
+        "print('up', flush=True)\n"
+        "while not os.path.exists('go.flag'): time.sleep(0.02)\n"
+        "logging.info('routine')\n"
+        "while not os.path.exists('fail.flag'): time.sleep(0.02)\n"
+        "sys.exit(3)\n");
+    w->runFile(script);
+    CHECK(waitFor([&] { return win.out("logs").contains("up"); }, 20000));
+    TerminalTab *t = w->newTerminal();
+    if (!t) { CHECK(false); return; }
+    QTabWidget *panel = w->bottomPanel();
+    CHECK_EQ(panel->currentWidget(), static_cast<QWidget *>(t));
+    put(win.proj.root + "/go.flag", "");
+    CHECK(waitFor([&] { return win.out("logs").contains("routine"); }, 10000));
+    pump(100);
+    CHECK_EQ(panel->currentWidget(), static_cast<QWidget *>(t));
+    put(win.proj.root + "/fail.flag", "");
+    CHECK(waitFor([&] { return win.out("logs").contains("exited with code 3"); }, 10000));
+    CHECK_EQ(panel->currentWidget(), win.run("logs")->box);
+}
+
+TEST(output_follows_the_end_only_from_the_end) {
+    Window win;
+    CHECK(win.ok);
+    if (!win.ok) return;
+    MainWindow *w = win.w;
+    const QString script = win.proj.root + "/lines.py";
+    // More lines than the Console keeps, so the oldest go while it is read.
+    put(script,
+        "import os, time\n"
+        "for i in range(19900): print('line', i)\n"
+        "print('first', flush=True)\n"
+        "while not os.path.exists('more.flag'): time.sleep(0.02)\n"
+        "for i in range(500): print('more', i)\n"
+        "print('second', flush=True)\n"
+        "while not os.path.exists('end.flag'): time.sleep(0.02)\n"
+        "for i in range(50): print('end', i)\n"
+        "print('third', flush=True)\n");
+    w->runFile(script);
+    CHECK(waitFor([&] { return win.out("lines").contains("first"); }, 30000));
+    QPlainTextEdit *view = win.run("lines")->console;
+    QScrollBar *bar = view->verticalScrollBar();
+    CHECK_EQ(bar->value(), bar->maximum());
+    const auto top = [&] { return view->cursorForPosition(QPoint(2, 2)).block().text(); };
+    bar->setValue(10000);
+    const QString reading = top();
+    CHECK(reading.startsWith("line "));
+    put(win.proj.root + "/more.flag", "");
+    CHECK(waitFor([&] { return win.out("lines").contains("second"); }, 30000));
+    CHECK_EQ(top(), reading);
+    // Back at the end, it follows again.
+    bar->setValue(bar->maximum());
+    put(win.proj.root + "/end.flag", "");
+    CHECK(waitFor([&] { return win.out("lines").contains("third"); }, 30000));
+    CHECK_EQ(bar->value(), bar->maximum());
 }
 
 TEST(runprocess_reports_the_exit_code_and_stderr) {
