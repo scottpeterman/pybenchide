@@ -2,7 +2,7 @@
 
 ![PyBenchIDE, Python Development Workbench](resources/splash.png)
 
-A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser engine: the app takes about [50 MB](docs/BENCHMARKS.md) with a project open, and it runs on a Raspberry Pi 3 with 1 GB of memory.
+A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser engine: the app takes about [50 MB](docs/BENCHMARKS.md) with a project open, 130 with its language server and linter, and it runs on a Raspberry Pi 3 with 1 GB of memory.
 
 ![pybenchide in dark mode, paused at a breakpoint inside summarise(), with a project open](screenshots/pybenchide-dark.png)
 

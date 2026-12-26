@@ -40,6 +40,23 @@ What a plugin adds: its own process, and what the app needs to draw its tab.
 - A result that has been read stays in the plugin's memory, so a large one costs more: see [Tables](PLUGINS.md#tables).
 - **Closing gives it back.** The process ends with its tab. Opening and closing each plugin 20 times left the app within 0.5 MB of its size after the first time.
 
+## Beside other editors
+
+Each program and all it started, with a Python file open. These are resident memory, the way the published figures were counted, so pybenchide's is higher here than in the tables above.
+
+| | MB | Measured by |
+|---|---:|---|
+| Thonny 5.0.1 | 84 | us, on Linux |
+| Thonny 5.0.0 | 83 | AIDev, on Windows 10 |
+| **pybenchide** | **139** | us, on Linux |
+| VS Code 1.143 with the Python extension | 1,491 | AIDev, on Windows 10 |
+| PyCharm 2026.2.3 | 1,858 | AIDev, on Windows 10 |
+
+- **pybenchide's 139** is the app at 59, jedi-language-server at 60 and ruff at 20, with netlapse open. Thonny is smaller. It had the same file open, but it has no projects and doesn't run a language server or a linter beside it.
+- **AIDev's figures** are from [a comparison published in October 2026](https://aidev.edu.vn/blog/phan-mem-lap-trinh-python) (in Vietnamese): the working set of all processes 120 seconds after the start, the median of three runs, with a project of three files, in a Windows virtual machine with 16 GB. VS Code had Pylance, and a Copilot process of about 50 MB.
+- **This is not one test.** The systems and the projects differ, and pybenchide hasn't been measured on Windows. Thonny is the only one in both, and there the two agree. Read it as the size of the difference, not as exact ratios.
+- **Left out:** older figures that are often quoted, from 40 to 895 MB, because they don't say how they were measured. Spyder didn't start on the machine that these were made on.
+
 ## What changed it
 
 | | Before | After |
