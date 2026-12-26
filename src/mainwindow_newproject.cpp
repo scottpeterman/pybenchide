@@ -11,6 +11,7 @@
 
 #include "interpreterpicker.h"
 #include "newprojectdialog.h"
+#include "packagesview.h"
 #include "projectsetup.h"
 
 namespace {
@@ -63,6 +64,16 @@ bool MainWindow::startProjectSetup(const projectsetup::Options &o) {
     const QVector<QStringList> steps =
         projectsetup::setupSteps(o, QFileInfo::exists(d.filePath("requirements.txt")),
                                  QFileInfo::exists(d.filePath("pyproject.toml")));
+    // The base interpreter runs the runner: it is the one Python that has to
+    // be there, since the venv is made from it.
+    const QString python = o.baseInterpreter.trimmed().isEmpty()
+                               ? projectsetup::defaultPython()
+                               : o.baseInterpreter.trimmed();
+    return runInSetupTab(steps, python, o.folder, tr("Project setup"));
+}
+
+bool MainWindow::runInSetupTab(const QVector<QStringList> &steps, const QString &python,
+                               const QString &folder, const QString &what) {
     if (steps.isEmpty()) return false;
     if (setupTerm_ && setupTerm_->running()) {
         appendConsole(tr("[pybenchide] a setup is already running\n"), true);
@@ -78,11 +89,6 @@ bool MainWindow::startProjectSetup(const projectsetup::Options &o) {
             return false;
         }
     }
-    // The base interpreter runs the runner: it is the one Python that has to
-    // be there, since the venv is made from it.
-    const QString python = o.baseInterpreter.trimmed().isEmpty()
-                               ? projectsetup::defaultPython()
-                               : o.baseInterpreter.trimmed();
 
     auto *t = new TerminalTab(panel_);
     t->setProperty("setupTerminal", true);
@@ -100,7 +106,7 @@ bool MainWindow::startProjectSetup(const projectsetup::Options &o) {
         idx = panel_->addTab(t, name);
     }
     setupTerm_ = t;
-    panel_->setTabToolTip(idx, QDir::toNativeSeparators(o.folder));
+    panel_->setTabToolTip(idx, QDir::toNativeSeparators(folder));
     panel_->setCurrentIndex(idx);
     if (QDockWidget *dock = qobject_cast<QDockWidget *>(panel_->parentWidget()))
         dock->show();
@@ -108,15 +114,16 @@ bool MainWindow::startProjectSetup(const projectsetup::Options &o) {
     const QStringList env{QStringLiteral("PYBENCHIDE_SETUP_STEPS=") +
                               projectsetup::stepsJson(steps),
                           QStringLiteral("PYTHONUNBUFFERED=1")};
-    if (!t->start(python, {setupRunner_}, env, o.folder, &err)) {
+    if (!t->start(python, {setupRunner_}, env, folder, &err)) {
         panel_->setTabText(panel_->indexOf(t), tr("Setup (failed)"));
         appendConsole(tr("[pybenchide] cannot start %1: %2\n").arg(python, err), true);
         updateVenvBar();
         Q_EMIT projectSetupFinished(-1);
         return false;
     }
-    const QString root = o.folder;
-    connect(t, &TerminalTab::finished, this, [this, t, name, root](int code) {
+    if (packages_) packages_->setBusy(true);
+    const QString root = folder;
+    connect(t, &TerminalTab::finished, this, [this, t, name, root, what](int code) {
         const int i = panel_->indexOf(t);
         if (i >= 0)
             panel_->setTabText(i, code == 0 ? tr("%1 (done)").arg(name)
@@ -126,15 +133,48 @@ bool MainWindow::startProjectSetup(const projectsetup::Options &o) {
             // Jedi has to see the new venv's packages.
             if (code == 0) restartLanguageServer();
         }
-        statusBar()->showMessage(code == 0 ? tr("Project setup done")
-                                           : tr("Project setup stopped: exit code %1").arg(code),
+        statusBar()->showMessage(code == 0 ? tr("%1 done").arg(what)
+                                           : tr("%1 stopped: exit code %2").arg(what).arg(code),
                                  6000);
+        if (packages_) {
+            packages_->setBusy(false);
+            packages_->refresh();
+        }
         updateVenvBar();
         updateActions();
         Q_EMIT projectSetupFinished(code);
     });
     updateVenvBar();
     return true;
+}
+
+PackagesView *MainWindow::showPackages() {
+    if (!packages_) {
+        packages_ = new PackagesView(this);
+        packages_->hide();
+        packages_->setBusy(setupTerm_ && setupTerm_->running());
+        connect(packages_, &PackagesView::createVenvRequested, this, [this] {
+            if (project_) createVenv();
+            else statusBar()->showMessage(tr("Open a project first"), 5000);
+        });
+        connect(packages_, &PackagesView::commandRequested, this, [this](const QStringList &c) {
+            if (!runInSetupTab({c}, packages_->interpreter(),
+                               project_ ? project_->root() : QDir::homePath(), tr("Packages")))
+                return;
+            // Back to the list when it worked; what went wrong stays to be read.
+            connect(setupTerm_, &TerminalTab::finished, this, [this, t = setupTerm_, c](int code) {
+                if (code == 0) packages_->installed(c);
+                if (code == 0 && panel_->currentWidget() == t && panel_->indexOf(packages_) >= 0) {
+                    panel_->setCurrentWidget(packages_);
+                }
+            });
+        });
+    }
+    packages_->setInterpreter(projectPython());
+    if (panel_->indexOf(packages_) < 0) panel_->addTab(packages_, tr("Packages"));
+    panel_->setCurrentWidget(packages_);
+    if (auto *dock = findChild<QDockWidget *>(QStringLiteral("consoleDock"))) dock->show();
+    return packages_;
 }
 
 QWidget *MainWindow::venvBar() const { return venvBar_; }

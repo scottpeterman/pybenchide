@@ -7,10 +7,8 @@
 
 void MainWindow::restartLanguageServer() {
     QString root;
-    QString python;
     if (project_) {
         root = project_->root();
-        python = project_->effectivePython();
     } else {
         // Loose files: the folder of the current Python file, or of any open.
         if (EditorWidget *ed = currentEditor(); ed && LanguageService::isPythonPath(pathOf(ed)))
@@ -26,9 +24,7 @@ void MainWindow::restartLanguageServer() {
         lang_.stop();
         return;
     }
-    if (python.isEmpty()) python = pythonEdit_->text().trimmed();
-    if (python.isEmpty()) python = defaultPython_;
-    const QString project = DebugSession::interpreterPath(python);
+    const QString project = projectPython();
     lspToolsPython_ = settings_.toolsPython();
     lspLintRules_ = settings_.lintRules();
     if (lspToolsPython_.isEmpty())

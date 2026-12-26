@@ -5,6 +5,7 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include "packagesview.h"
 #include "plugindocument.h"
 #include "plugintab.h"
 
@@ -321,6 +322,7 @@ void MainWindow::buildActions() {
                [this] { setEditorZoom(editorZoom_ - 1); });
     zoomAction(tr("&Actual Size"), "zoomReset", {QKeySequence(Qt::CTRL | Qt::Key_0)},
                [this] { setEditorZoom(0); });
+    view->addAction(tr("Pac&kages"), this, [this] { showPackages(); })->setObjectName("viewPackages");
     wrapAct_ = view->addAction(tr("&Word Wrap"));
     wrapAct_->setObjectName("wordWrap");
     wrapAct_->setCheckable(true);
@@ -403,6 +405,7 @@ void MainWindow::buildActions() {
     // A new interpreter is a new language server: Jedi has to see its packages.
     connect(pythonEdit_, &QLineEdit::editingFinished, this, [this] {
         if (!restoring_ && lang_.state() != LspClient::State::Stopped) restartLanguageServer();
+        if (packages_) packages_->setInterpreter(projectPython());
     });
     tb->addSeparator();
     runCombo_ = new QComboBox(tb);

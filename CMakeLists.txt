@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.9.5 LANGUAGES C CXX)
+project(pybenchide VERSION 0.9.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -170,6 +170,10 @@ add_library(pybenchide_lib STATIC
     src/fileops.h
     src/conflictdialog.cpp
     src/conflictdialog.h
+    src/packages.cpp
+    src/packages.h
+    src/packagesview.cpp
+    src/packagesview.h
     src/pastedialog.cpp
     src/pastedialog.h
     src/editcommands.cpp
@@ -348,6 +352,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_runtocursor.cpp
         tests/test_status.cpp
         tests/test_outputlinks.cpp
+        tests/test_packages.cpp
         tests/test_structure.cpp
         tests/test_lint.cpp
         tests/test_jsonrpc.cpp

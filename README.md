@@ -13,6 +13,7 @@ A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser en
 - **Run configurations:** scripts or modules (`python -m`), with arguments, working directory, interpreter, environment variables and a `.env` file.
 - **Code intelligence:** completion, signature help, hover, Go to Definition, Find References, Structure, and squiggles under syntax errors, undefined names and unused imports, from your project's own venv.
 - **Projects:** New Project with a venv, a project tree with full file management, Go to File, Find in Files, and an interpreter picker.
+- **Packages:** what is installed in the project's venv, with install, upgrade and uninstall, through pip or uv.
 - **Terminals:** local shells in the bottom panel with the venv activated, and Run in Terminal for `input()`, `getpass` and curses.
 - **Light and dark,** following the desktop or set by hand.
 

@@ -5,6 +5,7 @@
 // mainwindow_p.h for what they share.
 #include "mainwindow_p.h"
 
+#include "packagesview.h"
 #include "filetypes.h"
 
 #include "messagecolors.h"
@@ -525,6 +526,14 @@ void MainWindow::updatePythonPlaceholder() {
     // else the session's default.
     const QString venv = project_ ? project_->detectedPython() : QString();
     pythonEdit_->setPlaceholderText(venv.isEmpty() ? defaultPython_ : venv);
+    if (packages_) packages_->setInterpreter(projectPython());
+}
+
+QString MainWindow::projectPython() const {
+    QString python = project_ ? project_->effectivePython() : QString();
+    if (python.isEmpty()) python = pythonEdit_->text().trimmed();
+    if (python.isEmpty()) python = defaultPython_;
+    return DebugSession::interpreterPath(python);
 }
 
 void MainWindow::setTrafficLogging(bool on) {
