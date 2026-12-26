@@ -2,7 +2,7 @@
 
 ![PyBenchIDE, Python Development Workbench](resources/splash.png)
 
-A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser engine: it runs on a Raspberry Pi 3 with 1 GB of memory.
+A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser engine: the app takes about [50 MB](docs/BENCHMARKS.md) with a project open, 130 with its language server and linter, and it runs on a Raspberry Pi 3 with 1 GB of memory.
 
 ![pybenchide in dark mode, paused at a breakpoint inside summarise(), with a project open](screenshots/pybenchide-dark.png)
 
@@ -60,6 +60,7 @@ Early, and in daily use on real network automation scripts. CI builds, tests and
 - [Guide](docs/GUIDE.md): every feature, interpreters, settings and project files
 - [Raspberry Pi](docs/RASPBERRY-PI.md): installing, building and what it has run on
 - [Building](docs/BUILDING.md): building, packaging and tests
+- [Benchmarks](docs/BENCHMARKS.md): the memory that the app and each plugin use
 - [Internals](docs/INTERNALS.md): how the code is put together
 - [Plugins](docs/PLUGINS.md): SQL Bench, SSH, SFTP and Markdown, how to add them, and how to write one
 - [Changelog](CHANGELOG.md): what changed in each release

@@ -25,6 +25,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(PYBENCHIDE_BUILD_TESTS "Build the test suites" ON)
+option(PYBENCHIDE_BUILD_BENCH "Build scripts/membench's driver (docs/BENCHMARKS.md)" OFF)
 
 # At the top level, or ctest against the build directory finds nothing.
 enable_testing()
@@ -45,8 +46,9 @@ set(CMAKE_AUTORCC ON)
 # CMakeLists, which would build the editor app as well.
 #
 # PINNED TO A COMMIT, not a branch: a build has to be reproducible, and a
-# moving pin turns anyeditqt's next push into a surprise here. 54d05aa is
-# anyeditqt PR #8: a save replaces the file whole and keeps CRLF. Before it,
+# moving pin turns anyeditqt's next push into a surprise here. 49a9f6d is
+# anyeditqt PR #11: a language's grammar is read when it is first used. Before
+# it, PR #8: a save replaces the file whole and keeps CRLF. Before it,
 # PR #6: EditorWidget::addUnderline(), the squiggles. Before it, PR
 # #5: PCRE2 is built without its JIT for ARM before
 # ARMv7, whose JIT segfaulted opening any file on 32-bit Raspberry Pi OS. And
@@ -55,7 +57,7 @@ set(CMAKE_AUTORCC ON)
 include(FetchContent)
 FetchContent_Declare(anyeditqt
     GIT_REPOSITORY https://github.com/scottpeterman/anyeditqt.git
-    GIT_TAG 54d05aa6643786140746659cabed06fc612fbd66
+    GIT_TAG 49a9f6debac9b902e7ba65062fde05307aff90ea
 )
 FetchContent_GetProperties(anyeditqt)
 if(NOT anyeditqt_POPULATED)
@@ -308,6 +310,19 @@ add_custom_command(TARGET pybenchide POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_res_dir}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PYBENCHIDE_GRAMMARS}" "${_res_dir}/grammars.json"
     VERBATIM)
+
+# --- benchmarks -------------------------------------------------------------
+
+if(PYBENCHIDE_BUILD_BENCH)
+    add_executable(pybenchide_membench scripts/membench/membench.cpp)
+    target_link_libraries(pybenchide_membench PRIVATE pybenchide_lib)
+    target_compile_definitions(pybenchide_membench PRIVATE PYBENCHIDE_VERSION="${PROJECT_VERSION}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(pybenchide_membench PRIVATE "LINKER:--exclude-libs,ALL")
+    endif()
+    # It uses the grammars that are copied beside the app.
+    add_dependencies(pybenchide_membench pybenchide)
+endif()
 
 # --- tests ------------------------------------------------------------------
 
