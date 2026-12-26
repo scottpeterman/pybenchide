@@ -2,6 +2,16 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## Unreleased
+
+**Fixed**
+
+- **Saving** a file replaces it only once the new one is written, so a full disk or a crash no longer loses it, and a save that failed says so. Settings and project files had the full-disk half of this.
+- Files with CRLF line endings keep them. They were saved with LF.
+- **Stop** on a Run ends what the script started too: subprocesses and `multiprocessing` workers. They were left running.
+- `logging` output, or anything else on stderr, no longer takes you out of the terminal or tab you are in. A run comes to the front if it ends with an error.
+- Scroll back in a run's output and it stays there while more arrives. At the end, it follows as before.
+
 ## 0.9.6 (2026-12-25)
 
 - **Packages.** View → Packages lists what is installed for the project's interpreter, and installs, upgrades and uninstalls. Uninstall says which packages still need the one you picked. Check for Updates asks PyPI, only when you click it. Works with pip, and with uv in venvs that have no pip.

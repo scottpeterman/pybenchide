@@ -47,7 +47,9 @@ bool saveFileAtomically(const QString &path, const QByteArray &bytes, QString *e
             why = f.errorString();
             continue;
         }
-        if (f.write(bytes) != bytes.size()) {
+        // Flushed by hand: when the last buffered part can't be written (a full
+        // disk) commit() doesn't notice, and an empty file replaces the old one.
+        if (f.write(bytes) != bytes.size() || !f.flush()) {
             why = f.errorString();
             f.cancelWriting();
             continue;

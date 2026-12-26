@@ -6,6 +6,14 @@
 
 #include "terminaltab.h"
 
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <signal.h>
+#include <unistd.h>
+#endif
+
 namespace {
 constexpr int kKillAfterMs = 2000;
 }
@@ -16,13 +24,18 @@ RunProcess::RunProcess(QObject *parent) : QObject(parent) {
 #else
     python_ = "python3";
 #endif
+#ifdef Q_OS_UNIX
+    // setsid() and not setpgid(): in a background group of the terminal that
+    // pybenchide was started from, getpass() would be suspended for good.
+    process_.setChildProcessModifier([] { ::setsid(); });
+#endif
     killTimer_.setSingleShot(true);
     killTimer_.setInterval(kKillAfterMs);
     connect(&killTimer_, &QTimer::timeout, this, [this] {
         if (!isActive()) return;
         killed_ = true;
         if (process_.state() != QProcess::NotRunning) {
-            process_.kill();  // finished() follows and ends the run
+            endTree(true);  // finished() follows and ends the run
             return;
         }
         // A terminal whose process ignored the hang-up: the tab goes, and the
@@ -39,7 +52,21 @@ RunProcess::RunProcess(QObject *parent) : QObject(parent) {
         const QString t = errDecoder_.decode(process_.readAllStandardError());
         if (!t.isEmpty()) Q_EMIT output(t, true);
     });
-    connect(&process_, &QProcess::started, this, [this] { setState(State::Running); });
+    connect(&process_, &QProcess::started, this, [this] {
+        group_ = process_.processId();
+#ifdef Q_OS_WIN
+        // Children join the job as they are made. Python takes far longer to
+        // reach the script's first line than this takes.
+        job_ = CreateJobObjectW(nullptr, nullptr);
+        HANDLE h = OpenProcess(PROCESS_TERMINATE | PROCESS_SET_QUOTA, FALSE, DWORD(group_));
+        if (job_ && !(h && AssignProcessToJobObject(job_, h))) {
+            CloseHandle(job_);
+            job_ = nullptr;
+        }
+        if (h) CloseHandle(h);
+#endif
+        setState(State::Running);
+    });
     connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;  // the rest end in finished()
         Q_EMIT errorOccurred(tr("cannot start %1: %2").arg(process_.program(), process_.errorString()));
@@ -52,6 +79,8 @@ RunProcess::RunProcess(QObject *parent) : QObject(parent) {
         const QString err = errDecoder_.decode(process_.readAllStandardError());
         if (!err.isEmpty()) Q_EMIT output(err, true);
         if (status == QProcess::CrashExit && stopping_) killed_ = true;
+        // Stopped: whatever ignored being asked goes now, with the script.
+        if (stopping_) endTree(true);
         finish(code);
     });
 }
@@ -59,9 +88,12 @@ RunProcess::RunProcess(QObject *parent) : QObject(parent) {
 RunProcess::~RunProcess() {
     disconnect(&process_, nullptr, this, nullptr);
     if (process_.state() != QProcess::NotRunning) {
-        process_.kill();
+        endTree(true);
         process_.waitForFinished(1000);
     }
+#ifdef Q_OS_WIN
+    if (job_) CloseHandle(job_);
+#endif
     if (terminal_) {
         terminal_->disconnect(this);
         terminal_->terminate();
@@ -164,13 +196,22 @@ void RunProcess::stop() {
     if (terminal_) {
         terminal_->terminate();
     } else if (process_.state() != QProcess::NotRunning) {
-#ifdef Q_OS_WIN
-        process_.kill();
-#else
-        process_.terminate();
-#endif
+        endTree(false);
     }
     killTimer_.start();
+}
+
+void RunProcess::endTree(bool force) {
+#ifdef Q_OS_WIN
+    Q_UNUSED(force);  // nothing gentler for a console program
+    if (job_) TerminateJobObject(job_, 1);
+    if (process_.state() != QProcess::NotRunning) process_.kill();
+#else
+    const int sig = force ? SIGKILL : SIGTERM;
+    if (group_ > 0) ::kill(-static_cast<pid_t>(group_), sig);
+    // Stopped before it had started, and so before its group was known.
+    else if (process_.processId() > 0) ::kill(static_cast<pid_t>(process_.processId()), sig);
+#endif
 }
 
 void RunProcess::setState(State s) {
@@ -182,6 +223,11 @@ void RunProcess::setState(State s) {
 void RunProcess::finish(int exitCode) {
     if (state_ == State::Idle) return;
     killTimer_.stop();
+    group_ = 0;
+#ifdef Q_OS_WIN
+    if (job_) CloseHandle(job_);
+    job_ = nullptr;
+#endif
     const bool killed = killed_;
     if (terminal_) terminal_->disconnect(this);
     setState(State::Idle);
