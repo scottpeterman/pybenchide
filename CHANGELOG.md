@@ -2,6 +2,10 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## Unreleased
+
+- **Plugin protocol 1 is frozen.** A plugin written for it now goes on working in later versions. [Plugins](docs/PLUGINS.md) is a guide to writing one, with a small one to start from, and a reference.
+
 ## 0.9.7 (2026-12-26)
 
 **Fixed**

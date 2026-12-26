@@ -1,20 +1,19 @@
-# Plugins: design
+# Plugins
 
-[README](../README.md) · [Internals](INTERNALS.md) · [Roadmap](../ROADMAP.md)
+[README](../README.md) · [Guide](GUIDE.md) · [Design](PLUGIN-DESIGN.md) · [Roadmap](../ROADMAP.md)
 
-**Status: the design is agreed, and steps 1 to 3 of the [build order](#build-order) are built.** Names, messages and the Python API can all change until protocol 1 is frozen (step 4).
+A plugin is a separate Python program that shows itself in a tab. pybenchide starts it when its tab opens, draws what it describes, and stops it when the tab closes. Plugins are optional: pybenchide is complete with none installed.
 
-## Why
+- [Using the plugins](#using-the-plugins): SQL Bench, SSH, SFTP and Markdown
+- [Adding and removing](#adding-and-removing)
+- [Writing a plugin](#writing-a-plugin): a working one in 35 lines, then testing and sharing it
+- [The Python module](#the-python-module), [parts](#parts-and-their-events) and [`plugin.json`](#on-disk): the reference
+- [Protocol 1](#protocol-1): what goes over the wire
+- [Security](#security)
 
-pybenchide stays a Python IDE. A database browser or an SSH client is useful beside one, but doesn't belong in it. Plugins give those a place, without adding to the size, start-up time or maintenance of the app for anyone who doesn't use them. Plugins are optional: pybenchide is complete with none installed, and what it can run on (a 1 GB Raspberry Pi) is not a limit that every plugin has to fit.
+**Protocol 1 is frozen, since 2026-12-26.** A plugin written for it now goes on working. [What that promises](#what-frozen-means) is below, and why it is built this way is in the [design](PLUGIN-DESIGN.md).
 
-**A plugin is** a separate Python program that shows itself in a tab. pybenchide starts it when its tab opens, draws what it describes, and stops it when the tab closes.
-
-**A plugin is not** a way to change the IDE. It can't add to the editor, the debugger, the project tree, menus or toolbars, except to be offered for the files it says it opens. If a feature needs that, it is an IDE feature and goes on the roadmap.
-
-Two reference plugins shape the design, because they need opposite things: a **database** client (forms, trees, big tables, long queries) and an **SSH** client (a live terminal).
-
-## Trying it
+## Using the plugins
 
 1. Download `pybenchide-plugin-sqlbench-….zip` from the [releases page](https://github.com/scottpeterman/pybenchide/releases), then **View → Plugins → Manage Plugins → Add from Zip**. If your browser has unzipped it, as Safari does, use **Add from Folder**; `plugins/sqlbench` in a checkout of this repository works too.
 2. **Open Database** in its tab. SQLite only, so far, and read-only until you press **Allow Changes**.
@@ -63,46 +62,214 @@ For old gear, check **Allow legacy ciphers** in New or Defaults, choose **Connec
 
 ![Markdown: a made-up switch upgrade, with its contents](../screenshots/pybenchide-plugin-markdown.png)
 
-**Working on a plugin?** **Link Folder** uses it where it is, so Restart in its tab picks up an edit or a `git pull`. Its packages are installed for it just the same, outside its folder. If its `requires` has changed by the next start, you are asked before they are installed again.
+## Adding and removing
 
-`scripts/package-plugins.sh` makes the release's zips, in `dist/`, from what is committed.
+**View → Plugins → Manage Plugins** lists what is there, with its version and the state of its packages:
 
-## The decisions
+- **Add from Zip** and **Add from Folder** copy the plugin in, then make its venv and install what it requires, with the output on show. The files are read first and nothing of them runs until you say yes. The zip has `plugin.json` at its top, or in the one folder it holds, as GitHub's do. A folder's own `.venv`, `venv` and `.git` are not copied.
+- **Link Folder** uses a plugin where it is, for someone writing one. One with a `.venv` or `venv` in its folder runs under that, and pybenchide leaves it alone. A linked plugin is used rather than an added one with its id; adding one that is linked unlinks it.
+- **Rebuild Packages** makes the venv again.
+- **Remove** deletes an added one and its packages, and asks whether to delete its `data/`.
 
-| Question | Decision | Because |
-|---|---|---|
-| C++ or Python? | Python | Database drivers and SSH libraries are a `pip install`. A C++ plugin has to match pybenchide's Qt version and compiler, and needs a build for every platform. |
-| In the app, or its own process? | Its own process, one per open tab | A crash or a hang is one tab's problem. It can use any Python and any packages. It costs nothing until it is opened. |
-| Who draws the tab? | pybenchide, from a description the plugin sends | One process can't reliably show its window inside another's, least of all on macOS and Wayland. Drawn here, a plugin matches the theme and fonts, and needs no Qt of its own. |
-| How do they talk? | JSON-RPC 2.0 over stdin and stdout, with `Content-Length` framing | It is what LSP uses, so the framing is written and tested. No port to open or guard. |
-| Where do the packages go? | A venv per plugin | One plugin's drivers can't break another's, or the tools environment. Setting up the tools again empties that one. A plugin that requires nothing needs no venv, and runs under the tools interpreter. |
-| Who keeps the settings? | The plugin, in a folder it is given | pybenchide doesn't need to know what a plugin's settings mean. |
+**When packages are installed.** Each venv records the `requires` it was made for and its Python's version. Opening a plugin compares them, and asks to install again if `requires` is different, if `python` no longer allows that version, or if the Python underneath has gone. The venv is made from the tools interpreter unless you pick another.
 
-### What was ruled out
+**Updating** is adding a newer version over the old one. It replaces `app/` and leaves `data/` alone. If the packages don't install, or you stop them, the old version and its packages stay as they were. Its tab has to be closed first.
 
-- **Embedding a Python interpreter in the app.** It ties pybenchide to one Python version, and a bad plugin takes the editor down with unsaved work in it.
-- **A web page in the tab.** That means QtWebEngine, which pybenchide avoids on purpose: it would dwarf the rest of the app and shut out a small Raspberry Pi.
-- **A text interface in a terminal tab.** This already works with no plugin system at all, for any program. It is the right answer for some tools, but not for a results table with a million rows.
+Left out for now: a catalogue, updates by themselves, and installing from a URL. Each needs an answer to who vouches for the code.
 
-## How it fits together
+## Writing a plugin
 
-```mermaid
-flowchart LR
-    subgraph app[pybenchide]
-        M[Plugin manager] --> T[Plugin tab]
-        T --> C[Plugin client]
-    end
-    subgraph proc[One process per tab, in the plugin's venv]
-        S[pybenchide_plugin] --> P[The plugin]
-    end
-    C <-->|JSON-RPC, stdin and stdout| S
-    P --> X[(Database, SSH host, ...)]
+A plugin can't add to the editor, the debugger, the project tree, menus or toolbars, except to be offered for the files it says it opens. If a tool only needs a terminal, a terminal tab already runs it, with no plugin at all.
+
+You need pybenchide and a text editor. This one shows a CSV file as a table. It is `tests/fixtures/plugins/csvpeek` in the repository, so the tests run it.
+
+**1. Make a folder** with two files in it. `plugin.json` says what it is:
+
+```json
+{
+  "id": "csvpeek",
+  "name": "CSV Peek",
+  "version": "0.1.0",
+  "description": "Look at a CSV file as a table",
+  "protocol": 1,
+  "pybenchide": ">=0.9.5",
+  "main": "main.py",
+  "opens": ["*.csv"],
+  "python": ">=3.10"
+}
 ```
 
-- **Plugin manager:** knows what is installed, makes the venvs, adds and removes.
-- **Plugin tab:** a tab in the main area, beside the files. It turns the description into Qt widgets and sends back what the user does.
-- **Plugin client:** the process and the wire.
-- **`pybenchide_plugin`:** a small Python module that hides the protocol. It is compiled into pybenchide, written to a temporary folder when the first plugin starts, and put on the plugin's `PYTHONPATH`, so it always matches the app. It uses only the standard library.
+`main.py` is the plugin:
+
+```python
+import csv
+from pybenchide_plugin import Plugin, button, column, label, row, table
+
+plugin = Plugin()
+
+
+@plugin.on_start
+def start(ctx):
+    ctx.show(column(
+        row(button("open", "Open..."), label("No file is open", id="where")),
+        table("rows")))
+
+
+@plugin.on("open", "click")
+def choose(ctx, event):
+    path = ctx.pick_file("Open a CSV file")
+    if path:
+        show(ctx, path)
+
+
+@plugin.on_open
+def show(ctx, path):
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        lines = list(csv.reader(f))
+    if not lines:
+        raise ValueError(f"{path.name} is empty")
+    ctx.table("rows").show_rows(lines[0], lines[1:])
+    ctx.update("where", text=str(path))
+    ctx.title(f"CSV: {path.name}")
+    ctx.status(f"{len(lines) - 1} rows")
+
+
+plugin.run()
+```
+
+- `on_start` runs once and shows the first screen.
+- `on("open", "click")` is for the button with the id `open`. The ids are yours to choose, and no two parts on a screen can share one.
+- `on_open` is called with a file that was opened in the plugin, because `plugin.json` says it `opens` them.
+- The `ValueError` needs no handling: an exception in a handler is a message in the tab and a traceback in its **Log**.
+
+**2. Link it.** View → Plugins → Manage Plugins → **Link Folder** uses the plugin where it is, and **Open** shows its tab. Right-click a `.csv` file in the project tree and it is under **Open in**.
+
+**3. Change it.** Edit `main.py`, then **Restart** in the tab. `print()` goes to the tab's Log.
+
+**4. Use a package.** Add `"requires": ["openpyxl>=3.1"]` to `plugin.json` and restart. You are asked, and it is installed in a venv made for the plugin, outside its folder. A linked folder with a `.venv` or `venv` of its own runs under that instead, and pybenchide leaves it alone.
+
+**5. Test it** without pybenchide or Qt, using `FakeApp`:
+
+```python
+from pybenchide_plugin.testing import FakeApp
+
+def test_a_file(tmp_path):
+    (tmp_path / "devices.csv").write_text("name,mtu\ndenver1,9192\n")
+    with FakeApp("csvpeek/main.py", tmp_path) as app:
+        app.open(tmp_path / "devices.csv")
+        assert app.columns("rows") == ["name", "mtu"]
+        assert app.rows("rows") == [["denver1", "9192"]]
+```
+
+`FakeApp` is not part of pybenchide's packages. Use it from a checkout, with `resources/python` on `PYTHONPATH`. `app.event("open", "click")` presses a button, `app.answers` holds what the user says to a question, and an error from a handler is raised as `RpcError`.
+
+**6. Share it.** Zip the folder, with `plugin.json` at the top or in the one folder the zip holds. **Add from Zip** installs it. Raise `version` for each one you hand out: adding it over an older one then says it is an update. Unlink your own copy first if you want to try the zip as others will.
+
+For more to copy from, `plugins/sqlbench` has a tree, a big table and editing; `plugins/ssh` a terminal; `plugins/sftp` long work with progress; and `plugins/markdown` a document. `scripts/package-plugins.sh` zips those for a release, from what is committed.
+
+### A slow query, and Stop
+
+A database in 20 lines, which is `tests/fixtures/plugins/scratchdb`. `on_cancel` is what makes the tab's **Stop** end a query, and the rows are read as you scroll:
+
+```python
+import sqlite3
+from pybenchide_plugin import Plugin, column, editor, table
+
+plugin = Plugin()
+
+
+@plugin.on_start
+def start(ctx):
+    ctx.db = sqlite3.connect(ctx.data_dir / "scratch.db", check_same_thread=False)
+    ctx.show(column(editor("query", language="sql"), table("result")))
+
+
+@plugin.on("query", "run")
+def run(ctx, event):
+    ctx.on_cancel(ctx.db.interrupt)
+    # The module fetches from the cursor as pages are asked for.
+    ctx.table("result").show_cursor(ctx.db.execute(event.text))
+
+
+plugin.run()
+```
+
+## The Python module
+
+`pybenchide_plugin` comes with pybenchide and matches it, so it is never in `requires`. It needs only the standard library.
+
+| On the plugin | Called with | When |
+|---|---|---|
+| `@plugin.on_start` | `ctx` | Once. Show the first screen here. |
+| `@plugin.on(id, event)` | `ctx, event` | The user did something: see [the events](#parts-and-their-events). |
+| `@plugin.on_open` | `ctx, path` | A file was opened in the plugin (0.9.5). |
+| `@plugin.children(id)` | `ctx, key` | A tree node is opened. Return its `node()`s. `key` is `None` for the top ones. |
+| `@plugin.on_input(id)` | `ctx, data` | Bytes were typed or pasted into a terminal. |
+| `@plugin.on_resize(id)` | `ctx, columns, rows` | A terminal changed size. |
+| `@plugin.on_appearance` | `ctx` | Light or dark changed. See `ctx.dark`. |
+| `@plugin.on_stop` | `ctx` | The tab is closing. There are two seconds. |
+| `plugin.run()` | | The last line of `main.py`. |
+
+`ctx` is the tab, and there is one for as long as the plugin runs. Keep your own things on it: `ctx.db = ...`.
+
+| On `ctx` | What it does |
+|---|---|
+| `show(part)` | Replaces the whole screen |
+| `update(id, **props)` | Changes a part: see [what can be changed](#changing-a-part) |
+| `refresh(id, node=None)` | Loads a tree node's children again, or the whole tree |
+| `table(id)` | `show_rows(columns, rows)`, `show_cursor(cursor)`, `clear()`, `editable(columns)`, `changed(*rows)`, `version` |
+| `terminal(id)` | `write(data)`, `size`, `focus()` |
+| `title(text)`, `status(text, error=False)` | The tab's title, and the line below it |
+| `busy(on)` | For an open connection: closing the tab asks first. A running handler counts by itself. |
+| `message(text)`, `confirm(text, ok="OK")` | A message box; a question, `True` if the user agreed |
+| `pick_file(title, save=False, folder=False)` | The path chosen, or `None` |
+| `open_file(path, line=1)` | Opens a file in pybenchide's editor |
+| `cancelled`, `on_cancel(call)` | Whether Stop was pressed; something to call when it is |
+| `data_dir`, `project_dir`, `dark`, `app_version` | Where to keep settings; the open project's folder, or `None`; dark or light; pybenchide's version |
+
+What the module takes care of:
+
+- **`print()` doesn't break anything.** stdout is the protocol, so the module keeps the real one for itself and points descriptor 1 at stderr. A stray print ends up in the log, from a C library or a child process too.
+- **Slow work doesn't block the tab.** Handlers run on worker threads, one at a time for each part. Filling a tree is apart from the tree's events, so a click in it doesn't wait for a slow folder. A handler can check `ctx.cancelled`, or give `ctx.on_cancel` something to call, such as `connection.interrupt`. A result shown by the handler keeps that, so reading a later page can be stopped too.
+- **What was selected is known.** Any event waits for the `select` handlers of what was selected before it, so a button acts on the line the user sees selected. Keep those handlers quick.
+- **An exception in a handler** is a message in the tab and a traceback in the log, not the end of the process.
+
+### Parts and their events
+
+A screen is made of these, all imported from `pybenchide_plugin`. What the user did is on `event`, by the names given here.
+
+| Part | Event | Has |
+|---|---|---|
+| `button(id, text, runs=None)` | `click` | |
+| `form(id, *fields, submit="OK")` | `submit` | `values`, by field name |
+| | `change` | `name`, `value` |
+| `tree(id)` | `select`, `activate` (a double click, or Enter) | `node`, the key you gave it |
+| | `menu` | `node`, `item` |
+| `table(id, menu=None)` | `select` | `row`, `column` |
+| | `menu` | `item`, `row`, `column`, `version` |
+| | `edit` | `row`, `column`, `value`, `version` |
+| `editor(id, language=None, text=None)` | `run` (Ctrl+Enter, Cmd+Enter on a Mac) | `text`, `selection`, `cursor`, in characters |
+| `document(id, blocks=None)` | `link` | `href` |
+| | `check` | `item`, `checked` |
+| `terminal(id)` | None: `@plugin.on_input(id)` | |
+| `label(text, id=None)` | None | |
+| `row(...)`, `column(...)`, `split(..., direction, sizes)` | None: they hold other parts | |
+
+- `field(name, label=None, kind="text", value=None, choices=None)` is one line of a form. `kind` is `text`, `password`, `number`, `choice`, `check` or `file`. In `values`, a `check` is `True` or `False`, a `number` is a number or `None`, and the rest are text.
+- `node(key, text=None, leaf=False, menu=None, open=False)` is one line of a tree. `menu` is a list of the items on its right-click menu.
+- A button with `runs` presses that editor's Run, and has no `click` of its own.
+
+### Changing a part
+
+`ctx.update(id, ...)` takes, for any part, `enabled`, `visible` and `focus`. A part needs an `id` to be changed.
+
+| Part | Also |
+|---|---|
+| `label`, `button` | `text` |
+| `editor` | `text`, `language` |
+| `form` | `values`, for the fields it names, and `submit`, the button's text |
+| `document` | `blocks`, `scroll` |
+| `tree`, `table` | Use `ctx.refresh()` and `ctx.table()` |
 
 ## On disk
 
@@ -158,6 +325,17 @@ Plugin tabs don't come back when pybenchide restarts. Reconnecting to a producti
 
 ## Protocol 1
 
+`pybenchide_plugin` does all of this for you. It is here for anyone who wants to know, or to write a plugin without it.
+
+### What frozen means
+
+- **What is on this page stays.** Messages, parts, events, properties, the keys of `plugin.json`, and the names in the Python module keep their meaning. A plugin written for protocol 1 isn't broken by a newer pybenchide.
+- **It can still grow.** New properties, messages and functions can be added, and never needed from a plugin that doesn't use them. This page says which version each came with. A plugin that uses one says so with `pybenchide` in its `plugin.json`, and an older version then refuses it by name instead of failing half way.
+- **A change that would break plugins is protocol 2,** and pybenchide would then say which one a plugin speaks.
+- **Not promised:** how things look, the wording of what pybenchide says to the user, what the module keeps under names that start with `_`, and `FakeApp`, which is for tests.
+
+### Messages
+
 Requests expect an answer; notifications don't. Either side can send `$/cancelRequest` with the id of a request it no longer wants, as in LSP.
 
 | Method | Sent by | Kind | What it does |
@@ -200,7 +378,7 @@ The screen is a tree of parts. Every part has a `type`, and an `id` if anything 
 | `editor` | anyeditqt, with a language (`"sql"`) | `run` (Ctrl+Enter, Cmd+Enter on a Mac), with the text, the selection and the caret |
 | `terminal` | anytermqt | None: what is typed goes as `terminal/input` |
 
-**That is the whole list for protocol 1, and it should be hard to add to.** Every plugin will want one more widget, and each one is something pybenchide has to draw, theme, test on four platforms and never break. A new part needs two plugins that can't do without it.
+**That is the whole list for protocol 1, and it should be hard to add to.** Every plugin will want one more widget, and each one is something pybenchide has to draw, theme, test on every platform and never break. A new part needs two plugins that can't do without it.
 
 An example screen:
 
@@ -290,55 +468,6 @@ def resized(ctx, cols, rows):
 
 A trial of this framing, one Python process talking to another on a cloud Linux machine: a page of 200 rows by 12 columns took 0.8 ms there and back, and terminal output in base64 moved at about 220 MB/s. Neither is a limit in practice. With Qt on the receiving end, `plugintab_a_million_rows_scroll` measures a million-row SQLite table on the same kind of machine: 1.3 s to scroll to its end from a cold start, then at most 19 ms to jump to any row and draw it.
 
-## What a plugin looks like
-
-The whole of a tiny one. It is `tests/fixtures/plugins/scratchdb`, so the tests run it:
-
-```python
-import sqlite3
-from pybenchide_plugin import Plugin, column, editor, table
-
-plugin = Plugin()
-
-
-@plugin.on_start
-def start(ctx):
-    ctx.db = sqlite3.connect(ctx.data_dir / "scratch.db", check_same_thread=False)
-    ctx.show(column(editor("query", language="sql"), table("result")))
-
-
-@plugin.on("query", "run")
-def run(ctx, event):
-    ctx.on_cancel(ctx.db.interrupt)
-    # The module fetches from the cursor as pages are asked for.
-    ctx.table("result").show_cursor(ctx.db.execute(event.text))
-
-
-plugin.run()
-```
-
-What the module takes care of:
-
-- **`print()` doesn't break anything.** stdout is the protocol, so the module keeps the real one for itself and points descriptor 1 at stderr. A stray print ends up in the log, from a C library or a child process too.
-- **Slow work doesn't block the tab.** Handlers run on worker threads, one at a time for each part. Filling a tree is apart from the tree's events, so a click in it doesn't wait for a slow folder. A handler can check `ctx.cancelled`, or give `ctx.on_cancel` something to call, such as `connection.interrupt`. A result shown by the handler keeps that, so reading a later page can be stopped too.
-- **What was selected is known.** Any event waits for the `select` handlers of what was selected before it, so a button acts on the line the user sees selected. Keep those handlers quick.
-- **An exception in a handler** is a message in the tab and a traceback in the log, not the end of the process.
-
-## Adding and removing
-
-**View → Plugins → Manage Plugins** lists what is there, with its version and the state of its packages:
-
-- **Add from Zip** and **Add from Folder** copy the plugin in, then make its venv and install what it requires, with the output on show. The files are read first and nothing of them runs until you say yes. The zip has `plugin.json` at its top, or in the one folder it holds, as GitHub's do. A folder's own `.venv`, `venv` and `.git` are not copied.
-- **Link Folder** uses a plugin where it is, for someone writing one. One with a `.venv` or `venv` in its folder runs under that, and pybenchide leaves it alone. A linked plugin is used rather than an added one with its id; adding one that is linked unlinks it.
-- **Rebuild Packages** makes the venv again.
-- **Remove** deletes an added one and its packages, and asks whether to delete its `data/`.
-
-**When packages are installed.** Each venv records the `requires` it was made for and its Python's version. Opening a plugin compares them, and asks to install again if `requires` is different, if `python` no longer allows that version, or if the Python underneath has gone. The venv is made from the tools interpreter unless you pick another.
-
-**Updating** is adding a newer version over the old one. It replaces `app/` and leaves `data/` alone. If the packages don't install, or you stop them, the old version and its packages stay as they were. Its tab has to be closed first.
-
-Left out for now: a catalogue, updates by themselves, and installing from a URL. Each needs an answer to who vouches for the code.
-
 ## Security
 
 **A plugin can do anything you can.** It is a program running under your account; being a separate process protects the app from crashes, not you from the plugin. The Add page says that, with the plugin's name and what it will install, before anything runs. pip runs code while installing, so that counts as running it.
@@ -352,104 +481,3 @@ What pybenchide does do:
 - `password` fields are blanked in the traffic log. So is what a terminal is sent and what is typed in it.
 
 **Passwords.** The reference plugins never save one: SSH and SFTP ask each time, and SQL Bench has none to ask for. Saving them, even in the system's keychain, is deferred for what it would mean for security. A plugin must never write a password to `data/`.
-
-## The reference plugins
-
-### SQL Bench
-
-- **First:** SQLite, which needs no driver and no server, so it can be tested anywhere.
-- **Deferred:** PostgreSQL, and MySQL or MariaDB. They need servers to test against, and may not be done.
-- **Screen:** connections and their schemas in a tree, a SQL editor, the results in a table.
-- **Read-only by default** for each connection, opened that way in the database itself rather than by looking at the SQL. Turning it off is a setting on the connection.
-- **Editing** is for results whose every row is known to be one row of one table. Python's `sqlite3` can't say which column a value came from, so the statement is read, and anything but a plain SELECT is left alone. The UPDATE names the row by its rowid or primary key and by every value shown, so a row that has changed is not written over.
-- **Proves:** forms, trees, paging, cancelling a long query, database types surviving JSON, editing.
-
-### SSH
-
-- **Screen:** saved sessions in a tree, a terminal beside it. Each tab is one connection.
-- **From terminaltelemetry2:** the legacy algorithms old network gear needs, jump hosts, cancelling, and the session files. Not its Qt interface, prompt detection or parsing.
-- **Changed: the two-pass connect.** It was for RSA keys, whose signatures old devices only take with SHA-1, but ran after any failure, so a mistyped password was sent twice. The plugin asks the server first, as OpenSSH does, and most servers then say which signatures they take. Only an RSA key on a server that doesn't say is tried both ways. A password is sent once for each time it is typed.
-- **Authentication:** key files by default and passwords for devices that need them. Never the SSH agent. Passwords are asked for each time, and not saved. paramiko is pinned to 4.0.0, because 5 drops the SHA-1 signatures, and `cryptography` is held below 52, because 3DES comes from it. paramiko 4 has no DSA, so a device with only an `ssh-dss` host key can't be reached.
-- **Changed: one service request.** paramiko's usual `Transport` sends a new one before each login, which OpenSSH lets pass and stricter servers hang up on. The plugin uses its `ServiceRequestingTransport`, which sends one.
-- **Devices that hang up.** Refused keys count as failed logins, and can use up what a device allows before the password's turn. The plugin then connects again without the keys. It never sends again something that was typed, and says "hung up" rather than "did not accept" when no answer came.
-- **Changed: host keys.** That client accepts any it is shown, a fair choice for a collector, but not for something a person types passwords into. The plugin checks `~/.ssh/known_hosts` and its own, shows the fingerprint the first time, and refuses a key that has changed.
-- **Proves:** terminals, flow control, `host/confirm`, long-lived connections.
-
-omegasshqt was the other candidate for SSH. It works, but brings a Go library that would have to be built for each platform, which is the problem a Python plugin avoids.
-
-### SFTP
-
-- **Screen:** two trees, and a terminal for questions and progress. The sessions make way for them once it is connected.
-- **From sftpqt:** scanning before copying, one question about what is there already, and `.part` files.
-- **Shared with SSH by copying.** An added plugin has to hold all its own files, whether it came from a zip or a folder, so `algorithms`, `connection`, `hostkeys`, `prompter` and `sessions` are in both. The ones in `plugins/ssh` are the ones to edit, and a test fails when the copies differ.
-- **Two channels on one connection,** so that folders can be opened during a copy. A server that allows only one gets one, and folders wait.
-- **What it changed in protocol 1's module:** a tree's events waited behind the folders it was reading, but a button's didn't, so Upload could copy to the folder selected before. The plugin worked around that itself until `pybenchide_plugin` saw to it, in 0.9.4.
-- **What it does without:** trees select one line and have one column. Selecting several can be added later as a property, without breaking a plugin that doesn't ask for it.
-- **Proves:** a plugin can be built on another's code, and trees that change under the user.
-
-### Markdown
-
-- **Screen:** contents and files in two trees, a document beside them.
-- **From MOPView:** what it shows, its colours, its callouts, its anchors and following the file. Not its page: that needs a web engine. markdown-it-py takes marked's place.
-- **Proves:** the `document` part, and a plugin that is handed files.
-- **What it does without:** MOPView marks the section being read in its contents, and scrolls a long line of code sideways. Here code wraps, and Copy gives the lines as they were.
-
-`document` bends the rule that a new part needs two plugins: there is one so far. It was added before protocol 1 is frozen, and in place of letting plugins send HTML.
-
-## What changes in pybenchide
-
-| New | What it is |
-|---|---|
-| `src/pluginmanifest.*` | Reads and checks `plugin.json` |
-| `src/pluginstore.*` | What is installed, zips, the venvs |
-| `src/pluginsetupdialog.*` | Asks, then installs the packages |
-| `src/pluginmanager.*` | The list: add, link, rebuild, remove |
-| `src/pluginclient.*` | The process and the wire |
-| `src/plugintab.*` | The tab: parts to widgets, events back |
-| `src/plugintable.*` | The table's model, a page at a time |
-| `src/plugindocument.*` | The document part |
-| `src/pluginterminal.*` | The `PtySession` that is a plugin |
-| `src/mainwindow_plugins.cpp` | The menu, and opening and closing tabs |
-| `resources/python/pybenchide_plugin/` | The Python side |
-| `plugins/sqlbench/`, `plugins/ssh/`, `plugins/sftp/`, `plugins/markdown/` | The reference plugins |
-
-**Reused as they are:** `DapClient::frame` and `takeMessage` (the framing), `projectsetup`'s runner, `InterpreterProbe`, `launchenv`.
-
-**One refactor first (done):** `src/jsonrpcprocess.*` holds the process, the handshake, the pending requests, cancelling and shutting down, split out of `LspClient`, which keeps what is particular to jedi and ruff. Plugins get a base that is already tested against two real servers, and against `tests/fixtures/rpc_peer.py`, which misbehaves on request.
-
-**The main tab area** holds editors and plugin tabs. Closing the project closes its plugin tabs too, after asking if one is busy.
-
-## Build order
-
-Step 3 was started before step 2, because a terminal is the harder test of the protocol.
-
-Each step is a pull request or two, and leaves something that works.
-
-1. **Prove it.** `JsonRpcProcess`, the client, the tab with every part except `terminal`, `pybenchide_plugin`, and SQL Bench with SQLite. Loaded with Link Folder only. *Done when* a query over a million-row table scrolls smoothly on a desktop, a long query can be cancelled, and killing the plugin leaves the IDE untouched.
-2. **Manage it.** Manage Plugins, venvs, zips, removing. *Done when* someone who has never seen it can add SQL Bench from a zip on Windows.
-3. **SSH.** The `terminal` part and the SSH plugin. *Done when* it does a day's work on real devices, old ones included.
-4. **Freeze it.** The minimum pybenchide version in `plugin.json` and what SFTP showed about trees are in (0.9.4), and so is what Markdown needed (0.9.5). After this protocol 1 only grows. This page becomes a guide to writing a plugin. *Done when* all four plugins have been added from their zips and used on Windows. Server databases are not part of it.
-
-If step 1 feels wrong, stopping there costs one plugin and one refactor that was worth having anyway.
-
-**Testing.** The C++ side runs plugins that hang at start, die in the middle of a message or send nonsense (`tests/test_pluginclient.cpp`, `tests/test_jsonrpc.cpp`). The Python side has `pybenchide_plugin.testing.FakeApp`, a pretend pybenchide that needs no Qt, so a plugin can be tested by itself with pytest or unittest:
-
-```python
-from pybenchide_plugin.testing import FakeApp
-
-def test_a_query(tmp_path):
-    with FakeApp("path/to/main.py", tmp_path) as app:
-        app.event("query", "run", text="select 1 as n")
-        assert app.rows("result") == [[1]]
-```
-
-`FakeApp` is not part of the packages; for now, use it from a checkout, with `resources/python` on `PYTHONPATH`.
-
-## Settled questions
-
-Agreed on 2026-12-23:
-
-1. **The reference plugins live in this repo** until protocol 1 is frozen, because every change to one changes the other. Then they move to repos of their own.
-2. **They are not in the download.** Each release attaches them as zips, so adding one goes the way anyone else's would.
-3. **One process per tab,** not one per plugin. Ten SSH tabs are then ten Pythons, which a Pi will notice, but a hang takes down one tab and not all ten.
-4. **Debugging a plugin in pybenchide comes later.** It needs attaching to a running process (Phase 8), so it is not in the first steps.

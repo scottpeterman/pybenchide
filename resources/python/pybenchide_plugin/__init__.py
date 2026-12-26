@@ -21,7 +21,7 @@ Handlers run on worker threads, one at a time for each part, so a slow one
 does not hold up the tab. A tree's children() is apart from its events, which
 don't wait for it. Whatever the user does after selecting something waits for
 the `select` handlers, so what they noted down is there; keep those quick.
-The design is in pybenchide's docs/PLUGINS.md.
+The guide to writing one is pybenchide's docs/PLUGINS.md.
 
 Standard library only: this runs in the plugin's own venv.
 """
