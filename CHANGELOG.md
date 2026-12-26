@@ -2,7 +2,7 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased
+## 0.10.0 (2026-12-26)
 
 - **Memory:** the app takes about 50 MB with a project open, down from 137. A language's grammar is read when a file first needs it, and not all 203 at the start. [Benchmarks](docs/BENCHMARKS.md) has the figures for the app and each plugin, and how to measure them.
 - **Plugin protocol 1 is frozen.** A plugin written for it now goes on working in later versions. [Plugins](docs/PLUGINS.md) is a guide to writing one, with a small one to start from, and a reference.
