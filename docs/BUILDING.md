@@ -8,7 +8,7 @@ You need Qt 6.2 or later (Core, Gui, Widgets, Network) and CMake 3.21 or later. 
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+cmake --build build -j4
 ./build/pybenchide path/to/script.py
 ./build/pybenchide path/to/project/
 ```
@@ -57,7 +57,7 @@ CI does not build macOS, so for a release the zip is made on a Mac and added by 
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=~/Qt/6.10.3/macos
-cmake --build build --parallel
+cmake --build build --parallel "$(sysctl -n hw.ncpu)"
 ctest --test-dir build --output-on-failure
 ./scripts/bundle-mac.sh --qt ~/Qt/6.10.3/macos --zip
 gh release upload v0.8.0 dist/pybenchide-0.8.0-macos-arm64.zip dist/pybenchide-0.8.0-macos-arm64.zip.sha256
