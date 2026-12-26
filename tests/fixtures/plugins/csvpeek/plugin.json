@@ -1,0 +1,11 @@
+{
+  "id": "csvpeek",
+  "name": "CSV Peek",
+  "version": "0.1.0",
+  "description": "Look at a CSV file as a table",
+  "protocol": 1,
+  "pybenchide": ">=0.9.5",
+  "main": "main.py",
+  "opens": ["*.csv"],
+  "python": ">=3.10"
+}

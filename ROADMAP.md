@@ -4,9 +4,7 @@ PyCharm's debugger is the reference for how pybenchide should feel. With anyterm
 
 Status as of 0.9.7 (0.4.0 was the last release as anydebugqt): Phases 1 (projects and recents), 2 (the bottom panel and terminals), the parts of 3 in use (Evaluate Expression, View Value, hover values), 4's first stages (the language server: definition, references, diagnostics, completion, hover) and 6a (Run and Debug, several at once) are done, as is 7's run as module, with most of 10 (the file watcher, the Edit menu, Find / Replace, Find in Files, the editor context menu, Structure), 12's Settings dialog, and 13's copy and paste in the tree, pulled forward. Run configurations carry environment variables and an env file. Phase 5's breakpoint properties, the Breakpoints window, Mute and the exception breakpoints are in, and Phase 11's New Project, interpreter picker and Create venv. A debugged script's child processes are debugged with it (0.5.9). Set Up Python Tools makes the tools interpreter on the first run (0.7.0). Builds and packages for Linux (x86_64 and 64-bit Raspberry Pi) and Windows come from CI; the macOS one is built by hand. Plugins are in, with SQL Bench and SSH as the first two (0.9.0) and SFTP as the third (0.9.2), and Markdown as the fourth (0.9.5). In daily use on the work Mac against live devices through netmiko, and tried on Linux and Windows.
 
-**Frozen on 2026-12-23** for [Phase 14, plugins](#phase-14-plugins-in-progress). Until plugin protocol 1 is frozen, no other phase gets new features; bug fixes and releases go on as before. What is still open below stays as written, and is picked up afterwards: the thread selector and attaching (Phase 8), rename and format (Phase 4), Replace in Files (Phase 10), Set Next Statement and Smart Step Into (Phase 6).
-
-File associations (Phase 13), single quotes in run parameters (Phase 7) and the Packages view (Phase 11) were built during the freeze.
+**Open again since 2026-12-26.** New features waited from 2026-12-23 for [Phase 14, plugins](#phase-14-plugins-done), which is done: plugin protocol 1 is frozen. What was put aside, and is next: the thread selector and attaching (Phase 8), rename and format (Phase 4), Replace in Files (Phase 10), Set Next Statement and Smart Step Into (Phase 6). File associations (Phase 13), single quotes in run parameters (Phase 7) and the Packages view (Phase 11) were built in the meantime.
 
 **Deferred, and may not be done:** PostgreSQL and MySQL in SQL Bench, which need servers to test against, and saved passwords in plugins, for what they would mean for security.
 
@@ -256,18 +254,18 @@ From a day in PyCharm: the tree and the editor treat every file as a text file i
 | External openers by OS (done) | Open In → Associated Application; VS Code's Open with system default | Tree context menu: Open with System Application, through `QDesktopServices::openUrl`, which uses LaunchServices on macOS, `ShellExecute` on Windows, and `xdg-open` on Linux. In settings: a `fileAssociations` map from a glob to `editor`, `system`, or a command line (`{"*.png": "system", "*.drawio": "system", "*.log": "editor"}`). A command entry can be kept per OS (`mac`, `windows`, `linux`). Double-click and Open follow the map, so a `.png` goes straight to Preview instead of the editor. Text stays `editor` unless a glob says otherwise. Built: Settings → File Types (`src/filetypespage.*`), one table for this and `syntaxAssociations`, and `MainWindow::openAssociated()` for the tree and Go to File. Not for recent files, stack frames, results or a file the desktop hands over, which need the editor. |
 | Syntax by file type (done) | File Types settings; VS Code's `files.associations` and the language picker in the status bar | Built: `src/filetypes.*` and `src/languagedialog.*`. `syntaxAssociations` in `settings.json` maps a name or a glob to one of the grammar's modes (`{"*.cfg": "cisco_ios"}`): an exact name wins, then the longest glob, then a few names anyeditqt does not know (`*.j2`), then its own guess. The status bar's language button and View → Language choose one for the tab, or write the setting for every file of that kind. |
 
-## Phase 14: Plugins (in progress)
+## Phase 14: Plugins (done)
 
-Things that are useful beside a Python IDE but not part of one, starting with a database client and an SSH client. A plugin is a Python program in its own process and venv, shown in a tab that pybenchide draws from its description. The design and the protocol are in [docs/PLUGINS.md](docs/PLUGINS.md), and so is what each step below is done when.
+Things that are useful beside a Python IDE but not part of one, starting with a database client and an SSH client. A plugin is a Python program in its own process and venv, shown in a tab that pybenchide draws from its description. How to use and write one, and the protocol, are in [docs/PLUGINS.md](docs/PLUGINS.md); the design, and what each step below was done when, in [docs/PLUGIN-DESIGN.md](docs/PLUGIN-DESIGN.md).
 
 | Step | Status |
 |---|---|
 | 1. Prove it: SQL Bench with SQLite, from a linked folder | Built: View → Plugins → Link Folder, plugin tabs, SQL Bench with SQLite. In use before step 2 starts. |
-| 2. Manage it: adding from zips and folders, venvs, removing | Built: View → Plugins → Manage Plugins. **To be tested on Windows.** |
-| 3. SSH: the `terminal` part and the SSH plugin | Built, ahead of step 2. To be used on real devices, old ones included. **To be tested on Windows.** |
-| SFTP, a third plugin | Built on protocol 1 as it was: a second plugin that needs the SSH plugin's connection code, and trees that change under the user. **To be tested on Windows.** |
-| Markdown, a fourth plugin | Built (0.9.5), from MOPView. It needed three additions to protocol 1: the `document` part, being handed a file, and tree nodes that start open. **To be tested on Windows.** |
-| 4. Freeze protocol 1 | The minimum pybenchide version in `plugin.json` and the tree gaps SFTP showed are done (0.9.4). **Left: the Windows tests above.** Ends the roadmap freeze. |
+| 2. Manage it: adding from zips and folders, venvs, removing | Built: View → Plugins → Manage Plugins. Used on Windows with 0.9.7: all four added from their zips. |
+| 3. SSH: the `terminal` part and the SSH plugin | Built, ahead of step 2. Used on Windows with 0.9.7, on a Linux server. **Still to try there:** an old device, with legacy ciphers. |
+| SFTP, a third plugin | Built on protocol 1 as it was: a second plugin that needs the SSH plugin's connection code, and trees that change under the user. Used on Windows with 0.9.7. |
+| Markdown, a fourth plugin | Built (0.9.5), from MOPView. It needed three additions to protocol 1: the `document` part, being handed a file, and tree nodes that start open. Used on Windows with 0.9.7. |
+| 4. Freeze protocol 1 | The minimum pybenchide version in `plugin.json` and the tree gaps SFTP showed were added first (0.9.4). Done on 2026-12-26: from here it only grows. |
 
 ## Known issues
 
