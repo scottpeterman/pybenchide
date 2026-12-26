@@ -2,7 +2,7 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased
+## 0.9.7 (2026-12-26)
 
 **Fixed**
 
