@@ -143,6 +143,8 @@ add_library(pybenchide_lib STATIC
     src/mainwindow_language.cpp
     src/mainwindow_refactor.cpp
     src/rename.cpp
+    src/filereplace.cpp
+    src/filereplace.h
     src/rename.h
     src/mainwindow_panel.cpp
     src/mainwindow_project.cpp

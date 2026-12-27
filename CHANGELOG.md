@@ -5,6 +5,7 @@ Downloads for each version are on the [releases page](https://github.com/scottpe
 ## Unreleased
 
 - **Rename.** Edit → Rename (Shift+F6) changes a Python name everywhere the project uses it, and shows every place first. It checks each use of the word itself, because jedi's own search stops at 30 files without saying so.
+- **Replace in Files.** Edit → Replace in Files (Cmd+Shift+R, or Ctrl+Shift+R) shows every line as it will be, with a tick beside each match, and changes all the ticked ones or none.
 - **Reformat File.** Edit → Reformat File (Cmd+Option+L, or Ctrl+Alt+L) runs `ruff format` on the tab. Breakpoints and folds keep their lines.
 - Fixed: in YAML, everything after a `run: |` was coloured as text, and in Markdown everything after a code block as code. Highlighting is closer to right in many other languages too.
 

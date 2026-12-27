@@ -67,6 +67,9 @@ class RenameDialog;
 namespace rename_ {
 struct Place;
 }
+namespace findfiles {
+struct FileHits;
+}
 class QBoxLayout;
 class QFrame;
 namespace projectsetup { struct Options; }
@@ -173,7 +176,7 @@ public:
     // then searched at once. Without a selection the field keeps its text
     // and takes the focus. Searches the project; without one, the folder of
     // the file in front.
-    void showFindInFiles();
+    void showFindInFiles(bool replace = false);
     FindInFilesPanel *findInFilesPanel() const { return findFiles_; }
     // Where Find in Files searches now; empty with neither a project nor a
     // saved file in front.
@@ -495,6 +498,12 @@ public:
     // one has changed since it was searched, or can't be written.
     bool applyRename(const QVector<rename_::Place> &places, const QString &from,
                      const QString &to);
+    // Replaces these matches with `to`, asking first if some of the files are
+    // not open.
+    void replaceInFiles(const QVector<findfiles::FileHits> &files, const QString &to);
+    void setReplaceQuestionHandler(std::function<bool(const QString &)> fn) {
+        replaceHandler_ = std::move(fn);
+    }
     // ruff format, on the tab's text. Changes only the lines that differ.
     void reformatFile(acedqt::EditorWidget *ed);
     // Opens `path` with the caret at `at`, remembering where it was so Back
@@ -691,6 +700,13 @@ private:
                                   const QStringList &env, QString *error);
     void runRepl(RunInstance *inst);
     bool saveEditor(acedqt::EditorWidget *ed);
+    // Changes files, in tabs and on disk, all of them or none. Each function
+    // gets a file's text and changes it, or returns false if the text is not
+    // what it was. False, with the reason shown after `nothing`, if any does,
+    // or can't be written. `note` gets what is left to say when it worked.
+    using FileChange = std::function<bool(QByteArray *)>;
+    bool changeFiles(const QMap<QString, FileChange> &changes, const QString &nothing,
+                     QString *note);
     void openDialog();
     void closeTab(int index);
     void resetBreakpointKinds();
@@ -807,6 +823,7 @@ private:
     QSet<QString> venvBarDismissed_;  // project roots, for this session
     std::function<bool(NewProjectDialog *)> npHandler_;
     std::function<bool(RenameDialog *)> renameHandler_;
+    std::function<bool(const QString &)> replaceHandler_;
     bool runNewProjectDialog(NewProjectDialog *dlg);
     void updateVenvBar();
     void buildVenvBar(QWidget *central, QBoxLayout *layout);
@@ -861,6 +878,7 @@ private:
     QPointer<PluginManager> pluginManager_;
     bool useToolsPython(const QString &python, QString *error);
     QAction *findInFilesAct_ = nullptr;
+    QAction *replaceInFilesAct_ = nullptr;
     QAction *newTermAct_ = nullptr;
     QAction *runInTermAct_ = nullptr;
     QAction *stepIntoLibAct_ = nullptr;

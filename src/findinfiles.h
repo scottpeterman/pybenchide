@@ -23,6 +23,7 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVector>
 #include <QWidget>
 #include <atomic>
@@ -53,6 +54,12 @@ struct Hit {
     int column = 0;  // UTF-8 bytes
     int length = 0;  // UTF-8 bytes
     QString line;    // the line's text, for the list
+    QByteArray text; // what matched, for Replace to find it again
+    int shownAt = -1;     // the match in `line`, in characters; -1 if cut off
+    int shownLength = 0;
+    bool operator==(const Hit &o) const {
+        return row == o.row && column == o.column && length == o.length && text == o.text;
+    }
 };
 
 struct FileHits {
@@ -94,6 +101,12 @@ QString summary(const Result &r);
 
 // The Find tab: a search row (the text, Aa / Word / .*, a file mask, Find)
 // over the results. Activating a result asks for it to be opened.
+//
+// REPLACE adds a second row, a tick beside each result and a column with the
+// line as it will be. It replaces the ticked results of the last search and
+// nothing else: once the search row says something different, Replace waits for
+// Find. The text goes in as it is typed, as in the find bar: "$1" is a dollar
+// and a one, with .* on too.
 class FindInFilesPanel : public QWidget {
     Q_OBJECT
 
@@ -123,6 +136,13 @@ public:
     // search.
     bool start();
     bool isSearching() const { return searching_; }
+
+    void setReplaceVisible(bool on);
+    bool isReplaceVisible() const { return replacing_; }
+    QLineEdit *replaceField() const { return replace_; }
+    QPushButton *replaceButton() const { return replaceGo_; }
+    // The results whose tick is on, by file.
+    QVector<findfiles::FileHits> ticked() const;
     QString status() const;
     QTreeWidget *results() const { return tree_; }
     const findfiles::Result &lastResult() const { return last_; }
@@ -130,10 +150,13 @@ public:
 signals:
     void openRequested(const QString &path, int row, int column, int length);
     void finished();
+    void replaceRequested(const QVector<findfiles::FileHits> &files, const QString &to);
 
 private:
     void showResult(const findfiles::Result &r, int generation);
     void setStatus(const QString &s);
+    void showReplacements();   // the ticks, and the third column
+    void updateReplaceButton();
 
     QLineEdit *find_ = nullptr;
     QCheckBox *case_ = nullptr;
@@ -142,6 +165,14 @@ private:
     QLineEdit *mask_ = nullptr;
     QPushButton *go_ = nullptr;
     QLabel *status_ = nullptr;
+    QWidget *replaceRow_ = nullptr;
+    QLineEdit *replace_ = nullptr;
+    QPushButton *replaceGo_ = nullptr;
+    QLabel *replaceNote_ = nullptr;
+    QTimer replaceTimer_;
+    QTimer tickTimer_;
+    bool replacing_ = false;
+    findfiles::Query searched_;  // what the results are the results of
     QTreeWidget *tree_ = nullptr;
 
     QString root_;
