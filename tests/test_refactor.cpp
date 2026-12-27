@@ -18,8 +18,18 @@
 #include "acedqt/editorwidget.h"
 #include "editcommands.h"
 #include "mainwindow.h"
+#include "projecttree.h"
 #include "rename.h"
 #include "testutil.h"
+
+// What QTest::keyClick() calls: the shortcuts get the key first. True when one
+// took it, false when two could.
+QT_BEGIN_NAMESPACE
+Q_GUI_EXPORT bool qt_sendShortcutOverrideEvent(QObject *o, ulong timestamp, int k,
+                                               Qt::KeyboardModifiers mods,
+                                               const QString &text = QString(),
+                                               bool autorep = false, ushort count = 1);
+QT_END_NAMESPACE
 
 using acedqt::EditorWidget;
 using LM = acedqt::EditorWidget::LineMarker;
@@ -297,6 +307,32 @@ TEST(reformat_keeps_breakpoints_and_says_what_is_wrong) {
     CHECK(waitFor([&] { return p.w.consoleView()->toPlainText().contains("not reformatted"); }, 20000));
     CHECK(p.w.consoleView()->toPlainText().contains("bad.py"));
     CHECK_EQ(bad->text().toStdString(), std::string("def f(:\n"));
+}
+
+TEST(rename_key_is_the_editors_in_an_editor_and_the_trees_in_the_tree) {
+    Refactor p;
+    EditorWidget *ed = p.open("main.py");
+    if (!ed) return;
+    int asked = 0;
+    p.answer([&](RenameDialog *) { ++asked; return false; });
+    ed->setCursor({8, 12});
+    ed->setFocus();
+    pump(50);
+    CHECK(qt_sendShortcutOverrideEvent(ed, 0, Qt::Key_F6, Qt::ShiftModifier));
+    CHECK(waitFor([&] { return asked == 1; }, 10000));
+    auto *tree = p.w.findChild<ProjectTree *>();
+    int fromTree = 0;
+    QAction *treeKey = tree->findChild<QAction *>("treeKeyRename");
+    CHECK(treeKey && treeKey->shortcutContext() != Qt::WindowShortcut);
+    if (treeKey) {
+        treeKey->disconnect();
+        QObject::connect(treeKey, &QAction::triggered, [&] { ++fromTree; });
+    }
+    tree->setFocus();
+    pump(50);
+    CHECK(qt_sendShortcutOverrideEvent(tree, 0, Qt::Key_F6, Qt::ShiftModifier));
+    CHECK_EQ(fromTree, 1);
+    CHECK_EQ(asked, 1);
 }
 
 TEST(rename_dialog_screenshot) {
