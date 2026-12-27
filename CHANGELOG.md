@@ -2,7 +2,7 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased
+## 0.12.0 (2026-12-27)
 
 - **Rename.** Edit → Rename (Shift+F6) changes a Python name everywhere the project uses it, and shows every place first. It checks each use of the word itself, because jedi's own search stops at 30 files without saying so.
 - **Replace in Files.** Edit → Replace in Files (Cmd+Shift+R, or Ctrl+Shift+R) shows every line as it will be, with a tick beside each match, and changes all the ticked ones or none.
