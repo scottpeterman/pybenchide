@@ -3,6 +3,7 @@
 // MainWindow: projects, workspace state, recents, tree renames and deletes.
 // One of the mainwindow*.cpp files; see mainwindow.h for the class and
 // mainwindow_p.h for what they share.
+#include "editorfolds.h"
 #include "mainwindow_p.h"
 
 #include <aced/grammar.h>
@@ -96,7 +97,10 @@ void MainWindow::captureWorkspace() {
         // Library tabs are where a debug run went, not files the user opened.
         if (!ed || libraryEditors_.contains(ed)) continue;
         const aced::Position c = ed->cursor();
-        project_->openFiles.append({pathOf(ed), c.row, c.column});
+        Project::OpenFile f{pathOf(ed), c.row, c.column};
+        f.folds = editorfolds::closed(ed);
+        if (!f.folds.isEmpty()) f.lines = ed->document()->lineCount();
+        project_->openFiles.append(f);
     }
     project_->currentFile = currentEditor() && !libraryEditors_.contains(currentEditor())
                                 ? pathOf(currentEditor())
@@ -113,7 +117,10 @@ void MainWindow::restoreWorkspace() {
     tree_->setRoot(project_->root(), project_->exclude, project_->expanded);
     for (const Project::OpenFile &f : std::as_const(project_->openFiles)) {
         if (!QFileInfo(f.path).isFile()) continue;  // gone since: dropped quietly
-        if (EditorWidget *ed = openPath(f.path)) ed->setCursor({f.row, f.column});
+        EditorWidget *ed = openPath(f.path);
+        if (!ed) continue;
+        ed->setCursor({f.row, f.column});
+        if (f.lines == ed->document()->lineCount()) editorfolds::close(ed, f.folds);
     }
     if (!project_->currentFile.isEmpty() && editorForPath(project_->currentFile))
         openPath(project_->currentFile);

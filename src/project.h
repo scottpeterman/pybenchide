@@ -59,8 +59,13 @@ public:
         QString path;  // absolute
         int row = 0;
         int column = 0;
+        // Rows whose folds are closed, and the file's length at the time. If it
+        // is another length now, the rows are not these rows any more.
+        QVector<int> folds = {};
+        int lines = 0;
         bool operator==(const OpenFile &o) const {
-            return path == o.path && row == o.row && column == o.column;
+            return path == o.path && row == o.row && column == o.column
+                   && folds == o.folds && lines == o.lines;
         }
     };
 

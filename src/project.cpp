@@ -137,7 +137,10 @@ bool Project::open(const QString &rootPath, QString *error) {
         const QJsonObject o = v.toObject();
         const QString path = o.value("path").toString();
         if (path.isEmpty()) continue;
-        openFiles.append({absolute(path), o.value("row").toInt(), o.value("column").toInt()});
+        OpenFile f{absolute(path), o.value("row").toInt(), o.value("column").toInt()};
+        for (const QJsonValue &r : o.value("folds").toArray()) f.folds.append(r.toInt(-1));
+        f.lines = o.value("lines").toInt();
+        openFiles.append(f);
     }
     const QString cur = w.value("currentFile").toString();
     currentFile = cur.isEmpty() ? QString() : absolute(cur);
@@ -185,9 +188,16 @@ bool Project::save(QString *error) const {
     }
     if (workspaceReadable_) {
         QJsonArray files;
-        for (const OpenFile &f : openFiles)
-            files.append(QJsonObject{{"path", relative(f.path)}, {"row", f.row},
-                                     {"column", f.column}});
+        for (const OpenFile &f : openFiles) {
+            QJsonObject o{{"path", relative(f.path)}, {"row", f.row}, {"column", f.column}};
+            if (!f.folds.isEmpty()) {
+                QJsonArray rows;
+                for (int r : f.folds) rows.append(r);
+                o.insert("folds", rows);
+                o.insert("lines", f.lines);
+            }
+            files.append(o);
+        }
         QStringList exp;
         for (const QString &e : expanded) exp << relative(e);
         QJsonObject w{{"version", kFormat},

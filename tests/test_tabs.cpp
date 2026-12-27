@@ -202,6 +202,72 @@ TEST(tree_duplicate_makes_a_copy_beside_the_original) {
     CHECK(tree->duplicatePath(r) == nullptr);
 }
 
+namespace {
+const char kFolds[] =
+    "def one(\n"           // 0
+    "    a,\n"
+    "):\n"
+    "    if a:\n"          // 3
+    "        return 1\n"
+    "    return 2\n"
+    "\n"
+    "def two():\n"         // 7
+    "    return 3\n";
+}  // namespace
+
+TEST(folding_menu_folds_the_editor_in_front) {
+    Tabs t;
+    put(t.r + "/f.py", kFolds);
+    EditorWidget *ed = t.w.openPath(t.r + "/f.py");
+    const auto pick = [&](const char *name) { t.w.findChild<QAction *>(name)->trigger(); };
+    ed->setCursor({4, 0});
+    pick("fold");                          // from inside: the block around it
+    CHECK(ed->isFolded(3) && !ed->isFolded(0));
+    pick("unfold");
+    CHECK(!ed->isFolded(3));
+    pick("foldAll");
+    CHECK(ed->isFolded(0) && ed->isFolded(7));
+    pick("unfoldAll");
+    CHECK_EQ(ed->screenLineCount(), ed->document()->lineCount());
+}
+
+TEST(closed_folds_come_back_with_the_project) {
+    QTemporaryDir t;
+    const QString r = QFileInfo(t.path()).canonicalFilePath();
+    put(r + "/f.py", kFolds);
+    put(r + "/g.py", kFolds);
+    {
+        MainWindow w;
+        w.openProject(r);
+        for (const char *n : {"/f.py", "/g.py"}) {
+            EditorWidget *ed = w.openPath(r + n);
+            ed->foldRow(3);
+            ed->foldRow(0);
+        }
+        w.close();
+    }
+    put(r + "/g.py", QByteArray("import os\n") + kFolds);  // changed meanwhile
+    MainWindow w;
+    w.openProject(r);
+    EditorWidget *f = w.editorForPath(r + "/f.py"), *g = w.editorForPath(r + "/g.py");
+    CHECK(f && g);
+    if (!f || !g) return;
+    CHECK(f->isFolded(0) && f->isFolded(3) && !f->isFolded(7));
+    CHECK_EQ(g->screenLineCount(), g->document()->lineCount());
+}
+
+TEST(closed_folds_follow_their_lines_through_a_reload) {
+    Tabs t;
+    put(t.r + "/f.py", kFolds);
+    EditorWidget *ed = t.w.openPath(t.r + "/f.py");
+    ed->foldRow(0);
+    ed->foldRow(7);
+    put(t.r + "/f.py", QByteArray("import os\nimport sys\n") + kFolds);
+    CHECK(waitFor([&] { return ed->text().startsWith("import os"); }, 5000));
+    CHECK(ed->isFolded(2) && ed->isFolded(9));
+    CHECK(!ed->isFolded(0));
+}
+
 TEST(view_wrap_and_zoom_apply_to_every_tab_and_are_remembered) {
     Tabs t;
     auto *wrap = t.w.findChild<QAction *>("wordWrap");

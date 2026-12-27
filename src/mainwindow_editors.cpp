@@ -3,6 +3,7 @@
 // MainWindow: editor tabs, library files, the editor menu, find, disk changes.
 // One of the mainwindow*.cpp files; see mainwindow.h for the class and
 // mainwindow_p.h for what they share.
+#include "editorfolds.h"
 #include "mainwindow_p.h"
 
 #include "plugindocument.h"
@@ -750,6 +751,7 @@ bool MainWindow::reloadFromDisk(EditorWidget *ed) {
     const int top = ed->firstVisibleRow();
     const bool readOnly = ed->isReadOnly();
     const QString mode = ed->mode();
+    const auto folds = editorfolds::headers(ed);
     QString err;
     if (!ed->openFile(path, &err)) {
         appendConsole(tr("[pybenchide] cannot reload %1: %2\n").arg(path, err), true);
@@ -767,6 +769,7 @@ bool MainWindow::reloadFromDisk(EditorWidget *ed) {
         if (id > 0 && !m.props.isEmpty()) bpProps_[ed].insert(id, m.props);
     }
     ed->setCursor(ed->document()->clamp(caret));
+    editorfolds::close(ed, folds);
     ed->scrollToRow(std::min(top, rows - 1));
     fileWatch_.accept(path);
     diskConflict_.remove(ed);
