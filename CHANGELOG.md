@@ -2,6 +2,13 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## Unreleased
+
+- **Folding.** View → Folding has Fold, Unfold, Fold All and Unfold All, and closed folds are remembered with the project. Python folds a multi-line `def` from its first line, and imports, calls and docstrings as well. YAML, TOML, INI and Markdown now fold.
+- **Move and select by word** with Ctrl+arrow and Ctrl+Shift+arrow, or Option on a Mac. Cmd+arrow on a Mac goes to the start or end of the line.
+- Fixed: pressing Enter at the end of a folded line could leave the code under it hidden with no way to open it. The file was not damaged.
+- Fixed: Find could stop on a match inside a closed fold without showing it.
+
 ## 0.10.0 (2026-12-26)
 
 - **Memory:** the app takes about 50 MB with a project open, down from 137. A language's grammar is read when a file first needs it, and not all 203 at the start. [Benchmarks](docs/BENCHMARKS.md) has the figures for the app and each plugin, and how to measure them.

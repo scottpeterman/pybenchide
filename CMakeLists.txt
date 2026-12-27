@@ -46,8 +46,10 @@ set(CMAKE_AUTORCC ON)
 # CMakeLists, which would build the editor app as well.
 #
 # PINNED TO A COMMIT, not a branch: a build has to be reproducible, and a
-# moving pin turns anyeditqt's next push into a surprise here. 49a9f6d is
-# anyeditqt PR #11: a language's grammar is read when it is first used. Before
+# moving pin turns anyeditqt's next push into a surprise here. f1efac5 is
+# anyeditqt PR #14: Python, YAML, TOML, INI and Markdown fold properly.
+# Before it, PR #13: no edit leaves folded lines hidden for good. Before it,
+# PR #12: Ctrl+arrow moves by word. Before it, PR #11: a language's grammar is read when it is first used. Before
 # it, PR #8: a save replaces the file whole and keeps CRLF. Before it,
 # PR #6: EditorWidget::addUnderline(), the squiggles. Before it, PR
 # #5: PCRE2 is built without its JIT for ARM before
@@ -57,7 +59,7 @@ set(CMAKE_AUTORCC ON)
 include(FetchContent)
 FetchContent_Declare(anyeditqt
     GIT_REPOSITORY https://github.com/scottpeterman/anyeditqt.git
-    GIT_TAG 49a9f6debac9b902e7ba65062fde05307aff90ea
+    GIT_TAG f1efac53f67286f989f5a441a810f556bf0c9ba0
 )
 FetchContent_GetProperties(anyeditqt)
 if(NOT anyeditqt_POPULATED)
@@ -181,6 +183,8 @@ add_library(pybenchide_lib STATIC
     src/pastedialog.h
     src/editcommands.cpp
     src/editcommands.h
+    src/editorfolds.cpp
+    src/editorfolds.h
     src/findbar.cpp
     src/findbar.h
     src/findinfiles.cpp

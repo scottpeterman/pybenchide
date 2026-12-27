@@ -322,6 +322,38 @@ void MainWindow::buildActions() {
                [this] { setEditorZoom(editorZoom_ - 1); });
     zoomAction(tr("&Actual Size"), "zoomReset", {QKeySequence(Qt::CTRL | Qt::Key_0)},
                [this] { setEditorZoom(0); });
+    // The editor answers to Fold's and Unfold's keys by itself. They are here to
+    // be seen, and bound like Zoom's so that a terminal keeps them.
+    QMenu *folding = view->addMenu(tr("&Folding"));
+    folding->setObjectName("foldingMenu");
+    const auto foldAction = [&](const QString &text, const char *name,
+                                const QList<QKeySequence> &keys, void (*fn)(EditorWidget *)) {
+        QAction *a = folding->addAction(text, this, [this, fn] {
+            // An editor in a plugin's tab is not currentEditor().
+            auto *ed = qobject_cast<EditorWidget *>(QApplication::focusWidget());
+            if (!ed) ed = currentEditor();
+            if (ed) fn(ed);
+        });
+        a->setObjectName(QString::fromLatin1(name));
+        if (keys.isEmpty()) return;
+        a->setShortcuts(keys);
+        a->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        tabs_->addAction(a);
+    };
+    // Shift+[ is { on a US keyboard, so both.
+    foldAction(tr("&Fold"), "fold",
+               {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketLeft),
+                QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BraceLeft)},
+               [](EditorWidget *ed) {
+                   if (!ed->foldRow(ed->cursor().row)) ed->foldEnclosing();
+               });
+    foldAction(tr("&Unfold"), "unfold",
+               {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketRight),
+                QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BraceRight)},
+               [](EditorWidget *ed) { ed->unfoldRow(ed->cursor().row); });
+    folding->addSeparator();
+    foldAction(tr("Fold &All"), "foldAll", {}, [](EditorWidget *ed) { ed->foldAll(); });
+    foldAction(tr("U&nfold All"), "unfoldAll", {}, [](EditorWidget *ed) { ed->unfoldAll(); });
     view->addAction(tr("Pac&kages"), this, [this] { showPackages(); })->setObjectName("viewPackages");
     wrapAct_ = view->addAction(tr("&Word Wrap"));
     wrapAct_->setObjectName("wordWrap");
