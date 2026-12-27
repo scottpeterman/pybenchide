@@ -669,6 +669,17 @@ void MainWindow::buildEditMenu() {
           QKeySequence(Qt::CTRL | Qt::Key_D), [this] {
               if (EditorWidget *ed = currentEditor()) editcmd::duplicate(ed);
           });
+    // PyCharm's: Shift+F6, and Cmd+Option+L on a Mac, Ctrl+Alt+L elsewhere.
+    // Some Linux desktops lock the screen on that, so VS Code's as well. Not F2
+    // for Rename: it would take it from the tables in plugin tabs.
+    bound(&renameAct_, tr("Rena&me..."), "renameSymbol", QKeySequence(Qt::SHIFT | Qt::Key_F6),
+          [this] {
+              if (EditorWidget *ed = currentEditor()) renameSymbol(ed, ed->cursor());
+          });
+    bound(&reformatAct_, tr("Reformat Fi&le"), "reformatFile",
+          QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L), [this] { reformatFile(currentEditor()); });
+    reformatAct_->setShortcuts({QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L),
+                                QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F)});
     edit->addSeparator();
     // Find keys work with the focus in the editor tabs or in the bar itself,
     // so F3 steps from the search field too; nowhere else (Ctrl+F in a
@@ -750,7 +761,8 @@ void MainWindow::syncEditActions() {
         copyAct_->setEnabled(le->hasSelectedText());
         pasteAct_->setEnabled(rw && !QApplication::clipboard()->text().isEmpty());
         selectAllAct_->setEnabled(!le->text().isEmpty());
-        for (QAction *a : {indentAct_, unindentAct_, commentAct_, duplicateAct_, goToLineAct_})
+        for (QAction *a : {indentAct_, unindentAct_, commentAct_, duplicateAct_, renameAct_,
+                           reformatAct_, goToLineAct_})
             a->setEnabled(false);
         // The search field is a line edit too: F3 from it still steps.
         const bool have = currentEditor() != nullptr;
@@ -762,7 +774,8 @@ void MainWindow::syncEditActions() {
         const QStringList sel = tree_->selectedPaths();
         const bool cuttable = !sel.isEmpty() && !(sel.size() == 1 && sel.first() == tree_->root());
         for (QAction *a : {undoAct_, redoAct_, selectAllAct_, indentAct_, unindentAct_, commentAct_,
-                           duplicateAct_, goToLineAct_, findAct_, replaceAct_, findNextAct_,
+                           duplicateAct_, renameAct_, reformatAct_, goToLineAct_, findAct_,
+                           replaceAct_, findNextAct_,
                            findPrevAct_})
             a->setEnabled(false);
         cutAct_->setEnabled(cuttable);
@@ -784,6 +797,9 @@ void MainWindow::syncEditActions() {
     unindentAct_->setEnabled(rw);
     commentAct_->setEnabled(rw && !editcmd::lineCommentFor(ed->mode()).isEmpty());
     duplicateAct_->setEnabled(rw);
+    const bool python = rw && LanguageService::isPythonPath(pathOf(ed));
+    renameAct_->setEnabled(python);
+    reformatAct_->setEnabled(python);
     goToLineAct_->setEnabled(have);
     findAct_->setEnabled(have || document);
     replaceAct_->setEnabled(rw);

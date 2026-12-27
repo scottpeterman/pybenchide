@@ -604,6 +604,16 @@ QMenu *MainWindow::buildEditorMenu(EditorWidget *ed, const QPoint &viewportPos) 
         refs->setObjectName("menuFindReferences");
         refs->setShortcut(refsAct_->shortcut());
         refs->setEnabled(ls);
+        QAction *ren = menu->addAction(renameAct_->text(), this, [this, ed] {
+            renameSymbol(ed, ed->cursor());
+        });
+        ren->setObjectName("menuRename");
+        ren->setShortcut(renameAct_->shortcut());
+        ren->setEnabled(ls && !library && !ed->isReadOnly());
+        QAction *fmt = menu->addAction(reformatAct_->text(), this, [this, ed] { reformatFile(ed); });
+        fmt->setObjectName("menuReformat");
+        fmt->setShortcut(reformatAct_->shortcut());
+        fmt->setEnabled(!library && !ed->isReadOnly());
     }
 
     menu->addSeparator();

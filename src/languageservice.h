@@ -126,6 +126,11 @@ public:
     void definition(acedqt::EditorWidget *ed, aced::Position at, Locations done);
     void references(acedqt::EditorWidget *ed, aced::Position at, Locations done);
 
+    // A definition asked for by path, of a file that need not be open. `line`
+    // is the text of at's row, to count its columns.
+    void definitionIn(const QString &path, const std::string &line, aced::Position at,
+                      Locations done);
+
     // textDocument/hover: the text, and whether it is Markdown. Empty when
     // the server has nothing to say there.
     void hover(acedqt::EditorWidget *ed, aced::Position at,
@@ -190,6 +195,8 @@ private:
     void onNotification(const QString &method, const QJsonObject &params);
     void positionRequest(const QString &method, acedqt::EditorWidget *ed, aced::Position at,
                          const QJsonObject &extra, Locations done);
+    // Sends a request whose answer is locations.
+    void requestLocations(const QString &method, const QJsonObject &params, Locations done);
     QJsonObject textPosition(const Doc &d, aced::Position at) const;
     // The open, synced document behind `ed`, or null. Flushes pending edits.
     Doc *readyDoc(acedqt::EditorWidget *ed);

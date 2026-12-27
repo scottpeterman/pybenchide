@@ -2,6 +2,12 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## Unreleased
+
+- **Rename.** Edit → Rename (Shift+F6) changes a Python name everywhere the project uses it, and shows every place first. It checks each use of the word itself, because jedi's own search stops at 30 files without saying so.
+- **Reformat File.** Edit → Reformat File (Cmd+Option+L, or Ctrl+Alt+L) runs `ruff format` on the tab. Breakpoints and folds keep their lines.
+- Fixed: in YAML, everything after a `run: |` was coloured as text, and in Markdown everything after a code block as code. Highlighting is closer to right in many other languages too.
+
 ## 0.11.0 (2026-12-27)
 
 - **Folding.** View → Folding has Fold, Unfold, Fold All and Unfold All, and closed folds are remembered with the project. Python folds a multi-line `def` from its first line, and imports, calls and docstrings as well. YAML, TOML, INI and Markdown now fold.

@@ -45,4 +45,9 @@ bool duplicate(acedqt::EditorWidget *ed);
 // a line number at all; row and column are 0-based (column in bytes).
 bool parseLineSpec(const QString &spec, int *row, int *column);
 
+// Makes the buffer read `text` by changing only the lines that differ, as one
+// undo step, so breakpoints, folds and the caret stay with their lines.
+// Returns how many lines changed; 0 for none, or read-only.
+int applyText(acedqt::EditorWidget *ed, const QString &text);
+
 }  // namespace editcmd
