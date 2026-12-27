@@ -141,6 +141,7 @@ TEST(editor_menu_offers_run_debug_edit_navigate_and_debugger_entries) {
     // In PyCharm's order: run the file, the clipboard, code, the debugger.
     CHECK_EQ(n, QStringList({"menuRunFile", "menuDebugFile", "cut", "copy", "paste", "selectAll",
                              "toggleComment", "menuGoToDefinition", "menuFindReferences",
+                             "menuRename", "menuReformat",
                              "menuToggleBreakpoint", "menuEditBreakpoint", "menuRunToCursor", "menuEvaluate",
                              "menuAddWatch"}));
     CHECK_EQ(find(m.get(), "menuRunFile")->text(), QStringLiteral("Run 'demo.py'"));

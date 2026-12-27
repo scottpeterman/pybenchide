@@ -295,6 +295,26 @@ void LanguageService::positionRequest(const QString &method, EditorWidget *ed, a
     flush();
     QJsonObject params = textPosition(*it, at);
     for (auto e = extra.begin(); e != extra.end(); ++e) params.insert(e.key(), e.value());
+    requestLocations(method, params, std::move(done));
+}
+
+void LanguageService::definitionIn(const QString &path, const std::string &line,
+                                   aced::Position at, Locations done) {
+    if (!isReady()) {
+        done({}, tr("the language server is not ready"));
+        return;
+    }
+    flush();
+    const int character = unitsFromBytes(line, at.column, client_.positionEncoding());
+    requestLocations(
+        "textDocument/definition",
+        QJsonObject{{"textDocument", QJsonObject{{"uri", LspClient::uriForPath(normal(path))}}},
+                    {"position", QJsonObject{{"line", at.row}, {"character", character}}}},
+        std::move(done));
+}
+
+void LanguageService::requestLocations(const QString &method, const QJsonObject &params,
+                                       Locations done) {
     const QString enc = client_.positionEncoding();
     client_.request(method, params,
                     [this, done, enc](const QJsonValue &result, const QJsonObject &error) {

@@ -63,6 +63,10 @@ struct PluginManifest;
 class BreakpointsWindow;
 class InterpreterPicker;
 class NewProjectDialog;
+class RenameDialog;
+namespace rename_ {
+struct Place;
+}
 class QBoxLayout;
 class QFrame;
 namespace projectsetup { struct Options; }
@@ -250,6 +254,9 @@ public:
     QWidget *venvBar() const;
     // Tests answer New Project and Create venv through this instead of
     // exec(): set the fields, return true for Create.
+    void setRenameDialogHandler(std::function<bool(RenameDialog *)> fn) {
+        renameHandler_ = std::move(fn);
+    }
     void setNewProjectDialogHandler(std::function<bool(NewProjectDialog *)> fn) {
         npHandler_ = std::move(fn);
     }
@@ -482,6 +489,14 @@ public:
     void goToDefinition(acedqt::EditorWidget *ed, aced::Position at);
     // Shift+F12 / Alt+F7: every use, in the References tab.
     void findReferences(acedqt::EditorWidget *ed, aced::Position at);
+    // Asks for a new name for what is at `at`, showing every place it is used.
+    void renameSymbol(acedqt::EditorWidget *ed, aced::Position at);
+    // All of them, in tabs and in files that are not open, or none: false if
+    // one has changed since it was searched, or can't be written.
+    bool applyRename(const QVector<rename_::Place> &places, const QString &from,
+                     const QString &to);
+    // ruff format, on the tab's text. Changes only the lines that differ.
+    void reformatFile(acedqt::EditorWidget *ed);
     // Opens `path` with the caret at `at`, remembering where it was so Back
     // returns there.
     acedqt::EditorWidget *jumpTo(const QString &path, aced::Position at);
@@ -791,6 +806,7 @@ private:
     QString setupRunner_;  // the runner script, written once per session
     QSet<QString> venvBarDismissed_;  // project roots, for this session
     std::function<bool(NewProjectDialog *)> npHandler_;
+    std::function<bool(RenameDialog *)> renameHandler_;
     bool runNewProjectDialog(NewProjectDialog *dlg);
     void updateVenvBar();
     void buildVenvBar(QWidget *central, QBoxLayout *layout);
@@ -815,6 +831,8 @@ private:
     QAction *evalAct_ = nullptr;
     QAction *gotoDefAct_ = nullptr;
     QAction *refsAct_ = nullptr;
+    QAction *renameAct_ = nullptr;
+    QAction *reformatAct_ = nullptr;
     QAction *backAct_ = nullptr;
     // Edit menu. Undo to Select All, Indent and Unindent show their keys but
     // never take them (see buildEditMenu()); the rest are bound to the editor

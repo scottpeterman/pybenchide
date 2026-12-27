@@ -169,6 +169,132 @@ bool duplicate(EditorWidget *ed) {
     return true;
 }
 
+namespace {
+
+// A line without what a formatter changes in it: spacing, and the kind of
+// quotes. Two lines with one key are one line, before and after.
+std::string lineKey(const std::string &line) {
+    std::string k;
+    for (char c : line)
+        if (c != ' ' && c != '\t') k += c == '\'' ? '"' : c;
+    return k;
+}
+
+// Which lines of `a` and `b` are the same line: pairs in order, as a longest
+// common subsequence. Past `kCells` the middle is one changed block, which is
+// only less precise.
+std::vector<std::pair<int, int>> commonLines(const std::vector<std::string> &a,
+                                             const std::vector<std::string> &b) {
+    constexpr size_t kCells = 16'000'000;
+    std::vector<std::pair<int, int>> out;
+    size_t head = 0, tail = 0;
+    while (head < a.size() && head < b.size() && a[head] == b[head]) ++head;
+    while (tail < a.size() - head && tail < b.size() - head &&
+           a[a.size() - 1 - tail] == b[b.size() - 1 - tail])
+        ++tail;
+    for (size_t i = 0; i < head; ++i) out.emplace_back(int(i), int(i));
+    const size_t n = a.size() - head - tail, m = b.size() - head - tail;
+    if (n && m && (n + 1) * (m + 1) <= kCells) {
+        std::vector<int> len((n + 1) * (m + 1), 0);
+        const auto at = [&](size_t i, size_t j) -> int & { return len[i * (m + 1) + j]; };
+        for (size_t i = n; i-- > 0;)
+            for (size_t j = m; j-- > 0;)
+                at(i, j) = a[head + i] == b[head + j] ? at(i + 1, j + 1) + 1
+                                                      : std::max(at(i + 1, j), at(i, j + 1));
+        for (size_t i = 0, j = 0; i < n && j < m;) {
+            if (a[head + i] == b[head + j]) {
+                out.emplace_back(int(head + i), int(head + j));
+                ++i, ++j;
+            } else if (at(i + 1, j) >= at(i, j + 1)) {
+                ++i;
+            } else {
+                ++j;
+            }
+        }
+    }
+    for (size_t i = tail; i-- > 0;)
+        out.emplace_back(int(a.size() - 1 - i), int(b.size() - 1 - i));
+    return out;
+}
+
+}  // namespace
+
+int applyText(EditorWidget *ed, const QString &text) {
+    if (!ed || ed->isReadOnly()) return 0;
+    aced::Document *doc = ed->document();
+    std::vector<std::string> from;
+    for (int r = 0; r < doc->lineCount(); ++r) from.push_back(doc->line(r));
+    const std::vector<std::string> to = aced::splitLines(text.toStdString());
+    if (from == to) return 0;
+
+    struct Hunk { int a, an, b, bn; };
+    std::vector<Hunk> hunks;
+    int a = 0, b = 0;
+    std::vector<std::string> fromKeys, toKeys;
+    for (const std::string &l : from) fromKeys.push_back(lineKey(l));
+    for (const std::string &l : to) toKeys.push_back(lineKey(l));
+    auto same = commonLines(fromKeys, toKeys);
+    same.emplace_back(int(from.size()), int(to.size()));
+    for (const auto &[i, j] : same) {
+        if (i > a || j > b) hunks.push_back({a, i - a, b, j - b});
+        // The same line, written another way.
+        if (i < int(from.size()) && from[i] != to[j]) hunks.push_back({i, 1, j, 1});
+        a = i + 1;
+        b = j + 1;
+    }
+
+    aced::Position caret = ed->cursor();
+    int shift = 0;
+    for (const Hunk &h : hunks) {
+        if (caret.row >= h.a + h.an) shift += h.bn - h.an;
+        else if (caret.row >= h.a) { shift += std::min(0, h.bn - 1 - (caret.row - h.a)); break; }
+    }
+
+    int changed = 0;
+    ed->undo()->mark();
+    for (auto h = hunks.rbegin(); h != hunks.rend(); ++h) {
+        const int pairs = std::min(h->an, h->bn);
+        changed += std::max(h->an, h->bn);
+        // Lines added or taken away, after those that are only different.
+        const int row = h->a + pairs;
+        if (h->bn > pairs) {
+            std::string more;
+            for (int i = pairs; i < h->bn; ++i) more += to[h->b + i] + "\n";
+            if (row < doc->lineCount()) {
+                doc->insert({row, 0}, more);
+            } else {
+                more.pop_back();
+                doc->insert(doc->end(), "\n" + more);
+            }
+        } else if (h->an > pairs) {
+            const int end = h->a + h->an;
+            if (end < doc->lineCount()) doc->remove({{row, 0}, {end, 0}});
+            else if (row > 0) doc->remove({{row - 1, doc->lineLength(row - 1)}, doc->end()});
+            else doc->remove({{0, 0}, doc->end()});
+        }
+        for (int i = pairs - 1; i >= 0; --i) {
+            const std::string &was = from[h->a + i], &now = to[h->b + i];
+            size_t p = 0, q = 0;
+            const size_t least = std::min(was.size(), now.size());
+            while (p < least && was[p] == now[p]) ++p;
+            while (q < least - p && was[was.size() - 1 - q] == now[now.size() - 1 - q]) ++q;
+            // Whole characters only.
+            while (p > 0 && p < was.size() && (static_cast<unsigned char>(was[p]) & 0xC0) == 0x80) --p;
+            while (p > 0 && p < now.size() && (static_cast<unsigned char>(now[p]) & 0xC0) == 0x80) --p;
+            while (q > 0 && (static_cast<unsigned char>(was[was.size() - q]) & 0xC0) == 0x80) --q;
+            const int r = h->a + i;
+            if (p + q < was.size()) doc->remove({{r, int(p)}, {r, int(was.size() - q)}});
+            if (p + q < now.size()) doc->insert({r, int(p)}, now.substr(p, now.size() - q - p));
+        }
+    }
+    ed->undo()->mark();
+    caret.row += shift;
+    ed->setCursor(doc->clamp(caret));
+    ed->setModified(true);
+    ed->viewport()->update();
+    return changed;
+}
+
 bool parseLineSpec(const QString &spec, int *row, int *column) {
     static const QRegularExpression re(QStringLiteral("^\\s*(\\d+)\\s*(?:[:,]\\s*(\\d+)\\s*)?$"));
     const auto m = re.match(spec);

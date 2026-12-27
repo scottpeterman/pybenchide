@@ -46,8 +46,9 @@ set(CMAKE_AUTORCC ON)
 # CMakeLists, which would build the editor app as well.
 #
 # PINNED TO A COMMIT, not a branch: a build has to be reproducible, and a
-# moving pin turns anyeditqt's next push into a surprise here. f1efac5 is
-# anyeditqt PR #14: Python, YAML, TOML, INI and Markdown fold properly.
+# moving pin turns anyeditqt's next push into a surprise here. e0a972f is
+# anyeditqt PR #16: highlighting leaves nested states, YAML blocks and Markdown
+# fences. Before it, PR #14: Python, YAML, TOML, INI and Markdown fold properly.
 # Before it, PR #13: no edit leaves folded lines hidden for good. Before it,
 # PR #12: Ctrl+arrow moves by word. Before it, PR #11: a language's grammar is read when it is first used. Before
 # it, PR #8: a save replaces the file whole and keeps CRLF. Before it,
@@ -59,7 +60,7 @@ set(CMAKE_AUTORCC ON)
 include(FetchContent)
 FetchContent_Declare(anyeditqt
     GIT_REPOSITORY https://github.com/scottpeterman/anyeditqt.git
-    GIT_TAG f1efac53f67286f989f5a441a810f556bf0c9ba0
+    GIT_TAG e0a972f99359023bbff8ea431aebf0fbd7894092
 )
 FetchContent_GetProperties(anyeditqt)
 if(NOT anyeditqt_POPULATED)
@@ -140,6 +141,9 @@ add_library(pybenchide_lib STATIC
     src/mainwindow_editors.cpp
     src/mainwindow_find.cpp
     src/mainwindow_language.cpp
+    src/mainwindow_refactor.cpp
+    src/rename.cpp
+    src/rename.h
     src/mainwindow_panel.cpp
     src/mainwindow_project.cpp
     src/mainwindow_runs.cpp
@@ -375,6 +379,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_packages.cpp
         tests/test_structure.cpp
         tests/test_lint.cpp
+        tests/test_refactor.cpp
         tests/test_jsonrpc.cpp
         tests/test_pluginclient.cpp
         tests/test_plugintab.cpp

@@ -394,22 +394,38 @@ TEST(find_window_keys_are_bound_on_the_editor_tabs_and_the_bar) {
 
 // Two live actions on one key: Qt fires neither and reports an ambiguous
 // shortcut, so the key silently does nothing. Display-only menu entries (a
-// WidgetShortcut on a menu-only action) can never fire and don't count.
+// WidgetShortcut on a menu-only action) can never fire and don't count, and
+// nor do two that are live in different places: Shift+F6 renames a file in the
+// project tree and a name in an editor.
 TEST(no_two_live_actions_share_a_key) {
     MainWindow w;
-    std::map<QString, QStringList> owners;
+    struct Owner { QString name; QWidgetList where; };  // nowhere given: the whole window
+    std::map<QString, QVector<Owner>> owners;
     for (QAction *a : w.findChildren<QAction *>()) {
-        bool displayOnly = a->shortcutContext() == Qt::WidgetShortcut;
-        for (QObject *o : a->associatedObjects())
-            if (!qobject_cast<QMenu *>(o)) displayOnly = false;
-        if (displayOnly) continue;
-        for (const QKeySequence &k : a->shortcuts())
-            owners[k.toString()] << (a->objectName().isEmpty() ? a->text() : a->objectName());
+        const auto context = a->shortcutContext();
+        const bool scoped =
+            context == Qt::WidgetShortcut || context == Qt::WidgetWithChildrenShortcut;
+        Owner o{a->objectName().isEmpty() ? a->text() : a->objectName(), {}};
+        for (QObject *at : a->associatedObjects())
+            if (auto *widget = qobject_cast<QWidget *>(at); widget && !qobject_cast<QMenu *>(at))
+                o.where << widget;
+        if (context == Qt::WidgetShortcut && o.where.isEmpty()) continue;
+        if (!scoped) o.where.clear();
+        for (const QKeySequence &k : a->shortcuts()) owners[k.toString()] << o;
     }
-    for (const auto &[key, names] : owners) {
-        if (names.size() > 1) {
-            std::fprintf(stderr, "    %s: %s\n", qUtf8Printable(key), qUtf8Printable(names.join(", ")));
-            CHECK(false);
-        }
-    }
+    const auto meet = [](const Owner &a, const Owner &b) {
+        if (a.where.isEmpty() || b.where.isEmpty()) return true;
+        for (QWidget *x : a.where)
+            for (QWidget *y : b.where)
+                if (x == y || x->isAncestorOf(y) || y->isAncestorOf(x)) return true;
+        return false;
+    };
+    for (const auto &[key, list] : owners)
+        for (int i = 0; i < list.size(); ++i)
+            for (int k = i + 1; k < list.size(); ++k)
+                if (meet(list[i], list[k])) {
+                    std::fprintf(stderr, "    %s: %s, %s\n", qUtf8Printable(key),
+                                 qUtf8Printable(list[i].name), qUtf8Printable(list[k].name));
+                    CHECK(false);
+                }
 }
