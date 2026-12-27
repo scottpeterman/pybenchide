@@ -2,7 +2,7 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased
+## 0.11.0 (2026-12-27)
 
 - **Folding.** View → Folding has Fold, Unfold, Fold All and Unfold All, and closed folds are remembered with the project. Python folds a multi-line `def` from its first line, and imports, calls and docstrings as well. YAML, TOML, INI and Markdown now fold.
 - **Move and select by word** with Ctrl+arrow and Ctrl+Shift+arrow, or Option on a Mac. Cmd+arrow on a Mac goes to the start or end of the line.
