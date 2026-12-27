@@ -738,6 +738,10 @@ void MainWindow::buildEditMenu() {
     findInFilesAct_ = edit->addAction(tr("Find in Fi&les..."), this, [this] { showFindInFiles(); });
     findInFilesAct_->setObjectName("findInFiles");
     findInFilesAct_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
+    replaceInFilesAct_ = edit->addAction(tr("Replace in F&iles..."), this,
+                                         [this] { showFindInFiles(true); });
+    replaceInFilesAct_->setObjectName("replaceInFiles");
+    replaceInFilesAct_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
     edit->addSeparator();
     // PyCharm's: Cmd+L on a Mac, Ctrl+G elsewhere (also VS Code's).
 #ifdef Q_OS_MACOS

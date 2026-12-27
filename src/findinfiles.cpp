@@ -50,17 +50,25 @@ QStringList maskPatterns(const QString &mask) {
     return mask.split(sep, Qt::SkipEmptyParts);
 }
 
-QString shownLine(const std::string &raw, int column) {
+// `column` comes in as the match's column in bytes and goes out as its place in
+// what is returned, or -1 if it starts in the blanks that are left out.
+QString shownLine(const std::string &raw, int *column) {
     std::string line = raw;
     if (!line.empty() && line.back() == '\r') line.pop_back();
     QString text = QString::fromUtf8(line.data(), qsizetype(line.size()));
-    if (text.size() <= kShownChars) return text.trimmed();
-    const int at = int(QString::fromUtf8(line.data(), qsizetype(std::min<size_t>(column, line.size()))).size());
+    const int at = int(QString::fromUtf8(line.data(), qsizetype(std::min<size_t>(*column, line.size()))).size());
+    const auto trimmed = [&](const QString &s, int place) {
+        int lead = 0;
+        while (lead < s.size() && s[lead].isSpace()) ++lead;
+        *column = place >= lead ? place - lead : -1;
+        return s.trimmed();
+    };
+    if (text.size() <= kShownChars) return trimmed(text, at);
     const int from = std::max(0, at - kLeadChars);
     QString cut = text.mid(from, kShownChars);
     if (from > 0) cut.prepend(QChar(0x2026));
     if (from + kShownChars < text.size()) cut.append(QChar(0x2026));
-    return cut.trimmed();
+    return trimmed(cut, at - from + (from > 0 ? 1 : 0));
 }
 
 }  // namespace
@@ -124,7 +132,10 @@ Result search(const QString &root, const QStringList &exclude, const Query &q,
                 ++r.skippedBinary;
                 continue;
             }
-            text.assign(bytes.constData(), size_t(bytes.size()));
+            // Without a byte order mark, as the editor reads it: columns on the
+            // first line are counted from the text.
+            const int skip = bytes.startsWith("\xEF\xBB\xBF") ? 3 : 0;
+            text.assign(bytes.constData() + skip, size_t(bytes.size() - skip));
         }
         ++r.searched;
         const aced::Document doc(text);
@@ -145,7 +156,10 @@ Result search(const QString &root, const QStringList &exclude, const Query &q,
             h.row = m.start.row;
             h.column = m.start.column;
             h.length = m.end.row == m.start.row ? m.end.column - m.start.column : 0;
-            h.line = shownLine(doc.line(m.start.row), m.start.column);
+            h.shownAt = m.start.column;
+            h.line = shownLine(doc.line(m.start.row), &h.shownAt);
+            if (h.length) h.text = QByteArray::fromStdString(doc.textInRange(m));
+            h.shownLength = int(QString::fromUtf8(h.text).size());
             fh.hits.push_back(h);
             ++r.matches;
         }
@@ -219,6 +233,24 @@ FindInFilesPanel::FindInFilesPanel(QWidget *parent) : QWidget(parent) {
     row->addWidget(status_, 2);
     outer->addLayout(row);
 
+    replaceRow_ = new QWidget(this);
+    auto *second = new QHBoxLayout(replaceRow_);
+    second->setContentsMargins(0, 0, 0, 0);
+    second->setSpacing(6);
+    replace_ = new QLineEdit(replaceRow_);
+    replace_->setObjectName("replaceInFilesText");
+    replace_->setPlaceholderText(tr("Replace with (empty deletes)"));
+    replace_->setClearButtonEnabled(true);
+    replaceGo_ = new QPushButton(tr("Replace"), replaceRow_);
+    replaceGo_->setObjectName("replaceInFilesGo");
+    replaceNote_ = new QLabel(replaceRow_);
+    replaceNote_->setObjectName("replaceInFilesNote");
+    second->addWidget(replace_, 3);
+    second->addWidget(replaceGo_);
+    second->addWidget(replaceNote_, 3);
+    replaceRow_->hide();
+    outer->addWidget(replaceRow_);
+
     tree_ = new QTreeWidget(this);
     tree_->setObjectName("findInFilesResults");
     tree_->setColumnCount(2);
@@ -239,6 +271,21 @@ FindInFilesPanel::FindInFilesPanel(QWidget *parent) : QWidget(parent) {
                                              last_.searched > 0))
                 start();
         });
+    // Not on Return in the field: that is one key from changing every file.
+    connect(replaceGo_, &QPushButton::clicked, this,
+            [this] { emit replaceRequested(ticked(), replace_->text()); });
+    replaceTimer_.setSingleShot(true);
+    replaceTimer_.setInterval(150);
+    connect(&replaceTimer_, &QTimer::timeout, this, &FindInFilesPanel::showReplacements);
+    connect(replace_, &QLineEdit::textChanged, &replaceTimer_, qOverload<>(&QTimer::start));
+    // A file's tick changes all of its lines', each with its own signal: count
+    // once they are done.
+    tickTimer_.setSingleShot(true);
+    tickTimer_.setInterval(0);
+    connect(&tickTimer_, &QTimer::timeout, this, &FindInFilesPanel::updateReplaceButton);
+    connect(tree_, &QTreeWidget::itemChanged, &tickTimer_, qOverload<>(&QTimer::start));
+    for (QLineEdit *e : {find_, mask_})
+        connect(e, &QLineEdit::textChanged, this, &FindInFilesPanel::updateReplaceButton);
     connect(tree_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *it) {
         const QString path = it->data(0, findfiles::kPathRole).toString();
         if (path.isEmpty()) return;
@@ -263,6 +310,73 @@ void FindInFilesPanel::setResultFont(const QFont &f) {
         QTreeWidgetItem *file = tree_->topLevelItem(i);
         for (int j = 0; j < file->childCount(); ++j) file->child(j)->setFont(1, f);
     }
+}
+
+void FindInFilesPanel::setReplaceVisible(bool on) {
+    replacing_ = on;
+    replaceRow_->setVisible(on);
+    tree_->setColumnCount(on ? 3 : 2);
+    if (on) {
+        tree_->setHeaderLabels({tr("Where"), tr("Line"), tr("Becomes")});
+        tree_->header()->resizeSection(1, std::max(320, (tree_->viewport()->width() - 260) / 2));
+    }
+    showReplacements();
+}
+
+void FindInFilesPanel::showReplacements() {
+    const QSignalBlocker quiet(tree_);
+    const QString to = replace_->text();
+    for (int i = 0; i < tree_->topLevelItemCount() && i < last_.files.size(); ++i) {
+        QTreeWidgetItem *file = tree_->topLevelItem(i);
+        file->setFlags(replacing_ ? file->flags() | Qt::ItemIsAutoTristate | Qt::ItemIsUserCheckable
+                                  : file->flags() & ~(Qt::ItemIsAutoTristate | Qt::ItemIsUserCheckable));
+        for (int j = 0; j < file->childCount(); ++j) {
+            QTreeWidgetItem *line = file->child(j);
+            const findfiles::Hit &h = last_.files[i].hits[j];
+            if (!replacing_) {
+                line->setData(0, Qt::CheckStateRole, QVariant());
+                continue;
+            }
+            if (h.text.isEmpty()) continue;  // matched nothing: nothing to replace
+            line->setFlags(line->flags() | Qt::ItemIsUserCheckable);
+            if (!line->data(0, Qt::CheckStateRole).isValid()) line->setCheckState(0, Qt::Checked);
+            if (h.shownAt >= 0)
+                line->setText(2, h.line.left(h.shownAt) + to + h.line.mid(h.shownAt + h.shownLength));
+            if (resultFont_ != QFont()) line->setFont(2, resultFont_);
+        }
+        if (!replacing_) file->setData(0, Qt::CheckStateRole, QVariant());
+    }
+    updateReplaceButton();
+}
+
+QVector<findfiles::FileHits> FindInFilesPanel::ticked() const {
+    QVector<findfiles::FileHits> out;
+    for (int i = 0; replacing_ && i < tree_->topLevelItemCount() && i < last_.files.size(); ++i) {
+        QTreeWidgetItem *file = tree_->topLevelItem(i);
+        findfiles::FileHits f{last_.files[i].path, {}};
+        for (int j = 0; j < file->childCount(); ++j)
+            if (file->child(j)->data(0, Qt::CheckStateRole).toInt() == Qt::Checked)
+                f.hits.append(last_.files[i].hits[j]);
+        if (!f.hits.isEmpty()) out.append(f);
+    }
+    return out;
+}
+
+void FindInFilesPanel::updateReplaceButton() {
+    if (!replacing_) return;
+    int n = 0;
+    for (const auto &f : ticked()) n += int(f.hits.size());
+    const findfiles::Query q = query();
+    const bool current = q.text == searched_.text && q.mask == searched_.mask &&
+                         q.caseSensitive == searched_.caseSensitive &&
+                         q.wholeWord == searched_.wholeWord && q.regex == searched_.regex;
+    replaceGo_->setText(n && current ? tr("Replace %L1").arg(n) : tr("Replace"));
+    replaceGo_->setEnabled(n > 0 && current && !searching_);
+    replaceNote_->setText(!current && !searching_ && !last_.files.isEmpty()
+                              ? tr("Press Find again: the search has changed")
+                          : last_.truncated && n
+                              ? tr("Only the matches listed. There are more after these")
+                              : QString());
 }
 
 void FindInFilesPanel::setSearchText(const QString &text) { find_->setText(text); }
@@ -313,7 +427,10 @@ bool FindInFilesPanel::start() {
     const int gen = ++generation_;
     cancel_ = std::make_shared<std::atomic<bool>>(false);
     searching_ = true;
+    searched_ = q;
     tree_->clear();
+    last_.files.clear();
+    updateReplaceButton();
     setStatus(tr("Searching..."));
 
     const QHash<QString, QString> texts = openTexts_ ? openTexts_() : QHash<QString, QString>();
@@ -361,5 +478,6 @@ void FindInFilesPanel::showResult(const findfiles::Result &r, int generation) {
         file->setExpanded(true);
     }
     setStatus(findfiles::summary(r));
+    showReplacements();
     emit finished();
 }

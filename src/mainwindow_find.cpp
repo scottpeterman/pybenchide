@@ -49,7 +49,7 @@ void MainWindow::showGoToFile() {
     goToFile_->open(root, project_ ? project_->exclude : Project::defaultExcludes(), recent);
 }
 
-void MainWindow::showFindInFiles() {
+void MainWindow::showFindInFiles(bool replace) {
     if (!findFiles_) {
         findFiles_ = new FindInFilesPanel(this);
         findFiles_->hide();
@@ -68,6 +68,8 @@ void MainWindow::showFindInFiles() {
                     if (ed && length > 0)
                         ed->setSelection({{row, column}, {row, column + length}});
                 });
+        connect(findFiles_, &FindInFilesPanel::replaceRequested, this,
+                &MainWindow::replaceInFiles);
         // Escape in the tab goes back to the editor, as it does from the find bar.
         auto *esc = new QShortcut(QKeySequence(Qt::Key_Escape), findFiles_);
         esc->setContext(Qt::WidgetWithChildrenShortcut);
@@ -75,6 +77,7 @@ void MainWindow::showFindInFiles() {
             if (EditorWidget *ed = currentEditor()) ed->setFocus();
         });
     }
+    findFiles_->setReplaceVisible(replace);
     findFiles_->setScope(searchRoot(),
                          project_ ? project_->exclude : Project::defaultExcludes());
     if (panel_->indexOf(findFiles_) < 0) panel_->addTab(findFiles_, tr("Find"));

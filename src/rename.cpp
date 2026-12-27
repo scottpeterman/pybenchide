@@ -20,6 +20,7 @@
 
 #include "aced/document.h"
 #include "acedqt/editorwidget.h"
+#include "filereplace.h"
 
 using acedqt::EditorWidget;
 
@@ -91,25 +92,17 @@ bool isLocal(const QStringList &lines, aced::Position at) {
 
 bool replaceAll(QByteArray *text, const QVector<aced::Position> &at, const QByteArray &from,
                 const QByteArray &to) {
-    QVector<int> starts{0};
-    for (int i = 0; i < text->size(); ++i)
-        if (text->at(i) == '\n') starts.append(i + 1);
+    QVector<filereplace::Spot> spots;
+    for (const aced::Position &p : at) spots.append({p, from});
+    // The whole name, not the start of a longer one.
     const int bom = text->startsWith("\xEF\xBB\xBF") ? 3 : 0;
-    QVector<int> offsets;
-    for (const aced::Position &p : at) {
-        if (p.row < 0 || p.row >= starts.size()) return false;
-        int o = starts[p.row] + p.column;
-        // Columns are counted without the mark an editor may have put first.
-        if (p.row == 0) o += bom;
-        if (text->mid(o, from.size()) != from) return false;
-        if (o > 0 && isNameByte(text->at(o - 1)) && !(bom && o == bom)) return false;
-        if (o + from.size() < text->size() && isNameByte(text->at(o + from.size()))) return false;
-        offsets.append(o);
+    for (int o : filereplace::offsets(*text, spots)) {
+        if (o < 0) return false;
+        if (o > bom && isNameByte(text->at(o - 1))) return false;
+        const int end = o + int(from.size());
+        if (end < text->size() && isNameByte(text->at(end))) return false;
     }
-    std::sort(offsets.begin(), offsets.end());
-    offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
-    for (int i = offsets.size() - 1; i >= 0; --i) text->replace(offsets[i], from.size(), to);
-    return true;
+    return filereplace::replace(text, spots, to);
 }
 
 }  // namespace rename_
