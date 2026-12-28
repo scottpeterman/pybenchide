@@ -366,6 +366,8 @@ public:
     // Points added to settings.json's editor font size, by View > Zoom.
     int editorZoom() const { return editorZoom_; }
     void setEditorZoom(int points);
+    // View > Zoom: 1 in, -1 out, 0 back. A plugin's picture has its own.
+    void zoomCurrent(int by);
     void showGoToFile();
 
     // --- plugins (src/mainwindow_plugins.cpp, docs/PLUGINS.md) --------------

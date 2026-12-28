@@ -1,0 +1,13 @@
+{
+  "id": "mermaid",
+  "name": "Mermaid",
+  "version": "0.1.0",
+  "description": "Look at Mermaid diagrams, in .mmd files and in Markdown",
+  "protocol": 1,
+  "pybenchide": ">=0.13.0",
+  "main": "main.py",
+  "opens": ["*.mmd", "*.mermaid", "*.md", "*.markdown"],
+  "python": ">=3.10",
+  "requires": ["pynaiad>=0.2.2,<0.3"],
+  "homepage": "https://github.com/scottpeterman/pybenchide"
+}

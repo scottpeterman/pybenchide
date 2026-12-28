@@ -26,6 +26,7 @@
 #include "pluginmanifest.h"
 
 class PluginDocument;
+class PluginImage;
 class PluginTable;
 class QBoxLayout;
 class QFrame;
@@ -79,6 +80,8 @@ public:
     void openFile(const QString &path);
     // The document a find is for: the one with the focus, or the only one.
     PluginDocument *document() const;
+    // And the picture that View > Zoom is for.
+    PluginImage *image() const;
     // Something would be lost by closing now: it says so, or it is working.
     bool isBusy() const { return busy_ || !active_.isEmpty(); }
     // Whether the tab should look busy: not for work too short to stop.
@@ -145,6 +148,7 @@ private:
     QWidget *buildTable(const QString &id);
     QWidget *buildTerminal(const QString &id);
     QWidget *buildDocument(const QString &id);
+    QWidget *buildImage(const QString &id);
     void sendFile();
     void terminalOutput(const QJsonObject &params);
     void updatePart(const QString &id, const QJsonObject &props);

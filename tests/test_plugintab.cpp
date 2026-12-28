@@ -35,6 +35,7 @@
 #include "debugsession.h"
 #include "mainwindow.h"
 #include "plugindocument.h"
+#include "pluginimage.h"
 #include "pluginsetupdialog.h"
 #include "plugintab.h"
 #include "plugintable.h"
@@ -725,6 +726,179 @@ TEST(markdown_plugin_screenshot) {
     pump(300);
     t.w.grab().save(shot + "-plugin-markdown-end.png");
     CHECK(doc->savePdf(shot + "-plugin-markdown.pdf"));
+}
+
+TEST(plugintab_a_picture_is_fitted_zoomed_and_dragged) {
+    PluginImage v;
+    v.setFrameShape(QFrame::NoFrame);
+    v.resize(400, 300);
+    v.setText("Nothing yet");
+    v.show();
+    pump(20);
+    CHECK(v.message() == "Nothing yet");
+    const QTemporaryDir tmp;
+    // Red on the left, blue on the right.
+    QImage two(800, 200, QImage::Format_RGB32);
+    two.fill(Qt::red);
+    for (int y = 0; y < 200; ++y)
+        for (int x = 400; x < 800; ++x) two.setPixelColor(x, y, Qt::blue);
+    CHECK(two.save(tmp.filePath("two.png")));
+    int told = 0;
+    double zoom = 0, dots = 0;
+    bool fitted = false;
+    QObject::connect(&v, &PluginImage::zoomed, [&](double z, bool f, double d) {
+        ++told;
+        zoom = z;
+        fitted = f;
+        dots = d;
+    });
+    const auto at = [&v](int x, int y) { return v.viewport()->grab().toImage().pixelColor(x, y); };
+    v.setSource(tmp.filePath("two.png"));
+    CHECK(v.isFitted());
+    CHECK_EQ(v.zoom(), 0.5);
+    CHECK(waitFor([&] { return told == 1; }, 2000));
+    CHECK(zoom == 0.5 && fitted && dots == 0.5);
+    CHECK(v.pictureRect() == QRectF(0, 100, 400, 100));
+    CHECK(at(10, 150) == QColor(Qt::red) && at(390, 150) == QColor(Qt::blue));
+    CHECK(at(10, 20) != QColor(Qt::red));
+    // The tab narrower: it still fits.
+    v.resize(200, 300);
+    CHECK(waitFor([&] { return zoom == 0.25; }, 2000));
+    v.resize(400, 300);
+    // What is under the pointer stays there: here, where the colours meet.
+    v.zoomBy(4, QPointF(200, 150));
+    CHECK(!v.isFitted());
+    CHECK_EQ(v.zoom(), 2.0);
+    CHECK(at(190, 150) == QColor(Qt::red) && at(210, 150) == QColor(Qt::blue));
+    // Drawn again with more dots, it is the same picture at the same place.
+    CHECK(waitFor([&] { return zoom == 2.0; }, 2000));
+    const int before = told;
+    CHECK(two.scaled(1600, 400).save(tmp.filePath("sharp.png")));
+    v.setSource(tmp.filePath("sharp.png"), QSizeF(800, 200));
+    CHECK_EQ(v.zoom(), 2.0);
+    CHECK(at(190, 150) == QColor(Qt::red) && at(210, 150) == QColor(Qt::blue));
+    pump(300);
+    CHECK_EQ(told, before);  // or plugins would draw forever
+    // Dragged.
+    const auto mouse = [&](QEvent::Type type, const QPointF &p, Qt::MouseButton b) {
+        QMouseEvent e(type, p, v.viewport()->mapToGlobal(p), b, b, Qt::NoModifier);
+        QCoreApplication::sendEvent(v.viewport(), &e);
+    };
+    mouse(QEvent::MouseButtonPress, {200, 150}, Qt::LeftButton);
+    mouse(QEvent::MouseMove, {300, 150}, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, {300, 150}, Qt::LeftButton);
+    CHECK(at(290, 150) == QColor(Qt::red) && at(310, 150) == QColor(Qt::blue));
+    mouse(QEvent::MouseButtonDblClick, {200, 150}, Qt::LeftButton);
+    CHECK(v.isFitted());
+    mouse(QEvent::MouseButtonDblClick, {200, 150}, Qt::LeftButton);
+    CHECK(!v.isFitted() && v.zoom() == 1.0);
+    // Within bounds, whatever is asked.
+    for (int i = 0; i < 100; ++i) v.zoomIn();
+    CHECK(v.zoom() <= 32);
+    v.viewport()->grab();
+    for (int i = 0; i < 200; ++i) v.zoomOut();
+    CHECK(v.zoom() > 0);
+    v.setZoom(0);
+    CHECK(v.zoom() > 0);
+    // What it is counts, and not what it is called.
+    CHECK(two.save(tmp.filePath("photo.png"), "JPG"));
+    v.setSource(tmp.filePath("photo.png"));
+    CHECK(v.size100() == QSizeF(800, 200));
+    // Not a picture, not there, and another machine's.
+    put(tmp.filePath("no.png"), "text");
+    v.setSource(tmp.filePath("no.png"));
+    CHECK(v.image().isNull());
+    v.setSource("//server/share/x.png");
+    CHECK(v.image().isNull());
+    v.setSource("");
+    CHECK(v.message() == "Nothing yet");
+    v.viewport()->grab();
+}
+
+TEST(plugintab_a_plugins_picture_and_view_zoom) {
+    Own own(R"PY(
+import struct, zlib
+
+def png(w, h):
+    def chunk(k, d):
+        return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + b"\x80" * w) * h)) + chunk(b"IEND", b""))
+
+@plugin.on_start
+def start(ctx):
+    path = ctx.data_dir / "p.png"
+    path.write_bytes(png(3000, 1500))
+    ctx.show(column(label("", id="said"), image("p", text="none")))
+    ctx.update("p", path=str(path), size=[1500, 750], zoom="fit")
+
+@plugin.on("p", "zoom")
+def zoomed(ctx, event):
+    ctx.update("said", text=f"{event.zoom:.2f} {event.fit} {event.dots:.2f}")
+)PY");
+    Window t;
+    t.w.resize(1000, 700);
+    if (!t.open(own.dir.path(), "own")) { CHECK(false); return; }
+    auto *p = t.part<PluginImage>("p");
+    auto *said = t.part<QLabel>("said");
+    CHECK(waitFor([&] { return said->text().contains("True"); }, 10000));
+    CHECK(p->size100() == QSizeF(1500, 750));
+    const double fitted = p->zoom();
+    CHECK(fitted < 1);
+    // View > Zoom is the picture's, and not the editor's font.
+    const int font = t.w.editorZoom();
+    t.w.findChild<QAction *>("zoomIn")->trigger();
+    CHECK(p->zoom() > fitted);
+    CHECK_EQ(t.w.editorZoom(), font);
+    t.w.findChild<QAction *>("zoomReset")->trigger();
+    CHECK(waitFor([&] { return said->text() == "1.00 False 1.00"; }, 5000));
+}
+
+// Pictures of the two plugins that have an `image`, with their packages from
+// PyPI, on what tests/fixtures/pictures holds.
+TEST(image_plugins_screenshot) {
+    const QString shot = qEnvironmentVariable("PYBENCHIDE_SHOT");
+    if (shot.isEmpty()) return;
+    QTemporaryDir dir;
+    const QString r = QFileInfo(dir.path()).canonicalFilePath() + "/diagrams";
+    QDir().mkpath(r);
+    for (const QFileInfo &f : QDir(fixture("pictures")).entryInfoList(QDir::Files))
+        CHECK(QFile::copy(f.filePath(), r + "/" + f.fileName()));
+    Window t;
+    t.w.resize(1200, 800);
+    CHECK(t.w.openProject(r));
+    t.w.pythonField()->setText(testPython());
+    for (QDockWidget *d : t.w.findChildren<QDockWidget *>()) d->hide();
+    const auto open = [&](const QString &id, const QString &file) {
+        for (PluginTab *opened : t.w.pluginTabs()) delete opened;
+        QString why;
+        CHECK(t.w.linkPlugin(QStringLiteral(PYBENCHIDE_PLUGINS "/") + id, &why));
+        if (!t.w.openPlugin(id) && t.w.pluginSetupDialog()) {
+            QPushButton *go = t.w.pluginSetupDialog()->goButton();
+            CHECK(waitFor([&] { return go->isEnabled(); }, 30000));
+            go->click();
+            CHECK(waitFor([&] { return !t.w.pluginTabs().isEmpty(); }, 120000));
+        }
+        for (PluginTab *opened : t.w.pluginTabs()) delete opened;
+        t.tab = t.w.openInPlugin(id, r + "/" + file);
+        CHECK(t.tab && t.ready());
+        CHECK(waitFor([&] { return t.tab->status().contains('%') && !t.tab->isBusy(); }, 20000));
+    };
+    const auto save = [&](const char *name) {
+        pump(700);
+        t.w.grab().save(shot + "-plugin-" + name + ".png");
+    };
+    open("mermaid", "network.md");
+    for (const bool dark : {true, false}) {
+        t.w.setAppearance(dark ? appearance::Mode::Dark : appearance::Mode::Light);
+        save(dark ? "mermaid" : "mermaid-light");
+    }
+    t.part<PluginImage>("picture")->setZoom(3);
+    save("mermaid-zoomed");
+    open("images", "rack.svg");
+    save("images");
+    t.part<PluginImage>("picture")->setZoom(4);
+    save("images-zoomed");
 }
 
 TEST(plugintab_linking) {

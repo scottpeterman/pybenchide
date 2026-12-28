@@ -94,6 +94,16 @@ def document(id, blocks=None):
     return _part("document", id, blocks=blocks)
 
 
+def image(id, path=None, size=None, zoom="fit", text=None):
+    """A picture that can be zoomed and dragged. `path` is a file on this
+    machine. `size`, (width, height), is what it is at 100%, for one that was
+    drawn with more dots than that; it goes with the path, each time. `zoom` is
+    "fit" or a number, and `text` is shown while there is no picture. Without a
+    new `zoom`, ctx.update(id, path=...) stays at the place being looked at."""
+    return _part("image", id, path=None if path is None else str(path),
+                 size=None if size is None else list(size), zoom=zoom, text=text)
+
+
 def check_screen(part):
     """Raises ValueError for two parts with one id."""
     seen = set()

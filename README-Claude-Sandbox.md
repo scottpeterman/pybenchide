@@ -10,6 +10,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y cmake qt6-base-dev
 python3 -m pip install --break-system-packages debugpy jedi-language-server ruff
 python3 -m pip install --break-system-packages "paramiko==4.0.0" "cryptography>=42,<52" "PyYAML>=6"
 python3 -m pip install --break-system-packages "markdown-it-py[linkify]>=3,<5"
+python3 -m pip install --break-system-packages "resvg_py>=0.6,<0.7" "pynaiad>=0.2.2,<0.3"
 ```
 
 `qt6-base-dev` includes QtNetwork and the offscreen platform plugin. If `apt-get update` reports a 403 from a third-party repo (nodesource on this image), ignore it. The Ubuntu archives are the ones that matter.
@@ -30,7 +31,7 @@ Run the binary directly to see the case count that ctest hides on success:
 ./build/pybenchide_tests
 ```
 
-Expected output: `454 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
+Expected output: `485 cases, 0 failures`. Pass a substring to run a subset, for example `./build/pybenchide_tests session`. `PYBENCHIDE_TIMES=1` prints each case's time, to find a slow one.
 
 ## 3. Looking at the window
 
@@ -59,6 +60,7 @@ PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x100
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests settings_dialog_screenshot
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1400x900x24" ./build/pybenchide_tests fileops_screenshot
 PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests markdown_plugin_screenshot
+PYBENCHIDE_SHOT=/tmp/shot QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" ./build/pybenchide_tests image_plugins_screenshot
 ```
 
 The README's images come from three cases, run under Xvfb with the real xcb platform so fonts render as on a desktop and the shots can include tooltips, the completion list and separate dialogs (they grab the screen, not the window):

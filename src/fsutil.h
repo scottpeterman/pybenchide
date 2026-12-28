@@ -73,6 +73,10 @@ bool looksBinary(const QByteArray &head);
 // The file at path is binary: by its extension for the kinds that can go
 // 8 KB without a NUL (a PDF) or be empty, otherwise by its first bytes.
 bool isBinaryFile(const QString &path);
+
+// A file here, by its full path. A Windows share is another machine, which
+// only looking at would send the user's name to.
+bool isLocalFilePath(const QString &path);
 // Opening it with the system runs it: .exe, .bat, .app and so on.
 bool isProgram(const QString &path);
 

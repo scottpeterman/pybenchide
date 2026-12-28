@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.12.0 LANGUAGES C CXX)
+project(pybenchide VERSION 0.13.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -237,6 +237,8 @@ add_library(pybenchide_lib STATIC
     src/pluginsetupdialog.h
     src/plugindocument.cpp
     src/plugindocument.h
+    src/pluginimage.cpp
+    src/pluginimage.h
     src/pluginstore.cpp
     src/pluginstore.h
     src/plugintab.cpp

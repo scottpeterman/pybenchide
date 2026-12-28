@@ -65,6 +65,11 @@ bool looksBinary(const QByteArray &head) {
     return head.left(kBinarySniffBytes).contains('\0');
 }
 
+bool isLocalFilePath(const QString &path) {
+    return !path.startsWith(QLatin1String("//")) && !path.startsWith(QLatin1String("\\\\")) &&
+           !path.startsWith(QLatin1Char(':')) && QDir::isAbsolutePath(path);
+}
+
 bool isBinaryFile(const QString &path) {
     static const QStringList kinds{
         "pdf",  "png",  "jpg",  "jpeg",  "gif",    "webp",    "bmp",  "tif",  "tiff", "ico",
