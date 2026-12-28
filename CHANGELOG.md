@@ -2,7 +2,12 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## 0.13.0 (unreleased)
+## 0.13.1 (unreleased)
+
+- **Fixed: Add from Zip and Add from Folder crashed on macOS,** for any plugin, in a build with Qt 6.11.0 or 6.11.1. Those crash on recent macOS when an app sets a wait cursor, which only these two did. They no longer do.
+- `bundle-mac.sh` warns when it is about to put one of those Qt versions in the app.
+
+## 0.13.0 (2026-12-28)
 
 - **New plugin: Images 0.1.0.** PNG, JPEG, GIF and SVG pictures in a tab: fit, zoom, drag, and the others in the folder.
 - **New plugin: Mermaid 0.1.0.** Diagrams from `.mmd` files and Markdown, drawn without a browser. It follows the file as it is saved, says which line is wrong, and exports SVG and PNG.

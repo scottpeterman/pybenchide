@@ -193,10 +193,10 @@ PluginSetupDialog *MainWindow::addPlugin(const QString &from, QString *error) {
 void MainWindow::addPluginFrom(const QString &path) {
     if (path.isEmpty()) return;
     QString error;
-    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-    PluginSetupDialog *d = addPlugin(path, &error);
-    QGuiApplication::restoreOverrideCursor();
-    if (d) return;
+    // No wait cursor. macOS has none of its own, so Qt makes it from a picture,
+    // and Qt 6.11.0 and 6.11.1 crash in that on recent macOS (QTBUG-147602).
+    // The same goes for Qt::SizeAllCursor and a cursor made from a pixmap.
+    if (addPlugin(path, &error)) return;
     QMessageBox box(QMessageBox::Warning, tr("Add Plugin"), error, QMessageBox::Ok, this);
     box.setTextFormat(Qt::PlainText);
     box.exec();
