@@ -4,7 +4,7 @@
 
 A plugin is a separate Python program that shows itself in a tab. pybenchide starts it when its tab opens, draws what it describes, and stops it when the tab closes. Plugins are optional: pybenchide is complete with none installed.
 
-- [Using the plugins](#using-the-plugins): SQL Bench, SSH, SFTP and Markdown
+- [Using the plugins](#using-the-plugins): SQL Bench, SSH, SFTP, Markdown, Images and Mermaid
 - [Adding and removing](#adding-and-removing)
 - [Writing a plugin](#writing-a-plugin): a working one in 35 lines, then testing and sharing it
 - [The Python module](#the-python-module), [parts](#parts-and-their-events) and [`plugin.json`](#on-disk): the reference
@@ -61,6 +61,26 @@ For old gear, check **Allow legacy ciphers** in New or Defaults, choose **Connec
 - Files over 2 MB aren't taken.
 
 ![Markdown: a made-up switch upgrade, with its contents](../screenshots/pybenchide-plugin-markdown.png)
+
+**Images** (`plugins/images`) shows PNG, JPEG, GIF and SVG pictures. It needs resvg_py, which draws the SVGs, and pybenchide 0.13.0.
+
+- Right-click a picture in the project tree and choose **Open in Images**. In Settings → File Types, `*.png` and the others can be set to open there with a double click.
+- Ctrl and the wheel (Cmd on a Mac), a pinch on a Mac's trackpad, or View → Zoom, zooms. Dragging moves the picture, and a double click goes between all of it and 100%. **Copy Picture** is on the right-click menu.
+- **Previous** and **Next** go through the pictures of its folder.
+- A file that changes is shown again, at the same place. An SVG is drawn again as it is zoomed, so it stays sharp.
+- Text that an SVG has as HTML (`foreignObject`) is not drawn, and the line below says so. The SVGs that Mermaid's own tools write have theirs that way.
+- Of an animated GIF, the first picture is shown.
+
+**Mermaid** (`plugins/mermaid`) shows Mermaid diagrams, from `.mmd` and `.mermaid` files and from the ` ```mermaid ` blocks of a Markdown file. It needs pynaiad, a port of Mermaid to Rust, and pybenchide 0.13.0. There is no browser in it, and nothing is sent anywhere.
+
+- Right-click a file and choose **Open in Mermaid**. With several diagrams in it, they are listed at the left by the heading they are under.
+- **Edit** opens the file in the editor at the diagram. What is saved there shows a second later. If it can't be drawn, the last picture stays, the line below says which line is wrong, and **Edit** goes to that line.
+- Zooming and dragging are as in Images.
+- **Export** writes an `.svg` or `.png`, in the light colours.
+- It is not Mermaid itself, so a layout can differ from GitHub's.
+- There is no package of pynaiad for 32-bit Raspberry Pi OS.
+
+![Mermaid: a made-up network, from a Markdown file with three diagrams](../screenshots/pybenchide-plugin-mermaid.png)
 
 ## Adding and removing
 
@@ -251,6 +271,7 @@ A screen is made of these, all imported from `pybenchide_plugin`. What the user 
 | `editor(id, language=None, text=None)` | `run` (Ctrl+Enter, Cmd+Enter on a Mac) | `text`, `selection`, `cursor`, in characters |
 | `document(id, blocks=None)` | `link` | `href` |
 | | `check` | `item`, `checked` |
+| `image(id, path=None, size=None, zoom="fit", text=None)` (0.13.0) | `zoom` | `zoom`, `fit`, `dots` |
 | `terminal(id)` | None: `@plugin.on_input(id)` | |
 | `label(text, id=None)` | None | |
 | `row(...)`, `column(...)`, `split(..., direction, sizes)` | None: they hold other parts | |
@@ -269,6 +290,7 @@ A screen is made of these, all imported from `pybenchide_plugin`. What the user 
 | `editor` | `text`, `language` |
 | `form` | `values`, for the fields it names, and `submit`, the button's text |
 | `document` | `blocks`, `scroll` |
+| `image` | `path`, with its `size` if it has one; `zoom`, `text` |
 | `tree`, `table` | Use `ctx.refresh()` and `ctx.table()` |
 
 ## On disk
@@ -373,6 +395,7 @@ The screen is a tree of parts. Every part has a `type`, and an `id` if anything 
 | `button` | With `runs`, it presses an editor's Run instead | `click` |
 | `form` | Fields: `text`, `password`, `number`, `choice`, `check`, `file` | `change`, `submit`, with the values. With one field, the button is beside it. |
 | `document` | Formatted text to read. See [Documents](#documents). | `link`, `check` |
+| `image` | One picture, to zoom and drag. See [Images](#images). | `zoom` |
 | `tree` | Objects or saved sessions, loaded as nodes are opened. A node with `open` starts open. | `select`, `activate`, `menu` |
 | `table` | Query results, loaded in pages. A double click opens the whole value. | `select`, `menu`, `edit` |
 | `editor` | anyeditqt, with a language (`"sql"`) | `run` (Ctrl+Enter, Cmd+Enter on a Mac), with the text, the selection and the caret |
@@ -443,6 +466,19 @@ Added in 0.9.5. A document is a list of blocks, and pybenchide draws them in its
 - **A tick** is not shown by itself either: `{"item": 3, "checked": true}` comes, and the plugin sends the blocks again.
 - **A picture** is only ever a file here. One on the web or on another machine's share is not looked at, since that alone would tell somebody it was read.
 - Edit → Find, View → Zoom, copying and Save as PDF are pybenchide's, for any document.
+
+### Images
+
+Added in 0.13.0. The picture is a file on this machine, as in a document. pybenchide reads PNG, JPEG, GIF and BMP, and does the zooming and dragging.
+
+```json
+{"id": "picture", "path": "/tmp/pybenchide-x/3.png", "size": [501, 422], "zoom": "fit"}
+```
+
+- **`size`** is what the picture is at 100%, for one drawn with more dots than that. It goes with `path` every time. Without it, 100% is one dot of the picture to one of the screen.
+- **`zoom`** is `"fit"`, all of it but no larger than 100%, or a number: 1 is 100%. A `path` without a `zoom` keeps the zoom and the place, also when it is the same file, which is read again.
+- **The `zoom` event** comes a moment after the zoom has changed, and for a picture of another size. `dots` is how many of the screen's there now are for each unit of `size`. A plugin that has a vector can draw it with that many and send it with the same `size`: it is then sharp, at the same place.
+- **`text`** is shown while there is no picture, which is what an empty `path` gives.
 
 ### Terminals
 

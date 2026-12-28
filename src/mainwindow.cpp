@@ -9,6 +9,8 @@
 #include "filetypes.h"
 
 #include "messagecolors.h"
+#include "pluginimage.h"
+#include "plugintab.h"
 #include "structureview.h"
 
 #include <QFontInfo>
@@ -598,6 +600,17 @@ QFont MainWindow::editorFont() const {
         f.setPointSizeF(std::clamp(QFontInfo(f).pointSizeF() + editorZoom_, kMinEditorPoints,
                                    kMaxEditorPoints));
     return f;
+}
+
+void MainWindow::zoomCurrent(int by) {
+    PluginTab *t = currentPluginTab();
+    if (PluginImage *i = t ? t->image() : nullptr) {
+        if (by > 0) i->zoomIn();
+        else if (by < 0) i->zoomOut();
+        else i->setZoom(1);
+        return;
+    }
+    setEditorZoom(by ? editorZoom_ + by : 0);
 }
 
 void MainWindow::setEditorZoom(int points) {

@@ -134,6 +134,9 @@ jobs:
           # And plugins/markdown.
           "$PY" -m pip install "markdown-it-py[linkify]>=3,<5"
           echo "PYBENCHIDE_NEED_MARKDOWN=1" >> "$GITHUB_ENV"
+          # And plugins/images and plugins/mermaid.
+          "$PY" -m pip install "resvg_py>=0.6,<0.7" "pynaiad>=0.2.2,<0.3"
+          echo "PYBENCHIDE_NEED_PICTURES=1" >> "$GITHUB_ENV"
           "$PY" -c "import debugpy, jedi_language_server, sys; print(sys.executable, 'debugpy', debugpy.__version__)"
           echo "PYBENCHIDE_PYTHON=$PY" >> "$GITHUB_ENV"
 

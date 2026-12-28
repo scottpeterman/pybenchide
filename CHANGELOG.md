@@ -2,6 +2,13 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## 0.13.0 (unreleased)
+
+- **New plugin: Images 0.1.0.** PNG, JPEG, GIF and SVG pictures in a tab: fit, zoom, drag, and the others in the folder.
+- **New plugin: Mermaid 0.1.0.** Diagrams from `.mmd` files and Markdown, drawn without a browser. It follows the file as it is saved, says which line is wrong, and exports SVG and PNG.
+- View → Zoom is a picture's own when one is in front.
+- **For plugin writers:** an `image` part, for a picture to be zoomed and dragged. An addition to protocol 1, which needs 0.13.0.
+
 ## 0.12.0 (2026-12-27)
 
 - **Rename.** Edit → Rename (Shift+F6) changes a Python name everywhere the project uses it, and shows every place first. It checks each use of the word itself, because jedi's own search stops at 30 files without saying so.

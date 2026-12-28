@@ -317,11 +317,11 @@ void MainWindow::buildActions() {
     // + is Shift+= on a US keyboard, so both.
     zoomAction(tr("Zoom &In"), "zoomIn",
                {QKeySequence(Qt::CTRL | Qt::Key_Equal), QKeySequence(Qt::CTRL | Qt::Key_Plus)},
-               [this] { setEditorZoom(editorZoom_ + 1); });
+               [this] { zoomCurrent(1); });
     zoomAction(tr("Zoom &Out"), "zoomOut", {QKeySequence(Qt::CTRL | Qt::Key_Minus)},
-               [this] { setEditorZoom(editorZoom_ - 1); });
+               [this] { zoomCurrent(-1); });
     zoomAction(tr("&Actual Size"), "zoomReset", {QKeySequence(Qt::CTRL | Qt::Key_0)},
-               [this] { setEditorZoom(0); });
+               [this] { zoomCurrent(0); });
     // The editor answers to Fold's and Unfold's keys by itself. They are here to
     // be seen, and bound like Zoom's so that a terminal keeps them.
     QMenu *folding = view->addMenu(tr("&Folding"));

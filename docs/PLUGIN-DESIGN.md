@@ -94,6 +94,14 @@ omegasshqt was the other candidate for SSH. It works, but brings a Go library th
 
 `document` bends the rule that a new part needs two plugins: there is one so far. It was added before protocol 1 was frozen, and in place of letting plugins send HTML.
 
+### Images and Mermaid
+
+- **Screen:** one picture. Mermaid has a list of the file's diagrams beside it.
+- **Added for them:** the `image` part (0.13.0). A document shows a picture no larger than it is and no wider than its text, and a diagram has to be zoomed. Two plugins can't do without it.
+- **Vectors are drawn by the plugin,** which is told how many dots are wanted. pybenchide then needs no QtSvg, and what draws them can be anything.
+- **What draws Mermaid:** naiad (`pynaiad`). merman's SVG has its labels in HTML by default, which only a browser draws, and mermaid-rs-renderer put labels on top of each other in a sequence diagram. Mermaid itself needs a browser.
+- **Shared by copying:** `shown.py` is in both. The one in `plugins/images` is the one to edit, and a test fails when they differ.
+
 ## What it added to pybenchide
 
 | New | What it is |
@@ -106,10 +114,11 @@ omegasshqt was the other candidate for SSH. It works, but brings a Go library th
 | `src/plugintab.*` | The tab: parts to widgets, events back |
 | `src/plugintable.*` | The table's model, a page at a time |
 | `src/plugindocument.*` | The document part |
+| `src/pluginimage.*` | The image part |
 | `src/pluginterminal.*` | The `PtySession` that is a plugin |
 | `src/mainwindow_plugins.cpp` | The menu, and opening and closing tabs |
 | `resources/python/pybenchide_plugin/` | The Python side |
-| `plugins/sqlbench/`, `plugins/ssh/`, `plugins/sftp/`, `plugins/markdown/` | The reference plugins |
+| `plugins/sqlbench/`, `plugins/ssh/`, `plugins/sftp/`, `plugins/markdown/`, `plugins/images/`, `plugins/mermaid/` | The reference plugins |
 
 **Reused as they are:** `DapClient::frame` and `takeMessage` (the framing), `projectsetup`'s runner, `InterpreterProbe`, `launchenv`.
 

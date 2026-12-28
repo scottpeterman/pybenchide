@@ -51,13 +51,6 @@ constexpr Colors kDark{"#d5dae0", "#93a0ae", "#7ab3ec", "#a9cdf0", "#2c3947", "#
                        "#46515d", "#1b1f24", "#55718e", "#343b43", "#1d3325", "#4caf6d",
                        "#3a3018", "#d9a53a", "#3d2224", "#e06a6a", "#1e2f41", "#5b9bd8"};
 
-// A file here, by its full path. A Windows share is another machine, which
-// only looking at would send the user's name to.
-bool isLocalPath(const QString &path) {
-    return !path.startsWith(QLatin1String("//")) && !path.startsWith(QLatin1String("\\\\")) &&
-           !path.startsWith(QLatin1Char(':')) && QDir::isAbsolutePath(path);
-}
-
 }  // namespace
 
 // --- the HTML ----------------------------------------------------------------
@@ -117,7 +110,7 @@ struct PluginDocument::Html {
     }
 
     bool image(const QString &path) {
-        if (!isLocalPath(path)) return false;
+        if (!fsutil::isLocalFilePath(path)) return false;
         if (!imageAt.contains(path)) {
             const QFileInfo fi(path);
             if (!fi.isFile() || fi.size() > kImageBytes) return false;

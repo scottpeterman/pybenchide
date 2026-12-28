@@ -1,0 +1,13 @@
+{
+  "id": "images",
+  "name": "Images",
+  "version": "0.1.0",
+  "description": "Look at PNG, JPEG, GIF and SVG pictures",
+  "protocol": 1,
+  "pybenchide": ">=0.13.0",
+  "main": "main.py",
+  "opens": ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.svg", "*.svgz"],
+  "python": ">=3.10",
+  "requires": ["resvg_py>=0.6,<0.7"],
+  "homepage": "https://github.com/scottpeterman/pybenchide"
+}

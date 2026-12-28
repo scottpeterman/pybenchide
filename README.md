@@ -62,7 +62,7 @@ Early, and in daily use on real network automation scripts. CI builds, tests and
 - [Building](docs/BUILDING.md): building, packaging and tests
 - [Benchmarks](docs/BENCHMARKS.md): the memory that the app and each plugin use
 - [Internals](docs/INTERNALS.md): how the code is put together
-- [Plugins](docs/PLUGINS.md): SQL Bench, SSH, SFTP and Markdown, how to add them, and how to write one
+- [Plugins](docs/PLUGINS.md): SQL Bench, SSH, SFTP, Markdown, Images and Mermaid, how to add them, and how to write one
 - [Changelog](CHANGELOG.md): what changed in each release
 - [Examples](examples/README.md): scripts for trying the debugger
 

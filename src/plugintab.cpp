@@ -33,6 +33,7 @@
 #include "acedqt/editorwidget.h"
 #include "messagecolors.h"
 #include "plugindocument.h"
+#include "pluginimage.h"
 #include "plugintable.h"
 #include "pluginterminal.h"
 #include "qtpyte/terminalwidget.h"
@@ -439,6 +440,7 @@ QWidget *PluginTab::build(const QJsonObject &part, int depth) {
             static const QStringList grow{QStringLiteral("tree"), QStringLiteral("table"),
                                           QStringLiteral("editor"), QStringLiteral("split"),
                                           QStringLiteral("terminal"), QStringLiteral("document"),
+                                          QStringLiteral("image"),
                                           QStringLiteral("column")};
             const QString kind = c.toObject().value("type").toString();
             const bool grows = grow.contains(kind) || (across && kind == QLatin1String("form"));
@@ -485,6 +487,8 @@ QWidget *PluginTab::build(const QJsonObject &part, int depth) {
         w = buildEditor(id, part);
     } else if (type == QLatin1String("document")) {
         w = buildDocument(id);
+    } else if (type == QLatin1String("image")) {
+        w = buildImage(id);
     } else {
         note(tr("[pybenchide] a part this pybenchide does not have: %1\n").arg(type));
         w = plainLabel(tr("(This plugin uses \"%1\", which this pybenchide does not have.)")
@@ -819,6 +823,27 @@ QWidget *PluginTab::buildDocument(const QString &id) {
     return d;
 }
 
+QWidget *PluginTab::buildImage(const QString &id) {
+    auto *i = new PluginImage(this);
+    i->setDark(look_.dark);
+    connect(i, &PluginImage::zoomed, this, [this, id](double zoom, bool fitted, double dots) {
+        sendEvent(id, QStringLiteral("zoom"),
+                  QJsonObject{{"zoom", zoom}, {"fit", fitted}, {"dots", dots}});
+    });
+    return i;
+}
+
+PluginImage *PluginTab::image() const {
+    PluginImage *only = nullptr;
+    for (const Part &p : parts_) {
+        auto *i = qobject_cast<PluginImage *>(p.widget);
+        if (!i) continue;
+        if (i->hasFocus()) return i;
+        only = i;
+    }
+    return only;
+}
+
 PluginDocument *PluginTab::document() const {
     PluginDocument *only = nullptr;
     for (const Part &p : parts_) {
@@ -1009,6 +1034,18 @@ void PluginTab::updatePart(const QString &id, const QJsonObject &props) {
         } else if (type == QLatin1String("document") && key == QLatin1String("scroll")) {
             // After the blocks, when both are given: keys come in their order.
             static_cast<PluginDocument *>(w)->scrollTo(v.toString());
+        } else if (type == QLatin1String("image") && key == QLatin1String("path")) {
+            const QJsonArray size = props.value("size").toArray();
+            static_cast<PluginImage *>(w)->setSource(v.toString(),
+                                                     QSizeF(size.at(0).toDouble(), size.at(1).toDouble()));
+        } else if (type == QLatin1String("image") && key == QLatin1String("size")) {
+            continue;  // goes with a path
+        } else if (type == QLatin1String("image") && key == QLatin1String("text")) {
+            static_cast<PluginImage *>(w)->setText(v.toString());
+        } else if (type == QLatin1String("image") && key == QLatin1String("zoom")) {
+            // After the path, when both are given: keys come in their order.
+            if (v.isDouble()) static_cast<PluginImage *>(w)->setZoom(v.toDouble());
+            else static_cast<PluginImage *>(w)->fit();
         } else if (type == QLatin1String("form") && key == QLatin1String("values")) {
             const QJsonObject values = v.toObject();
             for (QWidget *f : w->findChildren<QWidget *>()) {
@@ -1036,6 +1073,8 @@ void PluginTab::setLook(const Look &look) {
     for (const Part &p : std::as_const(parts_))
         if (auto *t = qobject_cast<qtpyte::TerminalWidget *>(p.widget))
             TerminalTab::applyColors(t, look_.palette, look_.dark);
+    for (const Part &p : std::as_const(parts_))
+        if (auto *i = qobject_cast<PluginImage *>(p.widget)) i->setDark(look_.dark);
     setTerminalFont(look.terminalFont);
     if (statusIsError_) status_->setStyleSheet(QStringLiteral("color: %1").arg(messagecolors::error(look_.dark).name()));
     setEditorFont(look.editorFont);

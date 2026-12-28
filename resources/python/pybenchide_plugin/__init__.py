@@ -34,12 +34,12 @@ import threading
 import traceback
 
 from . import _table, _terminal, _wire
-from ._parts import (button, check_screen, column, document, editor, field, form, label, node, row, split,
+from ._parts import (button, check_screen, column, document, editor, field, form, image, label, node, row, split,
                      table, terminal, tree)
 from ._wire import RpcError
 
 __all__ = ["Plugin", "Context", "Event", "RpcError", "PROTOCOL", "button", "column", "document", "editor",
-           "field", "form", "label", "node", "row", "split", "table", "terminal",
+           "field", "form", "image", "label", "node", "row", "split", "table", "terminal",
            "tree"]
 
 PROTOCOL = 1
