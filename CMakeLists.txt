@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.13.1 LANGUAGES C CXX)
+project(pybenchide VERSION 0.14.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -118,6 +118,8 @@ add_library(pybenchide_lib STATIC
     src/debugsession.h
     src/breakpointdialog.cpp
     src/interpreterfinder.cpp
+    src/instances.cpp
+    src/instances.h
     src/interpreterfinder.h
     src/interpreterpicker.cpp
     src/interpreterpicker.h
@@ -283,12 +285,21 @@ elseif(APPLE)
 endif()
 target_link_libraries(pybenchide PRIVATE pybenchide_lib)
 target_compile_definitions(pybenchide PRIVATE PYBENCHIDE_VERSION="${PROJECT_VERSION}")
-# Read by src/Info.plist.in. CMAKE_OSX_DEPLOYMENT_TARGET is usually unset, and
-# an empty LSMinimumSystemVersion is worse than an absent one.
+# Read by src/Info.plist.in. scripts/bundle-mac.sh passes the oldest macOS that
+# the Qt it uses runs on. Without that the compiler builds for this Mac's own
+# macOS and newer, so that is what the bundle has to say: to 0.13.1 it said 11,
+# and an older Mac got a crash report rather than "needs a newer macOS".
 if(CMAKE_OSX_DEPLOYMENT_TARGET)
     set(PYBENCHIDE_MIN_MACOS "${CMAKE_OSX_DEPLOYMENT_TARGET}")
 else()
     set(PYBENCHIDE_MIN_MACOS "11.0")
+    if(APPLE)
+        execute_process(COMMAND sw_vers -productVersion OUTPUT_VARIABLE PYBENCHIDE_THIS_MACOS
+                        OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(PYBENCHIDE_THIS_MACOS MATCHES "^[0-9]+")
+            set(PYBENCHIDE_MIN_MACOS "${CMAKE_MATCH_0}.0")
+        endif()
+    endif()
 endif()
 
 # MACOSX_BUNDLE as a TARGET property, not CMAKE_MACOSX_BUNDLE: the global
@@ -357,6 +368,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_language.cpp
         tests/test_assist.cpp
         tests/test_imported.cpp
+        tests/test_instances.cpp
         tests/test_runconfigs.cpp
         tests/test_readme.cpp
         tests/test_tools.cpp

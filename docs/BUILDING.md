@@ -47,6 +47,8 @@ The script builds into `build-linux/` and stages a relocatable tree in `dist/pyb
 ./scripts/bundle-mac.sh --qt ~/Qt/6.10.3/macos --zip
 ```
 
+**The oldest macOS it runs on** is that of the Qt it is built with, which the script reads out of Qt and prints: 13 for the installer's Qt 6.10. Homebrew's Qt is built for the macOS it is installed on, so an app made with it runs on that one and newer only. For a build that others will get, use the installer's.
+
 Avoid Qt 6.11.0 and 6.11.1 on a Mac: they crash on recent macOS when a cursor is made from a picture ([QTBUG-147602](https://bugreports.qt.io/browse/QTBUG-147602)), and 6.11.2 has the fix. pybenchide itself sets no such cursor since 0.13.1, but Qt's own code can. The script warns about them.
 
 The script builds `build-mac/pybenchide.app` and deploys Qt into it with the `macdeployqt` from the same Qt the app linked against. It removes the build's absolute rpath to that Qt and ad-hoc signs the bundle. A smoke test then runs `--check` from inside the bundle, with dyld logging on, and fails unless both Qt and the grammar corpus load from inside the bundle. `--install` copies the bundle to /Applications and registers it, and Finder shows it as PyBenchIDE. `--zip` and `--dmg` write to `dist/`. Run `./scripts/bundle-mac.sh --help` for the options.

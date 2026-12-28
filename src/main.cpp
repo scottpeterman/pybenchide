@@ -4,6 +4,9 @@
 //                                  a folder opens as the project; files open
 //                                  in tabs, the first one current. With
 //                                  neither, the last project comes back.
+//   pybenchide --new-window [folder]
+//                                  what File > New Window starts: no splash,
+//                                  and the last project does not come back
 //   pybenchide --check             print what it found and exit (smoke test)
 //   pybenchide --no-splash         start without the splash ("splash": false
 //                                  in settings.json does the same)
@@ -20,7 +23,9 @@
 
 #include "aced/grammar.h"
 #include "appsettings.h"
+#include "debugsession.h"
 #include "grammarpath.h"
+#include "instances.h"
 #include "mainwindow.h"
 #include "launchenv.h"
 #include "splash.h"
@@ -46,7 +51,9 @@ public:
         if (!window)
             pending << f;
         else if (QFileInfo(f).isDir())
-            window->openProject(f);
+            // After the event: it may ask which window.
+            QMetaObject::invokeMethod(window, [w = window, f] { w->openProjectAsking(f); },
+                                      Qt::QueuedConnection);
         else
             window->openPath(f);
         return true;
@@ -81,13 +88,15 @@ int main(int argc, char **argv) {
     const QStringList restored = launchenv::restoreOuterEnvironment();
 
     QCommandLineParser cli;
-    cli.setApplicationDescription("Qt front end for debugging Python with debugpy");
+    cli.setApplicationDescription("PyBenchIDE, a small Python IDE");
     cli.addHelpOption();
     cli.addVersionOption();
     QCommandLineOption check("check", "Print the grammar corpus and Qt version, then exit.");
     cli.addOption(check);
     QCommandLineOption noSplash("no-splash", "Start without the splash screen.");
     cli.addOption(noSplash);
+    QCommandLineOption newWindow("new-window", "Start with no project unless a folder is given.");
+    cli.addOption(newWindow);
     cli.addPositionalArgument("paths", "A project folder, or Python files to open.",
                               "[folder | files...]");
     cli.process(app);
@@ -111,6 +120,20 @@ int main(int argc, char **argv) {
         return ok ? 0 : 1;
     }
 
+    QStringList files;
+    QString folder;
+    for (const QString &a : cli.positionalArguments()) {
+        if (QFileInfo(a).isDir())
+            folder = a;  // the last one wins: one project per window
+        else
+            files << a;
+    }
+    // Open in another window already: that one comes forward, and this one
+    // was only to show it.
+    if (!folder.isEmpty() && files.isEmpty() &&
+        instances::raise(DebugSession::normalizePath(folder)))
+        return 0;
+
     // Before anything loads the settings, which writes the file.
     const bool firstRun = !QFileInfo::exists(AppSettings().path());
 
@@ -120,7 +143,7 @@ int main(int argc, char **argv) {
     // Up before the window is built: loading the grammars and restoring the
     // last project is the slow part of a start, most of all on a Pi.
     std::unique_ptr<Splash> splash;
-    if (!cli.isSet(noSplash)) {
+    if (!cli.isSet(noSplash) && !cli.isSet(newWindow)) {
         AppSettings prefs;
         prefs.load();
         const QPixmap px = Splash::image(QGuiApplication::primaryScreen());
@@ -133,18 +156,10 @@ int main(int argc, char **argv) {
 
     MainWindow w;
     fileOpen.window = &w;
-    QStringList files;
-    QString folder;
-    for (const QString &a : cli.positionalArguments()) {
-        if (QFileInfo(a).isDir())
-            folder = a;  // the last one wins: one project per window
-        else
-            files << a;
-    }
     if (splash) splash->setStatus(QObject::tr("Opening the project..."));
     if (!folder.isEmpty())
         w.openProject(folder);
-    else if (files.isEmpty() && fileOpen.pending.isEmpty())
+    else if (files.isEmpty() && fileOpen.pending.isEmpty() && !cli.isSet(newWindow))
         w.reopenLastProject();
     for (const QString &f : std::as_const(fileOpen.pending)) {
         if (QFileInfo(f).isDir())
@@ -154,6 +169,8 @@ int main(int argc, char **argv) {
     }
     for (const QString &f : files) w.openPath(f);
     if (!files.isEmpty()) w.openPath(files.first());
+    // Not exactly over the window it was opened from, whose place it has.
+    if (cli.isSet(newWindow) && !w.isMaximized() && !w.isFullScreen()) w.move(w.pos() + QPoint(30, 30));
     w.show();
     if (splash) {
         splash->setStatus(QObject::tr("Ready"));

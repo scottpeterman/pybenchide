@@ -11,15 +11,61 @@
 void MainWindow::openFolderDialog() {
     const QString start = project_ ? project_->root() : QDir::homePath();
     const QString dir = QFileDialog::getExistingDirectory(this, tr("Open Folder"), start);
-    if (!dir.isEmpty()) openProject(dir);
+    if (!dir.isEmpty()) openProjectAsking(dir);
+}
+
+void MainWindow::newWindow(const QString &folder) {
+    QString err;
+    if (launchWindow_(folder, &err)) {
+        statusBar()->showMessage(tr("Opening a new window..."), 3000);
+        return;
+    }
+    appendConsole(tr("[pybenchide] %1\n").arg(err), true);
+    statusBar()->showMessage(err, 8000);
+}
+
+void MainWindow::openProjectAsking(const QString &dir) {
+    const QString root = DebugSession::normalizePath(dir);
+    // Nothing to ask: none open here, this one is, or another window has it.
+    if ((!project_ && !isRunning()) || (project_ && project_->root() == root) ||
+        !QFileInfo(root).isDir() || instances::isOpen(root)) {
+        openProject(root);
+        return;
+    }
+    const bool here = !isRunning();
+    Where where = Where::Nowhere;
+    if (whereToOpen_) {
+        where = whereToOpen_(root, here);
+    } else {
+        const QString name = QFileInfo(root).fileName();
+        QMessageBox box(QMessageBox::Question, tr("Open Project"),
+                        here ? tr("Where should %1 open?").arg(name)
+                             : tr("Programs are running in this window. Open %1 in a new one?").arg(name),
+                        QMessageBox::NoButton, this);
+        box.setTextFormat(Qt::PlainText);
+        if (here) box.setInformativeText(tr("This window closes %1.").arg(project_->name()));
+        QAbstractButton *thisOne = here ? box.addButton(tr("&This Window"), QMessageBox::AcceptRole) : nullptr;
+        QPushButton *another = box.addButton(tr("&New Window"), QMessageBox::AcceptRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(another);
+        box.exec();
+        if (box.clickedButton() == another) where = Where::NewWindow;
+        else if (thisOne && box.clickedButton() == thisOne) where = Where::Here;
+    }
+    if (where == Where::Here) openProject(root);
+    else if (where == Where::NewWindow) newWindow(root);
 }
 
 bool MainWindow::openProject(const QString &dir) {
+    const QString root = DebugSession::normalizePath(dir);
+    if (!(project_ && project_->root() == root) && instances::raise(root)) {
+        statusBar()->showMessage(tr("%1 is open in another window").arg(QFileInfo(root).fileName()), 8000);
+        return false;
+    }
     if (isRunning()) {
         statusBar()->showMessage(tr("Stop the running programs first"), 5000);
         return false;
     }
-    const QString root = DebugSession::normalizePath(dir);
     if (!QFileInfo(root).isDir()) {
         appendConsole(tr("[pybenchide] not a folder: %1\n").arg(dir), true);
         return false;
@@ -47,6 +93,7 @@ bool MainWindow::openProject(const QString &dir) {
     }
     for (const QString &w : p->warnings()) appendConsole(tr("[pybenchide] %1\n").arg(w), true);
     project_ = std::move(p);
+    claim_.take(root);
     recents::addProject(root);
     recents::setLastProject(root);
     restoreWorkspace();
@@ -68,8 +115,10 @@ bool MainWindow::closeProject() {
     }
     saveSettings();  // with the tabs still open, so they come back next time
     if (!closeAllTabs()) return false;
+    // Not another window's, if that opened one since.
+    if (recents::lastProject() == project_->root()) recents::setLastProject(QString());
     project_.reset();
-    recents::setLastProject(QString());
+    claim_.release();
     tree_->setRoot(QString());
     treeDock_->hide();
     loadAppRunSettings();
@@ -83,7 +132,9 @@ bool MainWindow::closeProject() {
 bool MainWindow::reopenLastProject() {
     if (!recents::reopenLastProject()) return false;
     const QString last = recents::lastProject();
-    if (last.isEmpty() || !QFileInfo(last).isDir()) return false;
+    // One that is open already stays where it is: this is a second start, and
+    // the user has not asked for that window.
+    if (last.isEmpty() || !QFileInfo(last).isDir() || instances::isOpen(last)) return false;
     return openProject(last);
 }
 
@@ -142,7 +193,7 @@ void MainWindow::rebuildRecentMenu() {
     if (!projects.isEmpty()) {
         recentMenu_->addSection(tr("Projects"));
         for (const QString &p : projects)
-            recentMenu_->addAction(label(p), this, [this, p] { openProject(p); })
+            recentMenu_->addAction(label(p), this, [this, p] { openProjectAsking(p); })
                 ->setData(p);
     }
     if (!files.isEmpty()) {

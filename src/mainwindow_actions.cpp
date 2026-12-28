@@ -13,12 +13,27 @@ void MainWindow::buildActions() {
     QMenu *file = menuBar()->addMenu(tr("&File"));
     newProjectAct_ = file->addAction(tr("&New Project..."), this, [this] { newProject(); });
     newProjectAct_->setObjectName("newProject");
+    QAction *window = file->addAction(tr("New &Window"), this, [this] { newWindow(); });
+    window->setObjectName("newWindow");
+#ifdef Q_OS_MACOS
+    // Elsewhere those keys are Go to File, as in PyCharm.
+    window->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+#endif
     file->addSeparator();
     openAct_ = file->addAction(tr("&Open..."), this, &MainWindow::openDialog);
     openAct_->setShortcut(QKeySequence::Open);
     openFolderAct_ = file->addAction(tr("Open &Folder..."), this, &MainWindow::openFolderDialog);
     openFolderAct_->setObjectName("openFolder");
     openFolderAct_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+    QAction *inNew = file->addAction(tr("Open Folder in New Window..."), this, [this] {
+        const QString dir = QFileDialog::getExistingDirectory(
+            this, tr("Open Folder in New Window"), project_ ? project_->root() : QDir::homePath());
+        if (dir.isEmpty()) return;
+        const QString root = DebugSession::normalizePath(dir);
+        if (instances::isOpen(root)) openProject(root);  // comes forward
+        else newWindow(root);
+    });
+    inNew->setObjectName("openFolderNewWindow");
     reopenTabAct_ = file->addAction(tr("Reopen Closed &Tab"), this, [this] { reopenClosedTab(); });
     reopenTabAct_->setObjectName("reopenClosedTab");
     reopenTabAct_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
@@ -395,10 +410,11 @@ void MainWindow::buildActions() {
     help->addAction(tr("&About pybenchide"), this, [this] {
         QMessageBox::about(
             this, tr("About pybenchide"),
-            tr("<h3>pybenchide %1</h3>"
-               "<p>A Qt front end for debugging Python, built on the anyeditqt "
-               "editor widget and the Debug Adapter Protocol, with debugpy as "
-               "the debugger.</p>"
+            tr("<h3>PyBenchIDE %1</h3>"
+               "<p>Python Development Workbench</p>"
+               "<p>A small Python IDE: an editor, run configurations, a debugger, "
+               "code intelligence, terminals and plugins. Built with Qt on "
+               "anyeditqt and anytermqt, with debugpy, jedi and ruff.</p>"
                "<p>Copyright (C) 2026 Scott Peterman. GPLv3.</p>")
                 .arg(QStringLiteral(PYBENCHIDE_VERSION)));
     });
@@ -555,9 +571,8 @@ void MainWindow::updateActions() {
     if (runCombo_) runCombo_->setEnabled(project_ != nullptr);
     if (editRunAct_) editRunAct_->setEnabled(project_ != nullptr);
     // Switching projects mid-run would take the runs' files away from them.
-    openFolderAct_->setEnabled(!any);
+    // Open Folder and Open Recent offer a new window then.
     closeProjectAct_->setEnabled(!any && project_);
-    recentMenu_->setEnabled(!any);
     reopenTabAct_->setEnabled(!closedTabs_.isEmpty());
     EditorWidget *ed = currentEditor();
     saveAct_->setEnabled(ed != nullptr);
