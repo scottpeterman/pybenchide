@@ -47,6 +47,8 @@ The script builds into `build-linux/` and stages a relocatable tree in `dist/pyb
 ./scripts/bundle-mac.sh --qt ~/Qt/6.10.3/macos --zip
 ```
 
+Avoid Qt 6.11.0 and 6.11.1 on a Mac: they crash on recent macOS when a cursor is made from a picture ([QTBUG-147602](https://bugreports.qt.io/browse/QTBUG-147602)), and 6.11.2 has the fix. pybenchide itself sets no such cursor since 0.13.1, but Qt's own code can. The script warns about them.
+
 The script builds `build-mac/pybenchide.app` and deploys Qt into it with the `macdeployqt` from the same Qt the app linked against. It removes the build's absolute rpath to that Qt and ad-hoc signs the bundle. A smoke test then runs `--check` from inside the bundle, with dyld logging on, and fails unless both Qt and the grammar corpus load from inside the bundle. `--install` copies the bundle to /Applications and registers it, and Finder shows it as PyBenchIDE. `--zip` and `--dmg` write to `dist/`. Run `./scripts/bundle-mac.sh --help` for the options.
 
 Python and debugpy are not in the bundle. Started from Finder or the Dock, the app does not inherit your shell's PATH. When PATH yields only Apple's `/usr/bin/python3`, it looks for `python3` in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.pyenv/shims` and `~/.local/bin`. The same goes for `tools.python`. Each run prints the interpreter it used to its run tab (`[pybenchide] python: ...`), and the tools interpreter when it is a different one (`[pybenchide] debugpy from: ...`). To use a different one, put its full path in the Python box.

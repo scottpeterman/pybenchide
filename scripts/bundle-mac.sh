@@ -582,6 +582,13 @@ else
     say "dyld loaded $(wc -l <<<"${LOADED}" | tr -d ' ') Qt frameworks, all from inside the bundle"
 fi
 say "the bundle starts and loads its own Qt and its own grammars"
+# Said last here, so that it is seen. By name rather than by position: the line
+# --check prints it on may move.
+if grep -qiE '^qt.*6\.11\.[01]([^0-9]|$)' <<<"${CHECK}"; then
+    say "WARNING: this is Qt 6.11.0 or 6.11.1, which crash on recent macOS when a"
+    say "         cursor is made from a picture (QTBUG-147602). Use 6.11.2 or later"
+    say "         for a build that others will get: --qt ~/Qt/6.x/macos"
+fi
 
 # --- 5. sign ---------------------------------------------------------------
 
