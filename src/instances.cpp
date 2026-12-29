@@ -13,6 +13,9 @@ namespace instances {
 namespace {
 
 constexpr int kAnswerMs = 500;
+// On Windows the pipe holds nothing: a write ends when the other window reads
+// it, which one that is busy does late.
+constexpr int kReadMs = 2000;
 
 // Short: on a Mac the whole path of a socket has to fit in 104 bytes, and the
 // folder for them takes half. With the home folder in it, as Windows' pipes
@@ -30,7 +33,7 @@ bool say(const QString &root, const QByteArray &what) {
     if (!what.isEmpty()) {
         s.write(what);
         // One that hangs has it open all the same.
-        s.waitForBytesWritten(kAnswerMs);
+        s.waitForBytesWritten(kReadMs);
     }
     s.disconnectFromServer();
     return true;

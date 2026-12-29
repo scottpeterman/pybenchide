@@ -5,6 +5,8 @@
 // MainWindow stands in for it, as the socket cannot tell the difference.
 #include <QAction>
 #include <QTemporaryDir>
+#include <atomic>
+#include <thread>
 
 #include "harness.h"
 #include "instances.h"
@@ -47,8 +49,12 @@ TEST(instances_claim) {
         CHECK(instances::isOpen(root));
         pump(100);
         CHECK_EQ(raised, 0);  // asking is not raising
-        CHECK(instances::raise(root));
-        CHECK(waitFor([&] { return raised == 1; }, 3000));
+        // From elsewhere, as it always is: this thread has to be free to read.
+        std::atomic_bool said{false};
+        std::thread other([&] { said = instances::raise(root); });
+        CHECK(waitFor([&] { return raised == 1; }, 5000));
+        other.join();
+        CHECK(said);
         CHECK(!instances::isOpen(root + "/sub"));
         c.release();
         CHECK(!instances::isOpen(root));
