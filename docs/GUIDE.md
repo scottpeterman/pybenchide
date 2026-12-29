@@ -67,6 +67,34 @@ Paused at a breakpoint on its third pass through the loop: the Project tree on t
 - **When a run will not start:** Debug → Log Debugger Traffic shows every DAP (and language server) message in a Debugger Log tab. A run configuration's environment variables never travel in a DAP message, so they are not in it. Debug → Write debugpy Log Files has debugpy write its own logs, to `~/Library/Application Support/pybenchide/debugpy-logs` on a Mac and `~/.local/share/pybenchide/debugpy-logs` on Linux; it is off by default and not remembered, because debugpy's launcher writes the program's whole environment into its log, secrets included. `scripts/dap_smoke.py` runs the same handshake outside the app, which tells you whether a problem is in the environment or in the app.
 - **Tracebacks:** a `File "x.py", line 42` in a run tab's output is a link: click it to open that line, and Navigate → Back returns. The `x.py:42:` that pytest and Python's warnings print at the start of a line is one too. Relative paths are taken from the run's working directory, library code opens read-only, and only files that exist are linked. Terminal tabs don't have links yet.
 
+### Attaching to a running program
+
+For a program in a container, on another machine, or started by something else. debugpy has to be installed where it runs. Start it with:
+
+```
+python -m debugpy --listen 5678 app.py
+```
+
+Add `--wait-for-client` before `app.py` to hold it until you attach, for a bug at startup. Then, in Edit Configurations, Run → Attach to a running program:
+
+| Field | Holds |
+|---|---|
+| Address | `localhost:5678`, or only the port |
+| Local folder | The files here; blank is the project root |
+| Remote folder | The same files there, such as `/app`; blank if the path is the same |
+
+Debug attaches; there is nothing for Run to do. Breakpoints, stepping, Variables, Watch and Evaluate work as they do for a program started here, and so do child processes started while attached. What it prints while you are attached comes to its run tab. If breakpoints stay hollow, the two folders don't match.
+
+**Stop lets go and leaves the program running,** also when it is paused, and you can attach again. So does closing the window.
+
+**The port has no password, and whoever reaches it can run code as that program.** `--listen 5678` accepts connections from its own machine only. Reach another machine through SSH, and attach to `localhost:5678`:
+
+```
+ssh -N -L 5678:localhost:5678 jump
+```
+
+In a container debugpy has to listen on `0.0.0.0:5678`. Publish the port on the host's own loopback, with `-p 127.0.0.1:5678:5678` in `docker run` or `"127.0.0.1:5678:5678"` in a compose file.
+
 ## Code intelligence
 
 jedi-language-server runs under the tools interpreter (`tools.python` in `settings.json`, see [Interpreters](#interpreters)), or under the project's interpreter when that isn't set. Either way it reads the project's venv, so completion and Go to Definition reach its packages. Without it the editor and debugger work as before, the status bar says "Python LS: off", and Messages says why.
@@ -198,10 +226,9 @@ Paths inside the project are stored relative to its root. Breakpoints are not sa
 
 The plan, phase by phase, is in the [roadmap](../ROADMAP.md). The main gaps today:
 
-- **Editing basics:** no Replace in Files yet. Phase 10 in the roadmap.
 - **New projects:** the interpreter picker probes each candidate's version but not whether it is broken in other ways.
 
 - **Breakpoint looks:** a conditional breakpoint and a logpoint are drawn as plain dots; the tooltip says which. A mark of their own needs new marker kinds in anyeditqt. Breakpoints are not saved with the project, and logpoint lines can interleave with the script's own output mid-line, since debugpy sends them separately.
-- **Remote attach:** you can't yet attach to a debugpy already listening on another host or in a container. `DapClient` keeps its TCP transport for this.
+- **Attaching:** only to a program started under debugpy, not to any process by its pid.
 - **Subprocesses:** children are shown in a process box, not yet a process / thread / frame tree, and Pause pauses the main process only.
 - **Platforms:** CI builds, tests and packages Linux (x86_64 and arm64) and Windows, the macOS package is built by hand, and it has been run by hand on all three, on a Raspberry Pi 3 under 32-bit Raspberry Pi OS, and on Debian Bookworm arm64 in a container (see [Raspberry Pi](RASPBERRY-PI.md)). Windows sees the least daily use; path comparison between the editor and debugpy's frames (drive-letter case) is the likeliest thing to need work there.

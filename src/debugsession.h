@@ -54,6 +54,15 @@
 // redirectOutput: false, or every line came twice. (A child that pipes its
 // own output somewhere else is the parent's business, as without a debugger.)
 // Anything a child's connection does send comes out of the root's output().
+//
+// ATTACHING TO A PROGRAM THAT IS RUNNING (python -m debugpy --listen PORT ...),
+// on another machine, in a container, or here. The port is an adapter's, so
+// the relay goes straight to it and no adapter is started. Three differences
+// from a launch. The program is not ours: Stop lets go of it and it runs on,
+// and its process ids mean nothing on this machine, so none is ever killed.
+// Its files may be somewhere else: debugpy's pathMappings turn local paths into
+// its own and back. And its children listen on the address that WE used, not
+// the 127.0.0.1 that its adapter knows itself by, which is another machine's.
 #pragma once
 
 #include <QElapsedTimer>
@@ -211,6 +220,16 @@ public:
     // python -m `module` under the debugger, in `workingDir` (required: it is
     // what puts the project's packages on sys.path). debugpy's "module" launch.
     bool startModule(const QString &module, const QStringList &args, const QString &workingDir);
+    // Attach to a debugpy that is listening at host:port. The file at
+    // `localRoot`/x.py here is `remoteRoot`/x.py there; an empty remoteRoot
+    // means that the paths are the same.
+    bool attachTo(const QString &host, int port, const QString &localRoot,
+                  const QString &remoteRoot);
+    bool isRemote() const { return remote_; }
+    // How a remote session ended, by the time of terminated().
+    enum class RemoteEnd { None, Detached, ProgramEnded, Lost };
+    RemoteEnd remoteEnd() const { return remoteEnd_; }
+
     // Ends the run: DAP disconnect with terminateDebuggee, then a kill if the
     // process has not gone within two seconds.
     void stop();
@@ -291,6 +310,8 @@ private:
     // Child mode: attach to `config` (startDebugging's configuration) through
     // a relay run by `relayPython`.
     bool startAttach(const QJsonObject &config, const QString &relayPython);
+    // This session, or the one it is a child of, attached to a running program.
+    bool isTreeRemote() const { return root_ ? root_->remote_ : remote_; }
     // On the root: answer startDebugging by making a child.
     bool addChild(const QJsonObject &config, QString *error);
     // On the root, as Stop begins: children send nothing new and end quietly.
@@ -315,6 +336,10 @@ private:
     DapClient client_;
     QProcess process_;      // python -m debugpy.adapter; stdin/stdout carry DAP
     QTimer killTimer_;
+    QTimer answerTimer_;     // attachTo(): something is there, but not debugpy
+    QTimer graceTimer_;   // from disconnect's answer to closing stdin
+    bool remote_ = false;    // attachTo(), rather than a launch
+    RemoteEnd remoteEnd_ = RemoteEnd::None;
     // Stop waits here, briefly, for requests already sent to be answered
     // before it sends the disconnect (see stop()).
     QTimer drainTimer_;

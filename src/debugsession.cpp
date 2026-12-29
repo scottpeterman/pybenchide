@@ -25,6 +25,8 @@ constexpr int kDrainMs = 500;
 // After the disconnect answer, how long the adapter gets to finish its own
 // handler and close its channel before stdin is closed (see sendDisconnect).
 constexpr int kDisconnectGraceMs = 500;
+// How long an attached port gets to answer as debugpy does.
+constexpr int kAnswerMs = 15000;
 
 // A child's transport: stdin/stdout here, TCP to the adapter's client
 // listener there (see the header). Run under the tools interpreter, which
@@ -37,7 +39,11 @@ if os.name == "nt":
     import msvcrt
     msvcrt.setmode(0, os.O_BINARY)
     msvcrt.setmode(1, os.O_BINARY)
-s = socket.create_connection((sys.argv[1], int(sys.argv[2])))
+try:
+    s = socket.create_connection((sys.argv[1], int(sys.argv[2])), 10)
+except OSError as e:
+    sys.exit(e.strerror or str(e))
+s.settimeout(None)
 def up():
     while True:
         b = os.read(0, 65536)
@@ -122,6 +128,20 @@ DebugSession::DebugSession(QObject *parent) : QObject(parent) {
 #endif
     killTimer_.setSingleShot(true);
     killTimer_.setInterval(kKillAfterMs);
+    // A member, stopped in finish(): left running, it closed the stdin of a
+    // session started right after this one.
+    graceTimer_.setSingleShot(true);
+    graceTimer_.setInterval(kDisconnectGraceMs);
+    connect(&graceTimer_, &QTimer::timeout, this, [this] {
+        if (process_.state() != QProcess::NotRunning) process_.closeWriteChannel();
+    });
+    answerTimer_.setSingleShot(true);
+    answerTimer_.setInterval(kAnswerMs);
+    connect(&answerTimer_, &QTimer::timeout, this, [this] {
+        if (state_ != State::Starting || configured_ || finishing_) return;
+        Q_EMIT errorOccurred(tr("no answer from %1. Is that debugpy's port?").arg(label_));
+        stop();
+    });
     drainTimer_.setInterval(20);
     connect(&drainTimer_, &QTimer::timeout, this, [this] {
         const bool drained = treePending() == 0;
@@ -140,7 +160,7 @@ DebugSession::DebugSession(QObject *parent) : QObject(parent) {
     connect(&killTimer_, &QTimer::timeout, this, [this] {
         killDebuggee();
         if (process_.state() != QProcess::NotRunning) {
-            if (!exited_) killed_ = true;
+            if (!exited_ && !remote_) killed_ = true;
             process_.kill();
         }
     });
@@ -289,6 +309,8 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
     const QString interpreter = resolveInterpreter(python_);
     const QString adapterPython =
         toolsPython_.trimmed().isEmpty() ? interpreter : resolveInterpreter(toolsPython_.trimmed());
+    remote_ = false;
+    remoteEnd_ = RemoteEnd::None;
     runningInTerminal_ = runInTerminal_ && bool(launcher_);
     subProcessThisRun_ = subProcess_;
     adapterPython_ = adapterPython;
@@ -394,6 +416,51 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
     return true;
 }
 
+bool DebugSession::attachTo(const QString &host, int port, const QString &localRoot,
+                            const QString &remoteRoot) {
+    if (state_ != State::Idle) {
+        Q_EMIT errorOccurred(tr("a session is already running"));
+        return false;
+    }
+    if (host.isEmpty() || port <= 0 || port > 65535) {
+        Q_EMIT errorOccurred(tr("attaching needs an address: host:port"));
+        return false;
+    }
+    remote_ = true;
+    remoteEnd_ = RemoteEnd::None;
+    runningInTerminal_ = false;
+    subProcessThisRun_ = subProcess_;
+    adapterPython_ = resolveInterpreter(toolsPython_.trimmed().isEmpty() ? python_ : toolsPython_.trimmed());
+    label_ = QStringLiteral("%1:%2").arg(host).arg(port);
+    debuggeePid_ = 0;
+    lastFrames_.clear();
+    runToPath_.clear();
+    runToLine_ = 0;
+    QJsonObject config{
+        {"name", "pybenchide"},
+        {"type", "python"},
+        {"request", "attach"},
+        {"connect", QJsonObject{{"host", host}, {"port", port}}},
+        {"justMyCode", justMyCode_},
+        {"redirectOutput", true},
+        {"showReturnValue", true},
+        {"subProcess", subProcessThisRun_},
+#ifdef Q_OS_WIN
+        // Whose paths ours are, for the mapping: theirs may be the other kind.
+        {"clientOS", "windows"},
+#else
+        {"clientOS", "unix"},
+#endif
+    };
+    if (!remoteRoot.trimmed().isEmpty() && !localRoot.isEmpty())
+        config.insert("pathMappings",
+                      QJsonArray{QJsonObject{{"localRoot", normalizePath(localRoot)},
+                                             {"remoteRoot", remoteRoot.trimmed()}}});
+    Q_EMIT output(tr("[pybenchide] attaching to %1\n").arg(label_), false);
+    answerTimer_.start();
+    return startAttach(config, adapterPython_);
+}
+
 bool DebugSession::addChild(const QJsonObject &config, QString *error) {
     const QJsonObject connect = config.value("connect").toObject();
     if (connect.value("port").toInt() <= 0) {
@@ -413,9 +480,12 @@ bool DebugSession::addChild(const QJsonObject &config, QString *error) {
     child->debuggeePid_ = pid;
     // The child writes to the stdout and stderr it inherited, which the
     // root's launcher is already reading: with debugpy's redirect on in the
-    // child as well, every line it printed came out twice.
+    // child as well, every line it printed came out twice. A remote one's go
+    // where nobody here reads, so there the redirect is the only way.
     QJsonObject attach = config;
-    attach.insert("redirectOutput", false);
+    attach.insert("redirectOutput", remote_);
+    // On the same port, but at the address that got us here: see the header.
+    if (remote_) attach.insert("connect", launchArgs_.value("connect"));
     // Into the root's Console: see the header.
     QObject::connect(child, &DebugSession::output, this, &DebugSession::output);
     QObject::connect(child, &DebugSession::errorOccurred, this,
@@ -503,6 +573,8 @@ void DebugSession::onAdapterStarted() {
                            {"supportsStartDebuggingRequest", root()->subProcessThisRun_}};
     client_.request("initialize", init, [this](const QJsonObject &r) {
         if (!r.value("success").toBool()) {
+            // onProcessFinished() says it, with the relay's reason.
+            if (remote_ && finishing_) return;
             // Connected, sent initialize, lost the connection before any
             // answer: debugpy never spoke DAP to us at all. Not a protocol
             // disagreement -- something closed the socket.
@@ -519,7 +591,7 @@ void DebugSession::onAdapterStarted() {
         }
         // Answered only after configurationDone; see the header. A child
         // attaches the same way, with startDebugging's configuration.
-        const QString command = isChild() ? QStringLiteral("attach") : QStringLiteral("launch");
+        const QString command = isChild() || remote_ ? QStringLiteral("attach") : QStringLiteral("launch");
         client_.request(command, launchArgs_, [this, command](const QJsonObject &a) {
             if (!a.value("success").toBool() && !finishing_) {
                 Q_EMIT errorOccurred(tr("%1 failed: %2").arg(command, failureText(a)));
@@ -654,6 +726,7 @@ void DebugSession::setBreakpoints(const QString &path, const QVector<SourceBreak
 void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
     if (event == "initialized") {
         configured_ = true;
+        answerTimer_.stop();
         for (auto it = breakpoints_.cbegin(); it != breakpoints_.cend(); ++it)
             sendBreakpoints(it.key());
         client_.request("setExceptionBreakpoints",
@@ -748,6 +821,7 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
         // session. The kill timer covers an adapter that lingers. After a
         // Stop the goodbye is already on its way: sending a second one only
         // made the adapter answer twice.
+        if (remote_ && remoteEnd_ == RemoteEnd::None) remoteEnd_ = RemoteEnd::ProgramEnded;
         finishing_ = true;
         if (quietEnd_ || (root_ && root_->finishing_)) {
             // A child of a tree being stopped: the root's disconnect is
@@ -864,7 +938,8 @@ void DebugSession::evaluate(const QString &expression, int frameId, const QStrin
 void DebugSession::stop() {
     if (state_ == State::Idle) return;
     // A script that already ended on its own was not stopped by anyone.
-    if (!exited_) killed_ = true;
+    if (!exited_ && !remote_) killed_ = true;
+    if (remote_ && configured_ && remoteEnd_ == RemoteEnd::None) remoteEnd_ = RemoteEnd::Detached;
     // Already on its way out.
     if (finishing_ && (killTimer_.isActive() || drainTimer_.isActive())) return;
     finishing_ = true;
@@ -895,7 +970,7 @@ void DebugSession::stop() {
 }
 
 void DebugSession::onProcessFinished(int exitCode, QProcess::ExitStatus status) {
-    if (status == QProcess::CrashExit && !exited_) killed_ = true;
+    if (status == QProcess::CrashExit && !exited_ && !remote_) killed_ = true;
     // Decided BEFORE the stream is closed: closing it emits disconnected(),
     // whose handler would otherwise stop() and finish() the session first.
     const bool diedEarly = state_ == State::Starting && !configured_ && !finishing_;
@@ -903,12 +978,19 @@ void DebugSession::onProcessFinished(int exitCode, QProcess::ExitStatus status) 
     // The rest of the DAP stream first -- the exited event and the disconnect
     // response can be sitting in the pipe -- then the adapter's stderr.
     client_.deviceClosed(tr("the debug adapter exited (code %1)").arg(exitCode));
+    // Neither asked for nor announced, in what was still in the pipe either.
+    if (remote_ && !diedEarly && remoteEnd_ == RemoteEnd::None) remoteEnd_ = RemoteEnd::Lost;
     const QString err = errDecoder_.decode(process_.readAllStandardError());
     if (!err.isEmpty()) {
         stderrTail_ = (stderrTail_ + err).right(2000);
-        Q_EMIT output(err, true);
+        if (!(remote_ && diedEarly)) Q_EMIT output(err, true);  // said below
     }
-    if (diedEarly && isChild()) {
+    if (diedEarly && remote_) {
+        const QString why = stderrTail_.trimmed();
+        Q_EMIT errorOccurred(
+            why.isEmpty() ? tr("%1 closed the connection. Is debugpy listening there?").arg(label_)
+                          : tr("could not attach to %1: %2").arg(label_, why));
+    } else if (diedEarly && isChild()) {
         // Usually a worker that came and went before its attach; worth a
         // line, not an alarm.
         const QString why = stderrTail_.trimmed();
@@ -926,7 +1008,7 @@ void DebugSession::onProcessFinished(int exitCode, QProcess::ExitStatus status) 
     }
     // The script's exit code is the exited event's. Without one (it never
     // ran, or was killed) the adapter's is the best there is.
-    if (!exited_) exitCode_ = exitCode;
+    if (!exited_) exitCode_ = remote_ ? 0 : exitCode;
     finish();
 }
 
@@ -934,7 +1016,7 @@ void DebugSession::sendDisconnect(bool terminateDebuggee) {
     if (!disconnectSent_ && client_.isConnected()) {
         disconnectSent_ = true;
         QJsonObject args;
-        if (terminateDebuggee) args.insert("terminateDebuggee", true);
+        if (terminateDebuggee && !remote_) args.insert("terminateDebuggee", true);
         // Only the answer closes stdin: closing it sooner ends the adapter
         // before it has finished ending the script. And not at once: debugpy
         // (1.8.23, adapter/clients.py disconnect_request) answers, THEN stops
@@ -943,16 +1025,14 @@ void DebugSession::sendDisconnect(bool terminateDebuggee) {
         // stream and the adapter printed a NoMoreMessages traceback (Windows
         // CI, about 1 Stop in 7). So stdin is closed only if the adapter is
         // still there after kDisconnectGraceMs; usually it has gone by then.
-        client_.request("disconnect", args, [this](const QJsonObject &) {
-            QTimer::singleShot(kDisconnectGraceMs, this, [this] {
-                if (process_.state() != QProcess::NotRunning) process_.closeWriteChannel();
-            });
-        });
+        client_.request("disconnect", args, [this](const QJsonObject &) { graceTimer_.start(); });
     }
     if (!killTimer_.isActive()) killTimer_.start();
 }
 
 void DebugSession::killDebuggee() {
+    // Another machine's process id, which here is some other program's.
+    if (isTreeRemote()) return;
     if (debuggeePid_ <= 0) return;
 #ifdef Q_OS_UNIX
     // Still the script's? Within kKillAfterMs of its own exit a pid is not
@@ -975,6 +1055,8 @@ void DebugSession::finish() {
     for (DebugSession *c : QList<DebugSession *>(children_)) c->abandon();
     killTimer_.stop();
     drainTimer_.stop();
+    graceTimer_.stop();
+    answerTimer_.stop();
     client_.disconnectFromAdapter();
     configured_ = false;
     threads_.clear();

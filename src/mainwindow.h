@@ -633,6 +633,8 @@ private:
         QString title;
         QString script;
         QString module;  // set: python -m module, and script is empty
+        QString attach;  // set: the address to attach to; cwd is the local folder
+        QString remoteRoot;
         QString args;
         QString cwd;
         QString python;

@@ -48,12 +48,21 @@ public:
         // here, relative to the root in project.json). Typed ones win.
         QStringList env;
         QString envFile;
+        // "host:port" of a debugpy that is listening, to attach to instead of
+        // starting anything. `cwd` is then the local folder that is
+        // `remoteRoot` over there; empty if the paths are the same.
+        QString attach;
+        QString remoteRoot;
         bool operator==(const RunConfig &o) const {
             return name == o.name && script == o.script && module == o.module &&
                    args == o.args && cwd == o.cwd && interpreter == o.interpreter &&
-                   env == o.env && envFile == o.envFile;
+                   env == o.env && envFile == o.envFile &&
+                   attach == o.attach && remoteRoot == o.remoteRoot;
         }
     };
+
+    // "host:port", "port" (this machine) or "[::1]:port". False if it is none.
+    static bool splitAddress(const QString &address, QString *host, int *port);
 
     struct OpenFile {
         QString path;  // absolute

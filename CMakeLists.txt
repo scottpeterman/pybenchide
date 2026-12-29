@@ -13,7 +13,7 @@
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_ANYEDITQT=/path/to/anyeditqt
 
 cmake_minimum_required(VERSION 3.21)
-project(pybenchide VERSION 0.14.0 LANGUAGES C CXX)
+project(pybenchide VERSION 0.15.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -367,6 +367,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/test_variablemenu.cpp
         tests/test_language.cpp
         tests/test_assist.cpp
+        tests/test_attach.cpp
         tests/test_imported.cpp
         tests/test_instances.cpp
         tests/test_runconfigs.cpp

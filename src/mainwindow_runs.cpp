@@ -42,7 +42,7 @@ bool MainWindow::resolveTarget(Target *t) {
         config = project_->runConfigs[project_->runIndex(project_->currentRun)];
         // A module is not checked: it may be installed in the venv
         // (python -m pytest) rather than be a folder in the project.
-        if (config->module.isEmpty() && !QFileInfo(config->script).isFile()) {
+        if (config->module.isEmpty() && config->attach.isEmpty() && !QFileInfo(config->script).isFile()) {
             const QString m = tr("%1: no such script: %2")
                                   .arg(config->name, QDir::toNativeSeparators(config->script));
             appendConsole(tr("[pybenchide] %1\n").arg(m), true);
@@ -68,6 +68,8 @@ bool MainWindow::resolveTarget(Target *t) {
         t->cwd = project_->effectiveCwd(*config);
         t->script = config->script;
         t->module = config->module;
+        t->attach = config->attach;
+        t->remoteRoot = config->remoteRoot;
         t->args = config->args;
         t->key = config->name;
         t->title = config->name;
@@ -145,6 +147,10 @@ void MainWindow::rerun() {
 void MainWindow::launch(RunInstance::Mode mode, bool ask) {
     Target t;
     if (!resolveTarget(&t)) return;
+    if (!t.attach.isEmpty() && mode == RunInstance::Mode::Run) {
+        statusBar()->showMessage(tr("%1 attaches to a program that is running: use Debug").arg(t.title), 5000);
+        return;
+    }
     RunInstance *inst = runFor(t.key);
     if (inst && inst->isActive()) {
         // One instance per configuration, as PyCharm's default: starting it
@@ -312,12 +318,15 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
 
     const int idx = panel_->indexOf(inst->box);
     if (idx >= 0)
-        panel_->setTabToolTip(idx, t.module.isEmpty() ? QDir::toNativeSeparators(t.script)
+        panel_->setTabToolTip(idx, !t.attach.isEmpty() ? tr("Attached to %1").arg(t.attach)
+                                   : t.module.isEmpty() ? QDir::toNativeSeparators(t.script)
                                                       : QStringLiteral("python -m %1").arg(t.module));
     selectRun(inst);
     appendRun(inst,
               tr("\n--- %1 %2 %3\n")
-                  .arg(mode == RunInstance::Mode::Debug ? tr("debug") : tr("run"), t.title, t.args),
+                  .arg(!t.attach.isEmpty() ? tr("attach")
+                       : mode == RunInstance::Mode::Debug ? tr("debug") : tr("run"),
+                       t.title, t.args),
               false);
     // Names only: values can be passwords, and this panel is on screen.
     if (!t.envSources.isEmpty())
@@ -326,7 +335,13 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
     for (const QString &w : t.envWarnings)
         appendRun(inst, tr("[pybenchide] env: skipped %1\n").arg(w), true);
     inst->links->setBaseDir(t.cwd.isEmpty() ? QFileInfo(t.script).absolutePath() : t.cwd);
-    if (t.module.isEmpty())
+    QString host;
+    int port = 0;
+    if (Project::splitAddress(t.attach, &host, &port))
+        inst->attachTo(host, port, t.cwd, t.remoteRoot);
+    else if (!t.attach.isEmpty())
+        inst->attachTo(t.attach, 0, {}, {});  // says what is wrong with it
+    else if (t.module.isEmpty())
         inst->start(t.script, runargs::split(t.args), t.cwd);
     else
         inst->startModule(t.module, runargs::split(t.args), t.cwd);
@@ -485,6 +500,12 @@ void MainWindow::rebuildRunCombo() {
         for (const Project::RunConfig &c : std::as_const(project_->runConfigs)) {
             runCombo_->addItem(c.name, c.name);
             const int i = runCombo_->count() - 1;
+            if (c.script.isEmpty()) {
+                runCombo_->setItemData(i, c.attach.isEmpty() ? QStringLiteral("python -m %1").arg(c.module)
+                                                             : tr("Attach to %1").arg(c.attach),
+                                       Qt::ToolTipRole);
+                continue;
+            }
             const bool missing = !QFileInfo(c.script).isFile();
             runCombo_->setItemData(i,
                                    missing ? tr("%1 (missing)").arg(QDir::toNativeSeparators(c.script))
@@ -799,8 +820,17 @@ void MainWindow::onTerminated(RunInstance *inst, int exitCode, bool killed) {
     }
     // A killed run's "exit code" is the signal number, not the script's
     // answer; printing it as one read like the script had failed.
-    const QString msg = killed ? tr("stopped (killed by pybenchide)")
-                               : tr("exited with code %1").arg(exitCode);
+    QString msg = killed ? tr("stopped (killed by pybenchide)")
+                         : tr("exited with code %1").arg(exitCode);
+    if (const DebugSession *d = inst->debugSession(); d && d->isRemote()) {
+        using End = DebugSession::RemoteEnd;
+        switch (d->remoteEnd()) {
+        case End::Detached: msg = tr("disconnected; the program goes on"); break;
+        case End::ProgramEnded: msg = tr("the program ended"); break;
+        case End::Lost: msg = tr("the connection was lost"); break;
+        case End::None: msg = tr("not attached"); break;
+        }
+    }
     appendRun(inst, QStringLiteral("--- %1\n").arg(msg), !killed && exitCode != 0);
     // The selected run failed: its traceback is worth seeing even with a
     // terminal in front. One that ran in a terminal has it there.

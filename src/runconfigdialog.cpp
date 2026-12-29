@@ -72,12 +72,25 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
     kind_->setObjectName("runKind");
     kind_->addItem(tr("Script"));
     kind_->addItem(tr("Module (python -m)"));
+    kind_->addItem(tr("Attach to a running program"));
     script_ = new QLineEdit(form_);
     script_->setObjectName("runScript");
     script_->setPlaceholderText(tr("script, relative to the project root"));
     module_ = new QLineEdit(form_);
     module_->setObjectName("runModule");
     module_->setPlaceholderText(tr("module name: sc2, or sc2.tools.probe"));
+    address_ = new QLineEdit(form_);
+    address_->setObjectName("runAddress");
+    address_->setPlaceholderText(tr("host:port, such as localhost:5678"));
+    remote_ = new QLineEdit(form_);
+    remote_->setObjectName("runRemote");
+    remote_->setPlaceholderText(tr("the same folder there, such as /app; blank if the path is the same"));
+    attachNote_ = new QLabel(tr("Start the program with: python -m debugpy --listen 5678 app.py\n"
+                                "That port has no password. Leave it on localhost, and reach another "
+                                "machine's through ssh -L 5678:localhost:5678 host"),
+                             form_);
+    attachNote_->setWordWrap(true);
+    attachNote_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     args_ = new QLineEdit(form_);
     args_->setObjectName("runArgs");
     args_->setPlaceholderText(tr("script arguments"));
@@ -94,8 +107,12 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
     scriptRow_ = withBrowse(script_, [this] { browseScript(); });
     form->addRow(tr("Script:"), scriptRow_);
     form->addRow(tr("Module:"), module_);
+    form->addRow(tr("Address:"), address_);
     form->addRow(tr("Parameters:"), args_);
-    form->addRow(tr("Working directory:"), withBrowse(cwd_, [this] { browseCwd(); }));
+    cwdRow_ = withBrowse(cwd_, [this] { browseCwd(); });
+    form->addRow(tr("Working directory:"), cwdRow_);
+    form->addRow(tr("Remote folder:"), remote_);
+    form->addRow(attachNote_);
     {
         auto *row = new QWidget(form_);
         auto *h = new QHBoxLayout(row);
@@ -105,6 +122,7 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
         pick->setObjectName("runInterpreterPicker");
         h->addWidget(pick);
         form->addRow(tr("Interpreter:"), row);
+        interpRow_ = row;
     }
     env_ = new QPlainTextEdit(form_);
     env_->setObjectName("runEnv");
@@ -121,7 +139,8 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
                             "Read each time the configuration starts. Variables typed\n"
                             "above win over the same names here. Keep secrets here,\n"
                             "out of git, rather than above."));
-    form->addRow(tr("Env file:"), withBrowse(envFile_, [this] { browseEnvFile(); }));
+    envFileRow_ = withBrowse(envFile_, [this] { browseEnvFile(); });
+    form->addRow(tr("Env file:"), envFileRow_);
 
     auto *split = new QSplitter(this);
     split->addWidget(left);
@@ -145,15 +164,15 @@ RunConfigDialog::RunConfigDialog(const Project &project, const QString &newScrip
         store();
         load(row);
     });
-    for (QLineEdit *e : {name_, script_, module_, args_, cwd_, interp_, envFile_})
+    for (QLineEdit *e : {name_, script_, module_, address_, remote_, args_, cwd_, interp_, envFile_})
         connect(e, &QLineEdit::textEdited, this, [this] { store(); });
     connect(env_, &QPlainTextEdit::textChanged, this, [this] { store(); });
     connect(kind_, &QComboBox::currentIndexChanged, this, [this](int i) {
         if (loading_) return;
         // A package's __main__.py switched to Module: its name, filled in.
-        if (i == 1 && module_->text().trimmed().isEmpty())
+        if (i == Module && module_->text().trimmed().isEmpty())
             module_->setText(project_.moduleForMain(stored(script_->text())));
-        showKind(i == 1);
+        showKind(i);
         store();
     });
     connect(addBtn, &QPushButton::clicked, this, &RunConfigDialog::addConfig);
@@ -195,8 +214,11 @@ void RunConfigDialog::load(int row) {
     const bool have = row >= 0 && row < configs_.size();
     const Project::RunConfig c = have ? configs_[row] : Project::RunConfig{};
     name_->setText(c.name);
-    kind_->setCurrentIndex(c.module.isEmpty() ? 0 : 1);
-    showKind(!c.module.isEmpty());
+    const int kind = !c.attach.isEmpty() ? Attach : !c.module.isEmpty() ? Module : Script;
+    kind_->setCurrentIndex(kind);
+    showKind(kind);
+    address_->setText(c.attach);
+    remote_->setText(c.remoteRoot);
     script_->setText(shown(c.script));
     module_->setText(c.module);
     args_->setText(c.args);
@@ -212,7 +234,14 @@ void RunConfigDialog::store() {
     if (loading_ || row_ < 0 || row_ >= configs_.size()) return;
     Project::RunConfig &c = configs_[row_];
     c.name = name_->text().trimmed();
-    if (kind_->currentIndex() == 1) {
+    c.attach.clear();
+    c.remoteRoot.clear();
+    if (kind_->currentIndex() == Attach) {
+        c.attach = address_->text().trimmed();
+        c.remoteRoot = remote_->text().trimmed();
+        c.script.clear();
+        c.module.clear();
+    } else if (kind_->currentIndex() == Module) {
         c.module = module_->text().trimmed();
         c.script.clear();
     } else {
@@ -232,14 +261,24 @@ void RunConfigDialog::store() {
     error_->hide();
 }
 
-void RunConfigDialog::showKind(bool module) {
+void RunConfigDialog::showKind(int kind) {
     auto *form = qobject_cast<QFormLayout *>(form_->layout());
-    for (QWidget *w : {static_cast<QWidget *>(scriptRow_), static_cast<QWidget *>(module_)}) {
-        const bool show = (w == module_) == module;
-        w->setVisible(show);
-        if (QWidget *label = form->labelForField(w)) label->setVisible(show);
-    }
-    args_->setPlaceholderText(module ? tr("module arguments") : tr("script arguments"));
+    const auto show = [form](QWidget *w, bool on) {
+        w->setVisible(on);
+        if (QWidget *label = form->labelForField(w)) label->setVisible(on);
+    };
+    const bool attach = kind == Attach;
+    show(scriptRow_, kind == Script);
+    show(module_, kind == Module);
+    for (QWidget *w : {static_cast<QWidget *>(address_), static_cast<QWidget *>(remote_),
+                       static_cast<QWidget *>(attachNote_)})
+        show(w, attach);
+    // It is running already, with what it was started with.
+    for (QWidget *w : {static_cast<QWidget *>(args_), interpRow_, static_cast<QWidget *>(env_), envFileRow_})
+        show(w, !attach);
+    if (auto *l = qobject_cast<QLabel *>(form->labelForField(cwdRow_)))
+        l->setText(attach ? tr("Local folder:") : tr("Working directory:"));
+    args_->setPlaceholderText(kind == Module ? tr("module arguments") : tr("script arguments"));
 }
 
 void RunConfigDialog::updateEnabled() {
@@ -309,8 +348,11 @@ bool RunConfigDialog::validate() {
             why = tr("A configuration has no name.");
         else if (seen.contains(c.name))
             why = tr("Two configurations are named \"%1\".").arg(c.name);
-        else if (c.module.isEmpty() && c.script.isEmpty())
-            why = tr("\"%1\" has no script or module.").arg(c.name);
+        else if (!c.attach.isEmpty()) {
+            if (!Project::splitAddress(c.attach, nullptr, nullptr))
+                why = tr("\"%1\": \"%2\" is not an address (host:port).").arg(c.name, c.attach);
+        } else if (c.module.isEmpty() && c.script.isEmpty())
+            why = tr("\"%1\" has no script, module or address.").arg(c.name);
         else if (!c.module.isEmpty() &&
                  !QRegularExpression(QStringLiteral(
                       "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"))

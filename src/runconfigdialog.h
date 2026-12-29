@@ -13,6 +13,10 @@
 // on sys.path, so a package in the project root imports as it does from a
 // shell there. Switching a package's __main__.py to Module fills in its name.
 //
+// Attach to a running program is for one started with python -m debugpy
+// --listen, here, in a container or on another machine. The local folder and
+// the remote one are the same files in two places.
+//
 // Environment: one KEY=VALUE per line, and an env file (a .env, read at every
 // start). Typed ones win over the file's. A secret belongs in the file, kept
 // out of git; typed values are saved in .pybenchide/project.json.
@@ -51,6 +55,8 @@ public:
     // Script or Module: what the selected configuration runs.
     QComboBox *kindBox() const { return kind_; }
     QLineEdit *moduleField() const { return module_; }
+    QLineEdit *addressField() const { return address_; }
+    QLineEdit *remoteField() const { return remote_; }
     QLineEdit *argsField() const { return args_; }
     QLineEdit *cwdField() const { return cwd_; }
     QLineEdit *interpreterField() const { return interp_; }
@@ -73,7 +79,8 @@ private:
     void browseCwd();
     void browseEnvFile();
     void updateEnabled();
-    void showKind(bool module);
+    enum Kind { Script, Module, Attach };  // kind_'s rows
+    void showKind(int kind);
 
     const Project &project_;
     QString newScript_;
@@ -92,6 +99,12 @@ private:
     QLineEdit *script_ = nullptr;
     QWidget *scriptRow_ = nullptr;
     QLineEdit *module_ = nullptr;
+    QLineEdit *address_ = nullptr;
+    QLineEdit *remote_ = nullptr;
+    QLabel *attachNote_ = nullptr;
+    QWidget *cwdRow_ = nullptr;
+    QWidget *interpRow_ = nullptr;
+    QWidget *envFileRow_ = nullptr;
     QLineEdit *args_ = nullptr;
     QLineEdit *cwd_ = nullptr;
     QLineEdit *interp_ = nullptr;

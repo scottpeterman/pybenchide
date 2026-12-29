@@ -68,6 +68,9 @@ public:
     bool start(const QString &script, const QStringList &args, const QString &cwd);
     // python -m `module`, in `cwd`.
     bool startModule(const QString &module, const QStringList &args, const QString &cwd);
+    // See DebugSession::attachTo(). Debug only.
+    bool attachTo(const QString &host, int port, const QString &localRoot,
+                  const QString &remoteRoot);
     void stop();
     DebugSession::State state() const;
     bool isActive() const { return state() != DebugSession::State::Idle; }

@@ -112,9 +112,12 @@ bool Project::open(const QString &rootPath, QString *error) {
         c.name = o.value("name").toString().trimmed();
         const QString script = o.value("script").toString();
         const QString module = o.value("module").toString().trimmed();
-        if (c.name.isEmpty() || (script.isEmpty() && module.isEmpty()) || runIndex(c.name) >= 0)
+        const QString attach = o.value("attach").toString().trimmed();
+        if (c.name.isEmpty() || (script.isEmpty() && module.isEmpty() && attach.isEmpty()) || runIndex(c.name) >= 0)
             continue;
-        if (!module.isEmpty()) c.module = module;
+        c.attach = attach;
+        if (!attach.isEmpty()) c.remoteRoot = o.value("remoteRoot").toString().trimmed();
+        else if (!module.isEmpty()) c.module = module;
         else c.script = absolute(script);
         c.args = o.value("args").toString();
         const QString cwd = o.value("cwd").toString();
@@ -166,7 +169,10 @@ bool Project::save(QString *error) const {
         QJsonArray configs;
         for (const RunConfig &c : runConfigs) {
             QJsonObject o{{"name", c.name}, {"args", c.args}};
-            if (!c.module.isEmpty()) o.insert("module", c.module);
+            if (!c.attach.isEmpty()) {
+                o.insert("attach", c.attach);
+                if (!c.remoteRoot.isEmpty()) o.insert("remoteRoot", c.remoteRoot);
+            } else if (!c.module.isEmpty()) o.insert("module", c.module);
             else o.insert("script", relative(c.script));
             if (!c.cwd.isEmpty()) o.insert("cwd", relative(c.cwd));
             if (!c.interpreter.trimmed().isEmpty()) o.insert("interpreter", c.interpreter);
@@ -236,6 +242,22 @@ QString Project::effectivePython(const RunConfig &c) const {
 
 QString Project::effectiveCwd(const RunConfig &c) const {
     return c.cwd.isEmpty() ? root_ : c.cwd;
+}
+
+bool Project::splitAddress(const QString &address, QString *host, int *port) {
+    const QString a = address.trimmed();
+    const int colon = int(a.lastIndexOf(QLatin1Char(':')));
+    QString h = colon < 0 ? QString() : a.left(colon);
+    if (h.startsWith(QLatin1Char('[')) && h.endsWith(QLatin1Char(']'))) h = h.mid(1, h.size() - 2);
+    else if (h.contains(QLatin1Char(':')) || h.contains(QLatin1Char('/'))) return false;
+    for (const QChar c : h)
+        if (c.isSpace()) return false;
+    bool ok = false;
+    const int p = a.mid(colon + 1).toInt(&ok);
+    if (!ok || p <= 0 || p > 65535) return false;
+    if (host) *host = h.isEmpty() ? QStringLiteral("127.0.0.1") : h;
+    if (port) *port = p;
+    return true;
 }
 
 int Project::runIndex(const QString &n) const {
