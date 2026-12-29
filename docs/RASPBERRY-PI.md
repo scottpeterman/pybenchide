@@ -16,9 +16,9 @@ sudo apt install libproxy1v5 libgomp1 libxcb-cursor0 libxcb-icccm4 libxcb-keysym
 
 **Tested on a Raspberry Pi 3 Model B (1 GB)**, under 32-bit Raspberry Pi OS (Debian 13 Trixie, an ARMv6 userland) with Qt 6.8.2 and GCC 14, on its Wayland desktop. Built from source in about 37 minutes, then New Project made a venv in the Setup tab, a breakpoint stopped, and Evaluate Expression answered. Retested at 0.15.0: Set Up Python Tools installed debugpy, jedi-language-server and ruff, the Images plugin installed, and Stop ended a run whose child process was paused at a breakpoint.
 
-![pybenchide 0.15.0 starting on a Raspberry Pi 3's 7-inch touchscreen at 800x480, its splash screen over a small project](../screenshots/pybenchide-pi3.png)
+![pybenchide 0.15.0 on a Raspberry Pi 3's 7-inch touchscreen at 800x480, debugging netlapse paused at a breakpoint in __main__.py, with Variables, Call Stack and the program's output](../screenshots/pybenchide-pi3.png)
 
-On the Pi's 7-inch touchscreen, at its native 800x480.
+On the Pi's 7-inch touchscreen, at its native 800x480: netlapse paused at a breakpoint, every pane still in reach.
 
 ![Set Up Python Tools on the Pi, finished: debugpy, jedi-language-server and ruff installed into ~/.pybenchide/tools](../screenshots/pybenchide-pi3-setup-tools.png)
 
