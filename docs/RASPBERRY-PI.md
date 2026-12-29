@@ -14,11 +14,15 @@ sudo apt install libproxy1v5 libgomp1 libxcb-cursor0 libxcb-icccm4 libxcb-keysym
 
 ## What it has run on
 
-**Tested on a Raspberry Pi 3 Model B (1 GB)**, under 32-bit Raspberry Pi OS (Debian 13 Trixie, an ARMv6 userland) with Qt 6.8.2 and GCC 14, on its Wayland desktop. Built from source in about 37 minutes, then New Project made a venv in the Setup tab, a breakpoint stopped, and Evaluate Expression answered.
+**Tested on a Raspberry Pi 3 Model B (1 GB)**, under 32-bit Raspberry Pi OS (Debian 13 Trixie, an ARMv6 userland) with Qt 6.8.2 and GCC 14, on its Wayland desktop. Built from source in about 37 minutes, then New Project made a venv in the Setup tab, a breakpoint stopped, and Evaluate Expression answered. Retested at 0.15.0: Set Up Python Tools installed debugpy, jedi-language-server and ruff, the Images plugin installed, and Stop ended a run whose child process was paused at a breakpoint.
 
-![pybenchide on a Raspberry Pi 3's 7-inch touchscreen at 800x480, paused in main.py with the Variables, Watch and Output panes open](../screenshots/pybenchide-pi3.png)
+![pybenchide 0.15.0 starting on a Raspberry Pi 3's 7-inch touchscreen at 800x480, its splash screen over a small project](../screenshots/pybenchide-pi3.png)
 
-On the Pi's 7-inch touchscreen, at its native 800x480: paused in a small project, every pane still in reach.
+On the Pi's 7-inch touchscreen, at its native 800x480.
+
+![Set Up Python Tools on the Pi, finished: debugpy, jedi-language-server and ruff installed into ~/.pybenchide/tools](../screenshots/pybenchide-pi3-setup-tools.png)
+
+![Manage Plugins on the Pi, with the Images plugin installed](../screenshots/pybenchide-pi3-plugin.png)
 
 - **Memory:** with a script paused at a breakpoint and the language server running, pybenchide and its helpers used about 225 MB: the app 101 MB, jedi-language-server 71 MB, debugpy and the script 54 MB. About 470 MB of the 1 GB was still available with the desktop running. That was before the app stopped loading every grammar at the start, which has since taken it from 137 MB to 50 on a PC ([Benchmarks](BENCHMARKS.md)); the Pi has not been measured again. (On a Mac the same session measured about 480 MB; PyCharm's was 3.4 GB idle.)
 - **Earlier:** built and run in a `debian:bookworm` arm64 container (Raspberry Pi OS's base) on an Apple Silicon Mac, with Qt 6.4.2 and the test suite passing. `./scripts/test-bookworm-arm64.sh` repeats that with Docker, and `--package` makes the package too.
