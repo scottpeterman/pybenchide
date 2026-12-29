@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -11,6 +12,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QSaveFile>
+#include <QThread>
 #include <algorithm>
 
 #include "projectsetup.h"
@@ -345,5 +347,11 @@ bool PluginStore::finishVenv(const PluginManifest &plugin, const QString &python
 
 void PluginStore::abandonVenv(const QString &id) const {
     const QString venv = venvDir(id), old = venv + ".old";
-    if (drop(venv) && QFileInfo::exists(old)) QDir().rename(old, venv);
+    // Windows keeps a file for a moment after the process that had it was
+    // killed. Given up on at once, the old venv stayed at .old, and a plugin
+    // that nothing had changed asked for its packages again.
+    QElapsedTimer t;
+    t.start();
+    while (!(drop(venv) && (!QFileInfo::exists(old) || QDir().rename(old, venv))) && t.elapsed() < 5000)
+        QThread::msleep(50);
 }
