@@ -2,7 +2,15 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## 0.13.1 (unreleased)
+## 0.14.0 (unreleased)
+
+- **Several windows.** File → New Window, and File → Open Folder in New Window. Each is a process of its own, so one that hangs or crashes leaves the others alone.
+- **Opening a project while another is open asks which window** it should go in. While programs run, Open Folder and Open Recent now offer a new window rather than being disabled.
+- **A project is open in one window at a time.** Opening it again brings that window forward, also from the command line.
+- **Fixed: the macOS package ran only on the macOS it was built on and newer.** 0.13.1's needs macOS 26, though it says 11. `bundle-mac.sh` now builds for the oldest macOS that its Qt runs on, 13 for Qt 6.10, and the app says the same.
+- The About box describes what pybenchide is by now.
+
+## 0.13.1 (2026-12-28)
 
 - **Fixed: Add from Zip and Add from Folder crashed on macOS,** for any plugin, in a build with Qt 6.11.0 or 6.11.1. Those crash on recent macOS when an app sets a wait cursor, which only these two did. They no longer do.
 - `bundle-mac.sh` warns when it is about to put one of those Qt versions in the app.

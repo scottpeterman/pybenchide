@@ -155,6 +155,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         statusBar()->showMessage(tr("settings.json not applied; see the Console"), 8000);
     });
 
+    connect(&claim_, &instances::Claim::raiseRequested, this, [this] {
+        setWindowState(windowState() & ~Qt::WindowMinimized);
+        show();
+        raise();
+        activateWindow();
+        // Where the system lets no app put itself in front: the Dock icon
+        // bounces, or the taskbar's flashes.
+        QApplication::alert(this);
+    });
     buildActions();
     buildDocks();
 #ifndef Q_OS_MACOS

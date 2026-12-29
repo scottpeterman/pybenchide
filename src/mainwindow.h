@@ -42,6 +42,7 @@
 #include "languageservice.h"
 #include "valueviewer.h"
 #include "debugsession.h"
+#include "instances.h"
 #include "project.h"
 #include "runinstance.h"
 #include "settingsdialog.h"
@@ -273,7 +274,21 @@ public:
     // directory for runs, its tabs and watches restored. Saves and closes the
     // project open now first; false if that was cancelled (unsaved changes)
     // or the folder cannot be used.
+    // One that another window has is brought forward there instead; false.
     bool openProject(const QString &dir);
+    // What the menus do: with a project open here it asks which window, and
+    // with programs running here it can only be another one.
+    void openProjectAsking(const QString &dir);
+    enum class Where { Here, NewWindow, Nowhere };
+    // Both replaced by tests, which have nobody to answer and start nothing.
+    void setWhereToOpen(std::function<Where(const QString &root, bool here)> f) {
+        whereToOpen_ = std::move(f);
+    }
+    void setWindowLauncher(std::function<bool(const QString &folder, QString *error)> f) {
+        launchWindow_ = std::move(f);
+    }
+    // Another pybenchide, with this folder as its project, or none.
+    void newWindow(const QString &folder = QString());
     // False if cancelled over unsaved changes.
     bool closeProject();
     // At launch: the project open when the app last closed, if the setting
@@ -802,6 +817,9 @@ private:
     QAction *openAct_ = nullptr;
     QAction *openFolderAct_ = nullptr;
     QAction *closeProjectAct_ = nullptr;
+    instances::Claim claim_;  // on project_, so that no other window opens it
+    std::function<Where(const QString &, bool)> whereToOpen_;
+    std::function<bool(const QString &, QString *)> launchWindow_ = instances::launch;
     QAction *saveAct_ = nullptr;
     QAction *startAct_ = nullptr;  // F5: Resume if paused, else Debug; no menu item
     QAction *runAct_ = nullptr;

@@ -230,6 +230,21 @@ CMAKE_ARGS=(-DCMAKE_BUILD_TYPE=Release -DPYBENCHIDE_BUILD_TESTS=OFF
 # NOT -DCMAKE_MACOSX_BUNDLE=ON: that applies to every executable, tests
 # included. pybenchide carries MACOSX_BUNDLE as a target property instead.
 [[ -n "${QTPREFIX}" ]] && CMAKE_ARGS+=("-DCMAKE_PREFIX_PATH=${QTPREFIX}")
+# THE OLDEST macOS IT RUNS ON is Qt's, read out of Qt itself: 13 for Qt 6.10's
+# installer build. Left alone the compiler takes this Mac's own version, and
+# 0.13.1 went out for macOS 26 and newer only.
+minMacos() {  # of a Mach-O file, for ARCH; nothing if it does not say
+    otool -arch "${ARCH}" -l "$1" 2>/dev/null \
+        | awk '$1 == "minos" || ($1 == "version" && old) {print $2; exit}
+               $1 == "cmd" {old = ($2 == "LC_VERSION_MIN_MACOSX")}' || true
+}
+MIN_MACOS=""
+QTCORE="${QTPREFIX}/lib/QtCore.framework/QtCore"
+[[ -n "${QTPREFIX}" && -f "${QTCORE}" ]] && MIN_MACOS="$(minMacos "${QTCORE}")"
+if [[ -n "${MIN_MACOS}" ]]; then
+    say "for macOS ${MIN_MACOS} and newer, as this Qt is"
+    CMAKE_ARGS+=("-DCMAKE_OSX_DEPLOYMENT_TARGET=${MIN_MACOS}")
+fi
 # Configure fetches anyeditqt, PCRE2 and nlohmann/json from github.com into
 # ${BUILD_DIR}/_deps. Behind a TLS-inspecting proxy that is where it fails,
 # and the message is git's, not ours.
@@ -485,6 +500,7 @@ else
 fi
 
 say "architecture: $(lipo -archs "${BIN}")"
+say "runs on macOS $(minMacos "${BIN}") and newer"
 
 # pybenchide --check: no window, no event loop, nothing written. It loads the
 # grammar corpus the way the app does, prints where from, the mode count and

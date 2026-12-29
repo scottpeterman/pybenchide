@@ -13,6 +13,7 @@ A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser en
 - **Run configurations:** scripts or modules (`python -m`), with arguments, working directory, interpreter, environment variables and a `.env` file.
 - **Code intelligence:** completion, signature help, hover, Go to Definition, Find References, Structure, and squiggles under syntax errors, undefined names and unused imports, from your project's own venv.
 - **Projects:** New Project with a venv, a project tree with full file management, Go to File, Find in Files, and an interpreter picker.
+- **Several windows:** one for each project, each its own process.
 - **Packages:** what is installed in the project's venv, with install, upgrade and uninstall, through pip or uv.
 - **Terminals:** local shells in the bottom panel with the venv activated, and Run in Terminal for `input()`, `getpass` and curses.
 - **Light and dark,** following the desktop or set by hand.
@@ -29,7 +30,7 @@ Download the package for your machine from the [releases page](https://github.co
 |---|---|---|
 | Linux x86_64 | `linux-x86_64.tar.gz` | Unpack, then `bin/pybenchide`, or `./install.sh` for a menu entry |
 | Raspberry Pi 3, 4 or 5, 64-bit OS | `linux-aarch64.tar.gz` | The same, after one `apt install` line: see [Raspberry Pi](docs/RASPBERRY-PI.md) |
-| macOS, Apple silicon | `macos-arm64.zip` | Unzip and open PyBenchIDE. It is not notarized, so macOS may ask you to allow it in System Settings → Privacy & Security |
+| macOS 13 or later, Apple silicon | `macos-arm64.zip` | Unzip and open PyBenchIDE. It is not notarized, so macOS may ask you to allow it in System Settings → Privacy & Security |
 | Windows x64 | `windows-x64.zip` | Unzip and run `pybenchide.exe` |
 
 Or [build it from source](docs/BUILDING.md).
