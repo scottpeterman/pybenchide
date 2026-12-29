@@ -221,6 +221,7 @@ add_library(pybenchide_lib STATIC
     src/languagedialog.h
     src/messagecolors.h
     src/mainwindow_status.cpp
+    src/ansistrip.h
     src/outputlinks.cpp
     src/outputlinks.h
     src/structureview.cpp

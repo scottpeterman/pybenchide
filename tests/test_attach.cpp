@@ -12,6 +12,7 @@
 //    5     return x
 #include <QAction>
 #include <QComboBox>
+#include <QDir>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -21,6 +22,7 @@
 
 #include "debugsession.h"
 #include "mainwindow.h"
+#include "outputlinks.h"
 #include "project.h"
 #include "runconfigdialog.h"
 #include "testutil.h"
@@ -282,4 +284,43 @@ TEST(attach_configuration_in_the_window) {
     CHECK(waitFor([&] { return !w.isRunning(); }));
     CHECK(w.runConsole()->toPlainText().contains(said));
     CHECK(r.goesOn());
+    auto *args = w.findChild<QLineEdit *>("args");
+    CHECK(args && args->isReadOnly());
+}
+
+TEST(attached_output_is_plain_and_its_paths_are_ours) {
+    // As Python colours a traceback when it has a terminal.
+    Remote r({}, "import os, time\nprint('tick', flush=True)\nwhile True:\n    time.sleep(0.2)\n"
+                 "    print('  File \\x1b[35m\"' + os.path.abspath('app.py') + '\"\\x1b[0m, line '\n"
+                 "          '\\x1b[35m2\\x1b[0m, in f', flush=True)\n");
+    SettingsFile settings;
+    settings.write(toolsJson(testPython()));
+    Project p;
+    CHECK(p.open(r.local));
+    Project::RunConfig c;
+    c.name = "there";
+    c.attach = QString("127.0.0.1:%1").arg(r.port);
+    c.remoteRoot = r.remote;
+    p.runConfigs = {c};
+    p.currentRun = c.name;
+    CHECK(p.save());
+    MainWindow w;
+    w.show();
+    CHECK(w.openProject(r.local));
+    w.startOrContinue();
+    const QString line = "  File \"" + QDir::toNativeSeparators(r.remote + "/app.py") + "\", line 2, in f";
+    CHECK(waitFor([&] { return w.runConsole() && w.runConsole()->toPlainText().contains(line); }));
+    auto *links = w.runConsole() ? w.runConsole()->document()->findChild<OutputLinks *>() : nullptr;
+    CHECK(links != nullptr);
+    if (links) {
+        QTextCursor at = w.runConsole()->document()->find("line 2, in f");
+        at.setPosition(at.selectionStart());
+        w.runConsole()->setTextCursor(at);
+        QString path;
+        int row = -1;
+        CHECK(links->linkAt(w.runConsole()->cursorRect(at).center(), &path, &row));
+        CHECK(path == r.local + "/app.py" && row == 1);
+    }
+    w.stopDebugging();
+    CHECK(waitFor([&] { return !w.isRunning(); }));
 }

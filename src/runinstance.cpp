@@ -16,6 +16,7 @@ RunInstance::~RunInstance() {
 void RunInstance::prepare(Mode m) {
     if (isActive()) return;
     mode_ = m;
+    for (AnsiStrip &a : strip_) a.reset();
     if (m == Mode::Debug && !debug_) {
         debug_ = new DebugSession(this);
         // The run's state is the tree's (see state()), so any process's
@@ -34,16 +35,21 @@ void RunInstance::prepare(Mode m) {
             Q_EMIT processRemoved(c, wasFocus);
             Q_EMIT stateChanged(state());
         });
-        connect(debug_, &DebugSession::output, this, &RunInstance::output);
+        connect(debug_, &DebugSession::output, this, &RunInstance::passOutput);
         connect(debug_, &DebugSession::errorOccurred, this, &RunInstance::errorOccurred);
         connect(debug_, &DebugSession::terminated, this, &RunInstance::terminated);
     } else if (m == Mode::Run && !run_) {
         run_ = new RunProcess(this);
         connect(run_, &RunProcess::stateChanged, this, &RunInstance::stateChanged);
-        connect(run_, &RunProcess::output, this, &RunInstance::output);
+        connect(run_, &RunProcess::output, this, &RunInstance::passOutput);
         connect(run_, &RunProcess::errorOccurred, this, &RunInstance::errorOccurred);
         connect(run_, &RunProcess::terminated, this, &RunInstance::terminated);
     }
+}
+
+void RunInstance::passOutput(const QString &text, bool isError) {
+    const QString t = strip_[isError].feed(text);
+    if (!t.isEmpty()) Q_EMIT output(t, isError);
 }
 
 QList<DebugSession *> RunInstance::processes() const {

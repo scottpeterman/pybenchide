@@ -83,7 +83,7 @@ Add `--wait-for-client` before `app.py` to hold it until you attach, for a bug a
 | Local folder | The files here; blank is the project root |
 | Remote folder | The same files there, such as `/app`; blank if the path is the same |
 
-Debug attaches; there is nothing for Run to do. Breakpoints, stepping, Variables, Watch and Evaluate work as they do for a program started here, and so do child processes started while attached. What it prints while you are attached comes to its run tab. If breakpoints stay hollow, the two folders don't match.
+Debug attaches; there is nothing for Run to do. Breakpoints, stepping, Variables, Watch and Evaluate work as they do for a program started here, and so do child processes started while attached. What it prints while you are attached comes to its run tab, and a traceback's links open your copy of the file. If breakpoints stay hollow, the two folders don't match.
 
 **Stop lets go and leaves the program running,** also when it is paused, and you can attach again. So does closing the window.
 
