@@ -2,7 +2,7 @@
 
 ![PyBenchIDE, Python Development Workbench](resources/splash.png)
 
-A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser engine: the app takes about [50 MB](docs/BENCHMARKS.md) with a project open, 130 with its language server and linter, and it runs on a Raspberry Pi 3 with 1 GB of memory.
+A Python debugger and small IDE in a native C++/Qt window. No JVM, no browser engine: the app takes about [50 MB](docs/BENCHMARKS.md) with a project open, 130 with its language server and linter. On a Raspberry Pi 3 with 1 GB of memory it debugs a 121-file project in under 175 MB ([Raspberry Pi](docs/RASPBERRY-PI.md)).
 
 ![pybenchide in dark mode, paused at a breakpoint inside summarise(), with a project open](screenshots/pybenchide-dark.png)
 
@@ -30,6 +30,7 @@ Download the package for your machine from the [releases page](https://github.co
 |---|---|---|
 | Linux x86_64 | `linux-x86_64.tar.gz` | Unpack, then `bin/pybenchide`, or `./install.sh` for a menu entry |
 | Raspberry Pi 3, 4 or 5, 64-bit OS | `linux-aarch64.tar.gz` | The same, after one `apt install` line: see [Raspberry Pi](docs/RASPBERRY-PI.md) |
+| Raspberry Pi 3, 4 or 5, 32-bit OS | `linux-armv7l.tar.gz` | The same. Built by hand on a Pi 3, so not every release has one |
 | macOS 13 or later, Apple silicon | `macos-arm64.zip` | Unzip and open PyBenchIDE. It is not notarized, so macOS may ask you to allow it in System Settings → Privacy & Security |
 | Windows x64 | `windows-x64.zip` | Unzip and run `pybenchide.exe` |
 
@@ -54,7 +55,7 @@ Or [build it from source](docs/BUILDING.md).
 
 ## Status
 
-Early, and in daily use on real network automation scripts. CI builds, tests and packages every release on Linux (x86_64 and 64-bit Raspberry Pi) and Windows, and the macOS package is built by hand; Windows sees the least daily use. [Known gaps](docs/GUIDE.md#known-gaps) and the [roadmap](ROADMAP.md) say what is missing and what comes next.
+Early, and in daily use on real network automation scripts. CI builds, tests and packages every release on Linux (x86_64 and 64-bit Raspberry Pi) and Windows, and the macOS and 32-bit Raspberry Pi packages are built by hand; Windows sees the least daily use. [Known gaps](docs/GUIDE.md#known-gaps) and the [roadmap](ROADMAP.md) say what is missing and what comes next.
 
 ## Documentation
 
