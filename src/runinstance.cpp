@@ -90,6 +90,17 @@ bool RunInstance::start(const QString &script, const QStringList &args, const QS
     return run_ && run_->start(script, args, cwd);
 }
 
+bool RunInstance::attachTo(const QString &host, int port, const QString &localRoot,
+                           const QString &remoteRoot) {
+    script_.clear();
+    module_.clear();
+    focus_ = nullptr;
+    stopRequested = false;
+    frames.clear();
+    selectedFrame = 0;
+    return mode_ == Mode::Debug && debug_ && debug_->attachTo(host, port, localRoot, remoteRoot);
+}
+
 void RunInstance::stop() {
     if (!isActive()) return;
     stopRequested = true;

@@ -532,7 +532,10 @@ void MainWindow::updateActions() {
     const bool haveTarget =
         currentEditor() || (project_ && project_->runIndex(project_->currentRun) >= 0);
     startAct_->setEnabled(haveTarget || continues);
-    runAct_->setEnabled(haveTarget);
+    const int chosen = project_ ? project_->runIndex(project_->currentRun) : -1;
+    // An attach configuration starts nothing, so there is nothing to Run.
+    runAct_->setEnabled(haveTarget &&
+                        (chosen < 0 || project_->runConfigs[chosen].attach.isEmpty()));
     debugAct_->setEnabled(haveTarget);
     resumeAct_->setEnabled(paused);
     // Run 'name' and Debug 'name', as PyCharm's menu says what they start.

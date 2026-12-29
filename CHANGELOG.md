@@ -2,7 +2,13 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## 0.14.0 (unreleased)
+## 0.15.0 (unreleased)
+
+- **Remote attach.** Debug a program that is running already, in a container or on another machine, if it was started with `python -m debugpy --listen`. It is a third kind of run configuration, with an address and the folder the files are in there. Stop lets go of the program and leaves it running. See [the guide](docs/GUIDE.md#attaching-to-a-running-program).
+- Fixed: the run box's tooltip said "(missing)" for a configuration that runs a module.
+- The guide said there was no Replace in Files. There is, since 0.12.0: Edit → Replace in Files.
+
+## 0.14.0 (2026-12-28)
 
 - **Several windows.** File → New Window, and File → Open Folder in New Window. Each is a process of its own, so one that hangs or crashes leaves the others alone.
 - **Opening a project while another is open asks which window** it should go in. While programs run, Open Folder and Open Recent now offer a new window rather than being disabled.
