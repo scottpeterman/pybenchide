@@ -61,6 +61,19 @@ QString resolve(const QString &path, const QString &baseDir) {
     return QDir::cleanPath(QDir(baseDir).filePath(path));
 }
 
+QString resolveRemote(const QString &path, const QString &baseDir, const QString &remoteRoot) {
+    // Either system's paths, whichever this one is.
+    const auto slashes = [](QString p) { return p.replace(QLatin1Char('\\'), QLatin1Char('/')); };
+    static const QRegularExpression drive(QStringLiteral("^[A-Za-z]:/"));
+    const QString p = slashes(path);
+    const bool windows = drive.match(p).hasMatch();
+    if (!windows && !p.startsWith(QLatin1Char('/'))) return resolve(path, baseDir);
+    QString root = slashes(remoteRoot);
+    if (!root.endsWith(QLatin1Char('/'))) root += QLatin1Char('/');
+    if (!p.startsWith(root, windows ? Qt::CaseInsensitive : Qt::CaseSensitive)) return {};
+    return resolve(p.mid(root.size()), baseDir);
+}
+
 }  // namespace outputlinks
 
 OutputLinks::OutputLinks(QPlainTextEdit *view)
@@ -75,6 +88,11 @@ void OutputLinks::setBaseDir(const QString &dir) {
     files_.clear();
 }
 
+void OutputLinks::setRemoteRoot(const QString &dir) {
+    remoteRoot_ = dir;
+    files_.clear();
+}
+
 void OutputLinks::setDark(bool dark) {
     if (dark_ == dark) return;
     dark_ = dark;
@@ -84,7 +102,8 @@ void OutputLinks::setDark(bool dark) {
 QString OutputLinks::fileFor(const QString &printed) const {
     const auto known = files_.constFind(printed);
     if (known != files_.cend()) return *known;
-    QString p = outputlinks::resolve(printed, baseDir_);
+    QString p = remoteRoot_.isEmpty() ? outputlinks::resolve(printed, baseDir_)
+                                      : outputlinks::resolveRemote(printed, baseDir_, remoteRoot_);
     if (!p.isEmpty() && !QFileInfo(p).isFile()) p.clear();
     if (files_.size() > 2000) files_.clear();
     files_.insert(printed, p);

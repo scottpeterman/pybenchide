@@ -2,9 +2,11 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## 0.15.0 (unreleased)
+## 0.15.0 (2026-12-29)
 
 - **Remote attach.** Debug a program that is running already, in a container or on another machine, if it was started with `python -m debugpy --listen`. It is a third kind of run configuration, with an address and the folder the files are in there. Stop lets go of the program and leaves it running. See [the guide](docs/GUIDE.md#attaching-to-a-running-program).
+- Fixed: a program that colours its output printed the colour codes into its run tab.
+- Fixed: on Windows, stopping a plugin's update could leave the plugin without its packages.
 - Fixed: the run box's tooltip said "(missing)" for a configuration that runs a module.
 - The guide said there was no Replace in Files. There is, since 0.12.0: Edit → Replace in Files.
 

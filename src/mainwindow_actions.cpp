@@ -534,8 +534,8 @@ void MainWindow::updateActions() {
     startAct_->setEnabled(haveTarget || continues);
     const int chosen = project_ ? project_->runIndex(project_->currentRun) : -1;
     // An attach configuration starts nothing, so there is nothing to Run.
-    runAct_->setEnabled(haveTarget &&
-                        (chosen < 0 || project_->runConfigs[chosen].attach.isEmpty()));
+    const bool attaches = chosen >= 0 && !project_->runConfigs[chosen].attach.isEmpty();
+    runAct_->setEnabled(haveTarget && !attaches);
     debugAct_->setEnabled(haveTarget);
     resumeAct_->setEnabled(paused);
     // Run 'name' and Debug 'name', as PyCharm's menu says what they start.
@@ -570,7 +570,7 @@ void MainWindow::updateActions() {
     const RunInstance *target = runFor(selectedKey());
     const bool targetRunning = target && target->isActive();
     pythonEdit_->setReadOnly(targetRunning || (!project_ && any));
-    argsEdit_->setReadOnly(targetRunning);
+    argsEdit_->setReadOnly(targetRunning || attaches);
     if (runCombo_) runCombo_->setEnabled(project_ != nullptr);
     if (editRunAct_) editRunAct_->setEnabled(project_ != nullptr);
     // Switching projects mid-run would take the runs' files away from them.

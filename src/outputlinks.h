@@ -33,6 +33,9 @@ QVector<Link> find(const QString &line);
 // output is not to be trusted with that.
 QString resolve(const QString &path, const QString &baseDir);
 
+// The same for a program elsewhere, whose remoteRoot is baseDir here.
+QString resolveRemote(const QString &path, const QString &baseDir, const QString &remoteRoot);
+
 }  // namespace outputlinks
 
 class OutputLinks : public QSyntaxHighlighter {
@@ -43,6 +46,10 @@ public:
 
     // Where the program runs: what its relative paths are against.
     void setBaseDir(const QString &dir);
+    // For a program on another machine: its folder there, which is baseDir
+    // here. An absolute path outside it is a file over there, and no link.
+    // Empty when the paths are this machine's.
+    void setRemoteRoot(const QString &dir);
     void setDark(bool dark);
 
     // The link under a point of the viewport. False when there is none.
@@ -60,6 +67,7 @@ private:
 
     QPlainTextEdit *view_;
     QString baseDir_;
+    QString remoteRoot_;
     bool dark_ = false;
     QPoint pressed_;
     bool pressOnLink_ = false;

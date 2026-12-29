@@ -15,6 +15,8 @@
 // last run used. The window owns the widgets; this class only holds them.
 #pragma once
 
+#include "ansistrip.h"
+
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -120,4 +122,7 @@ private:
     DebugSession *debug_ = nullptr;
     RunProcess *run_ = nullptr;
     QPointer<DebugSession> focus_;
+    AnsiStrip strip_[2];  // stdout's and stderr's
+
+    void passOutput(const QString &text, bool isError);
 };

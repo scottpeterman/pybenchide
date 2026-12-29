@@ -14,6 +14,7 @@
 
 #include "acedqt/editorwidget.h"
 #include "mainwindow.h"
+#include "ansistrip.h"
 #include "outputlinks.h"
 #include "runinstance.h"
 #include "testutil.h"
@@ -89,6 +90,39 @@ TEST(links_resolve_against_the_run_and_never_reach_for_a_network_share) {
 #ifdef Q_OS_WIN
     CHECK(outputlinks::resolve("//nas/work/x.py", "//nas/work") == "//nas/work/x.py");
 #endif
+}
+
+TEST(links_of_a_program_elsewhere_go_to_the_files_here) {
+    using outputlinks::resolveRemote;
+    const QString here = QDir::cleanPath(QDir::tempPath() + "/proj");
+    CHECK(resolveRemote("/app/pkg/x.py", here, "/app") == here + "/pkg/x.py");
+    CHECK(resolveRemote("/app/x.py", here, "/app/") == here + "/x.py");
+    CHECK(resolveRemote("x.py", here, "/app") == here + "/x.py");
+    CHECK(resolveRemote("c:\\App\\pkg\\x.py", here, "C:/app") == here + "/pkg/x.py");
+    // Files of that machine, whatever is at the same path on this one.
+    CHECK(resolveRemote("/usr/lib/python3/runpy.py", here, "/app").isEmpty());
+    CHECK(resolveRemote("/application/x.py", here, "/app").isEmpty());
+    CHECK(resolveRemote("<string>", here, "/app").isEmpty());
+}
+
+TEST(colour_codes_are_taken_out_whole_or_in_pieces) {
+    const QString esc(QChar(0x1b));
+    // Python 3.14's traceback.
+    const QString line = "  File " + esc + "[35m\"app.py\"" + esc + "[0m, line " + esc + "[35m14" + esc +
+                         "[0m, in " + esc + "[1;31mf" + esc + "[0m\n";
+    const QString plain = "  File \"app.py\", line 14, in f\n";
+    AnsiStrip s;
+    CHECK(s.feed(line) == plain);
+    QString out;
+    for (const QChar c : line) out += s.feed(QString(c));
+    CHECK(out == plain);
+    // A window title, a link, a character set, and no code at all.
+    CHECK(s.feed(esc + "]0;title" + QChar(0x07) + "a") == "a");
+    CHECK(s.feed(esc + "]8;;http://x" + esc + "\\b" + esc + "]8;;" + esc + "\\c") == "bc");
+    CHECK(s.feed(esc + "(Bd" + esc + "7e") == "de");
+    CHECK(s.feed("[35m stays") == "[35m stays");
+    // Never finished: that line and no more.
+    CHECK(s.feed(esc + "]0;title\nnext") == "\nnext");
 }
 
 TEST(links_are_drawn_once_the_line_is_whole_and_only_for_files_that_exist) {

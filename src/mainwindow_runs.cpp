@@ -335,6 +335,7 @@ void MainWindow::startRun(RunInstance *inst, RunInstance::Mode mode, const Targe
     for (const QString &w : t.envWarnings)
         appendRun(inst, tr("[pybenchide] env: skipped %1\n").arg(w), true);
     inst->links->setBaseDir(t.cwd.isEmpty() ? QFileInfo(t.script).absolutePath() : t.cwd);
+    inst->links->setRemoteRoot(t.remoteRoot);
     QString host;
     int port = 0;
     if (Project::splitAddress(t.attach, &host, &port))
@@ -528,6 +529,7 @@ void MainWindow::rebuildRunCombo() {
 void MainWindow::storeArgs() {
     if (!project_) return;
     const int i = project_->runIndex(argsOwner_);
+    if (i >= 0 && !project_->runConfigs[i].attach.isEmpty()) return;
     if (i >= 0)
         project_->runConfigs[i].args = argsEdit_->text();
     else
@@ -540,8 +542,12 @@ void MainWindow::loadArgs() {
     argsOwner_ = i >= 0 ? project_->currentRun : QString();
     const bool was = restoring_;
     restoring_ = true;
-    argsEdit_->setText(i >= 0 ? project_->runConfigs[i].args : project_->args);
-    argsEdit_->setPlaceholderText(i >= 0 ? tr("arguments for %1").arg(project_->currentRun)
+    // A program that is running has its arguments. updateActions() makes the
+    // field read-only.
+    const bool attach = i >= 0 && !project_->runConfigs[i].attach.isEmpty();
+    argsEdit_->setText(attach ? QString() : i >= 0 ? project_->runConfigs[i].args : project_->args);
+    argsEdit_->setPlaceholderText(attach   ? tr("none: it is running already")
+                                  : i >= 0 ? tr("arguments for %1").arg(project_->currentRun)
                                          : tr("script arguments"));
     restoring_ = was;
 }
