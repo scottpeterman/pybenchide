@@ -403,6 +403,8 @@ bool DebugSession::startLaunch(const QString &kind, const QString &target,
     debuggeePid_ = 0;
     thread_ = 0;
     threads_.clear();
+    ++stopGen_;
+    stopPending_ = false;
 
     setState(State::Starting);
     // Said every run: "which python did it use" is the first question when
@@ -527,6 +529,8 @@ bool DebugSession::startAttach(const QJsonObject &config, const QString &relayPy
     quietEnd_ = false;
     thread_ = 0;
     threads_.clear();
+    ++stopGen_;
+    stopPending_ = false;
     setState(State::Starting);
     process_.start();
     return true;
@@ -752,14 +756,21 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
         QString desc = body.value("description").toString();
         if (desc.isEmpty()) desc = body.value("text").toString();
         thread_ = tid;
+        // The newest stop wins. Its number goes into every callback below,
+        // and an answer for an older one is dropped: see stopGen_.
+        const quint64 gen = ++stopGen_;
+        stopPending_ = true;
         // For an exception, debugpy's description is only the message
         // ("division by zero"); exceptionInfo adds the type. Asked first so
         // stopped() carries the whole thing.
-        auto withDescription = [this, tid, reason](QString desc) {
-            if (finishing_) return;  // a stop that raced a Stop: nothing to show
+        auto withDescription = [this, tid, reason, gen](QString desc) {
+            // A stop that raced a Stop, or one a newer stop or a continued
+            // has replaced: nothing to show.
+            if (finishing_ || gen != stopGen_) return;
             const QJsonObject args{{"threadId", tid}, {"startFrame", 0}, {"levels", 200}};
-            client_.request("stackTrace", args, [this, reason, desc](const QJsonObject &r) {
-            if (finishing_) return;
+            client_.request("stackTrace", args, [this, reason, desc, gen](const QJsonObject &r) {
+            if (finishing_ || gen != stopGen_) return;
+            stopPending_ = false;
             QVector<StackFrame> frames;
             const QJsonArray arr = r.value("body").toObject().value("stackFrames").toArray();
             for (const QJsonValue &v : arr) {
@@ -793,6 +804,17 @@ void DebugSession::onEvent(const QString &event, const QJsonObject &body) {
             withDescription(desc);
         }
     } else if (event == "continued") {
+        // DAP: without allThreadsContinued only threadId went on. Another
+        // thread going on leaves this stop as it is.
+        const bool all = body.value("allThreadsContinued").toBool(false);
+        if (!all && body.value("threadId").toInt(thread_) != thread_) return;
+        // A stop whose stackTrace is not in yet is over before it was shown:
+        // drop its answer, or the panes would show a paused program that runs.
+        ++stopGen_;
+        if (stopPending_) {
+            stopPending_ = false;
+            stepping_ = false;
+        }
         if (state_ == State::Stopped) {
             lastFrames_.clear();
             setState(State::Running);

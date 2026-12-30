@@ -358,6 +358,7 @@ if(PYBENCHIDE_BUILD_TESTS)
         tests/testutil.h
         tests/test_dapclient.cpp
         tests/test_session.cpp
+        tests/test_stopgen.cpp
         tests/test_mainwindow.cpp
         tests/test_project.cpp
         tests/test_fileops.cpp
