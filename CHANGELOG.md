@@ -2,7 +2,7 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
-## Unreleased
+## 0.15.1 (2026-12-30)
 
 - Fixed: when two threads stopped at nearly the same moment and the first stop was on an exception, the panes could show the older stop while Step went to the newer one's thread.
 - Fixed: a thread that went on before its stop was shown could leave the panes showing a paused program that was running. A thread going on by itself no longer ends the stop shown for another.
