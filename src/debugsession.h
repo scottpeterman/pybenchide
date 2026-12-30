@@ -360,6 +360,12 @@ private:
     bool disconnectSent_ = false;  // one disconnect per run
     qint64 debuggeePid_ = 0;   // the script's process, from the "process" event
     int thread_ = 0;           // thread of the last stop
+    // Each stopped event takes the next number, and a callback for an older
+    // one drops its answer: an exception stop makes two round trips
+    // (exceptionInfo, then stackTrace), so another thread's stop can be
+    // answered first and must not be overwritten by it.
+    quint64 stopGen_ = 0;
+    bool stopPending_ = false;  // a stopped event whose stackTrace is not in yet
     QVector<int> threads_;     // live threads, for pause()
     int exitCode_ = 0;
     QString stderrTail_;       // last bit of stderr, for launch failures

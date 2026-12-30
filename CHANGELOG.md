@@ -2,6 +2,11 @@
 
 Downloads for each version are on the [releases page](https://github.com/scottpeterman/pybenchide/releases).
 
+## Unreleased
+
+- Fixed: when two threads stopped at nearly the same moment and the first stop was on an exception, the panes could show the older stop while Step went to the newer one's thread.
+- Fixed: a thread that went on before its stop was shown could leave the panes showing a paused program that was running. A thread going on by itself no longer ends the stop shown for another.
+
 ## 0.15.0 (2026-12-29)
 
 - **Remote attach.** Debug a program that is running already, in a container or on another machine, if it was started with `python -m debugpy --listen`. It is a third kind of run configuration, with an address and the folder the files are in there. Stop lets go of the program and leaves it running. See [the guide](docs/GUIDE.md#attaching-to-a-running-program).
