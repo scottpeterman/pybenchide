@@ -271,6 +271,21 @@ Things that are useful beside a Python IDE but not part of one, starting with a 
 | Markdown, a fourth plugin | Built (0.9.5), from MOPView. It needed three additions to protocol 1: the `document` part, being handed a file, and tree nodes that start open. Used on Windows with 0.9.7. |
 | 4. Freeze protocol 1 | The minimum pybenchide version in `plugin.json` and the tree gaps SFTP showed were added first (0.9.4). Done on 2026-12-26: from here it only grows. |
 
+### Next: MicroPython, a plugin
+
+For Pi hobbyists, most of whom also have a Pico or an ESP32 on the desk. Thonny is installed with Raspberry Pi OS and is often kept for this alone: flashing a board, a REPL over USB serial, and copying files to it. A plugin gives pybenchide the same, on protocol 1 as it is.
+
+| Part | How |
+|---|---|
+| REPL | The SSH plugin's `terminal` part, with pyserial in place of paramiko. Ctrl+C, Ctrl+D (soft reset) and paste mode pass through as keys. |
+| Files on the board | The SFTP plugin's two panes, copy and progress, over mpremote's `fs` (ls, cp, rm, mkdir) in place of SFTP. |
+| Run on the board | mpremote's `run` for a file: offered for `.py` files from the tree and the tab's right-click menu, since a plugin can't add to the editor or the toolbar. Stop sends Ctrl+C. |
+| Flash a Pico | No tool: in BOOTSEL mode the board is a drive (`RPI-RP2`, `RP2350`); copy the `.uf2` to it. |
+| Flash an ESP32 or ESP8266 | esptool (GPLv2 or later). |
+| Firmware | Download from micropython.org, chosen by board. Thonny's list of boards and how its dialog leads the user are worth following (MIT); its backend is not, as mpremote does the same more simply. |
+
+Packages, in the plugin's own venv: mpremote (MIT, MicroPython's own tool), pyserial and esptool. No debugger on the board: debugpy doesn't run on MicroPython, and Thonny doesn't debug there either. On Linux a serial port needs the `dialout` group: Raspberry Pi OS's default user has it, and the plugin says so when a port refuses to open.
+
 ## Known issues
 
 Checked by hand on 0.5.5, on all three platforms (Linux, macOS arm64, Windows 11): a real app (seccart2 on the Mac, terminaltelemetry2 on Windows) run and debugged as a module, a breakpoint stopping with the call stack, Variables and Evaluate Expression filled, the tools interpreter running debugpy for a project venv without it, and a terminal tab with the project's venv activated. On Windows that includes the drive-letter path match between the editor and debugpy's frames, which had been the first suspect.
